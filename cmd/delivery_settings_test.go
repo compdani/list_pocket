@@ -30,6 +30,10 @@ func TestDeliverySettingsRefreshAfterSave(t *testing.T) {
 
 func TestMigratedLedgerClaimPlan(t *testing.T) {
 	a := chatProvidersTestApp(t)
+	var redundant int
+	if err := a.pb.DB().NewQuery(`SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='idx_campaign_ledger_campaign_status'`).Row(&redundant); err != nil || redundant != 0 {
+		t.Fatalf("redundant ledger index count %d: %v", redundant, err)
+	}
 	var rows []struct {
 		Detail string `db:"detail"`
 	}

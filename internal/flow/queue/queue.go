@@ -54,10 +54,11 @@ func New(app core.App) *Queue {
 		Workers:     4,
 		LockFor:     30 * time.Minute,
 		MaxAttempts: 5,
-		Poll:        5 * time.Second,
-		id:          "w-" + hex.EncodeToString(b),
-		handlers:    map[string]Handler{},
-		wake:        make(chan struct{}, 1),
+		// One read-only probe bounds discovery latency for delayed jobs and retries.
+		Poll:     time.Second,
+		id:       "w-" + hex.EncodeToString(b),
+		handlers: map[string]Handler{},
+		wake:     make(chan struct{}, 1),
 	}
 }
 

@@ -280,7 +280,7 @@ func TestCampaignBackoffDoesNotBlockOtherCampaigns(t *testing.T) {
 	})
 }
 
-func (s *campaignProbe) PrepareCampaign(int) error {
+func (s *campaignProbe) PrepareCampaign(*models.Campaign) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.prepares++
@@ -441,4 +441,40 @@ func TestRateLimitedCampaignLeavesTransactionalWorkerAvailable(t *testing.T) {
 			t.Fatalf("transactional delivery starved: %d calls", calls)
 		}
 	})
+}
+
+type supersededStore struct {
+	testStore
+	status string
+	writes int
+}
+
+func (s *supersededStore) GetCampaign(int) (*models.Campaign, error) {
+	return &models.Campaign{Status: s.status}, nil
+}
+func (s *supersededStore) UpdateCampaignStatus(int, string) error {
+	s.writes++
+	return errors.New("status changed concurrently")
+}
+
+func TestSupersededCampaignDoesNotNotify(t *testing.T) {
+	for _, scenario := range []string{"rescheduled", "cancelled during finish", "cancelled during pause"} {
+		t.Run(scenario, func(t *testing.T) {
+			store := &supersededStore{status: models.CampaignStatusRunning}
+			if scenario == "rescheduled" {
+				store.status = models.CampaignStatusScheduled
+			}
+			m := New(Config{}, store, nil, log.New(io.Discard, "", 0))
+			defer m.Close()
+			m.fnNotify = func(string, any) error { t.Fatal("unexpected notification"); return nil }
+			p := newTestPipe(m)
+			if scenario == "cancelled during pause" {
+				p.Stop(true)
+			}
+			p.cleanup()
+			if scenario == "rescheduled" && store.writes != 0 {
+				t.Fatal("tried to finish a scheduled campaign")
+			}
+		})
+	}
 }

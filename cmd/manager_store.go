@@ -187,16 +187,22 @@ func (s *store) NextCampaigns(currentIDs []int64, sentCounts []int64) ([]*models
 }
 
 // PrepareCampaign runs once per active pipe, before its first claim.
-func (s *store) PrepareCampaign(campID int) error {
+func (s *store) PrepareCampaign(c *models.Campaign) error {
+	campID := c.ID
 	id, err := s.sqliteCampaignRecordID(campID)
 	if err != nil {
 		return err
 	}
 	filled, err := campaignledger.BackfillIfEmpty(s.db, campID, id)
-	if err != nil || filled {
+	if err != nil {
 		return err
 	}
-	return campaignledger.SyncToSendFromLedger(s.db, campID, id)
+	if !filled {
+		if err := campaignledger.SyncToSendFromLedger(s.db, campID, id); err != nil {
+			return err
+		}
+	}
+	return s.db.Get(&c.ToSend, "SELECT to_send FROM campaigns WHERE id=?", id)
 }
 
 // NextSubscribers claims the next pending recipients in ledger order.
@@ -475,39 +481,14 @@ func (s *store) nextCampaignsSQLite(currentIDs []int64, sentCounts []int64) ([]*
 			return nil, err
 		}
 
-		includeTags := normalizeCampaignFilterTags(c.IncludeTags)
-		excludeTags := normalizeCampaignFilterTags(c.ExcludeTags)
-		tagClause, tagArgs := sqliteSubscriberTagFilterClause(includeTags, excludeTags, "s")
-
-		var meta struct {
-			ToSend int `db:"to_send"`
-		}
-		metaQuery := `
-			SELECT
-				COUNT(DISTINCT s.rowid) AS to_send
-			FROM campaign_lists cl
-			JOIN campaigns c ON c.id = cl.campaign_id
-			JOIN lists l ON l.id = cl.list_id
-			JOIN subscriber_lists sl ON sl.list_id = cl.list_id
-			JOIN subscribers s ON s.id = sl.subscriber_id
-			WHERE cl.campaign_id = ?
-			  AND s.status != 'blocklisted'
-		`
-		metaQuery += campaignledger.RecipientMembershipSQL()
-		metaQuery += tagClause
-		metaArgs := []any{campaignRecID}
-		metaArgs = append(metaArgs, tagArgs...)
-		if err := s.db.Get(&meta, metaQuery, metaArgs...); err != nil {
-			return nil, err
-		}
+		// PrepareCampaign sets the authoritative total once the ledger is ready.
 		res, err := s.db.Exec(`
 				UPDATE campaigns
-				SET to_send = ?,
-				    status = (CASE WHEN status != 'running' THEN 'running' ELSE status END),
+				SET status = 'running',
 				    started_at = (CASE WHEN started_at IS NULL THEN (strftime('%Y-%m-%d %H:%M:%fZ')) ELSE started_at END),
 				    updated=(strftime('%Y-%m-%d %H:%M:%fZ'))
 				WHERE rowid = ? AND (status='running' OR (status='scheduled' AND datetime(send_at)<=datetime('now')))`,
-			meta.ToSend, c.ID)
+			c.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -520,7 +501,6 @@ func (s *store) nextCampaignsSQLite(currentIDs []int64, sentCounts []int64) ([]*
 		}
 		runnable = append(runnable, c)
 		statsChanged = true
-		c.ToSend = meta.ToSend
 
 		var mediaIDs []int64
 		if err := s.db.Select(&mediaIDs, `
@@ -631,60 +611,6 @@ func placeholders(n int) string {
 	}
 
 	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
-}
-
-func normalizeCampaignFilterTags(tags []string) []string {
-	if len(tags) == 0 {
-		return nil
-	}
-	seen := map[string]struct{}{}
-	out := make([]string, 0, len(tags))
-	for _, raw := range tags {
-		tag := strings.ToLower(strings.TrimSpace(raw))
-		if tag == "" {
-			continue
-		}
-		if _, ok := seen[tag]; ok {
-			continue
-		}
-		seen[tag] = struct{}{}
-		out = append(out, tag)
-	}
-	return out
-}
-
-func sqliteSubscriberTagFilterClause(includeTags, excludeTags []string, subscriberAlias string) (string, []any) {
-	if subscriberAlias == "" {
-		subscriberAlias = "s"
-	}
-	args := []any{}
-	var b strings.Builder
-
-	if len(includeTags) > 0 {
-		b.WriteString(`
-			  AND EXISTS (
-			    SELECT 1
-			    FROM json_each(COALESCE(json_extract(` + subscriberAlias + `.attribs, '$.tags'), '[]')) jt
-			    WHERE lower(trim(CAST(jt.value AS TEXT))) IN (` + placeholders(len(includeTags)) + `)
-			  )`)
-		for _, tag := range includeTags {
-			args = append(args, tag)
-		}
-	}
-
-	if len(excludeTags) > 0 {
-		b.WriteString(`
-			  AND NOT EXISTS (
-			    SELECT 1
-			    FROM json_each(COALESCE(json_extract(` + subscriberAlias + `.attribs, '$.tags'), '[]')) jt
-			    WHERE lower(trim(CAST(jt.value AS TEXT))) IN (` + placeholders(len(excludeTags)) + `)
-			  )`)
-		for _, tag := range excludeTags {
-			args = append(args, tag)
-		}
-	}
-
-	return b.String(), args
 }
 
 // GetAttachment fetches a media attachment blob.

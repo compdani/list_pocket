@@ -31,7 +31,7 @@ const (
 // Store represents a data backend, such as a database,
 // that provides subscriber and campaign records.
 type Store interface {
-	PrepareCampaign(campID int) error
+	PrepareCampaign(c *models.Campaign) error
 	NextCampaigns(currentIDs []int64, sentCounts []int64) ([]*models.Campaign, error)
 	NextSubscribers(campID, limit int) ([]models.Subscriber, bool, error)
 	GetCampaignLedgerMessageID(campaignID int, subscriberRecordID string) (string, error)
@@ -1128,6 +1128,8 @@ func (m *Manager) deliverySlot(msg models.Message, p *pipe) bool {
 	case l.gate <- struct{}{}:
 	}
 	defer func() { <-l.gate }()
+	var deadline time.Time
+	var previousRate int
 	for {
 		select {
 		case <-m.stop:
@@ -1138,11 +1140,18 @@ func (m *Manager) deliverySlot(msg models.Message, p *pipe) bool {
 		}
 		rate, duration, count := m.deliveryLimits(msg.Messenger)
 		next := l.state
-		wait := next.reserve(time.Now(), rate, duration, count)
+		now := time.Now()
+		wait := next.reserve(now, rate, duration, count)
 		if wait <= 0 {
+			// Keep cadence anchored to a completed timer, without banking
+			// credit across idle periods, rate changes or long stalls.
+			if rate == previousRate {
+				next.compensateTimer(now, deadline, rate)
+			}
 			l.state = next
 			return true
 		}
+		deadline, previousRate = next.last, rate
 		// Recheck live channel limits during long sliding windows.
 		wait = min(wait, 5*time.Second)
 		if p != nil {
@@ -1152,5 +1161,14 @@ func (m *Manager) deliverySlot(msg models.Message, p *pipe) bool {
 		} else if !m.waitOrStop(wait) {
 			return false
 		}
+	}
+}
+
+// Only compensate small timer overshoots. The sliding window remains anchored
+// to actual admission and the next slot is at least half an interval away.
+func (state *deliveryRateState) compensateTimer(now, deadline time.Time, rate int) {
+	late := now.Sub(deadline)
+	if late > 0 && late <= time.Second/time.Duration(rate)/2 {
+		state.last = deadline
 	}
 }

@@ -290,18 +290,24 @@ func RecoverMissing(db sqlx.ExtContext, campaignRowID int, campaignRecID string)
 	return updated, nil
 }
 
-// BackfillIfEmpty inserts one ledger row per eligible (campaign, subscriber) pair when the
-// ledger has no rows yet for this campaign. Returns true if a backfill ran.
+// BackfillIfEmpty resumes an interrupted first fill. A completed ledger is a
+// snapshot: never append newly eligible recipients just because a pipe resumed.
 func BackfillIfEmpty(db sqlx.ExtContext, campaignRowID int, campaignRecID string) (bool, error) {
 	ctx := context.Background()
-	var n int
-	if err := sqlx.GetContext(ctx, db, &n, `SELECT EXISTS(SELECT 1 FROM `+tableName+` WHERE campaign_id = ?)`, campaignRecID); err != nil {
+	var complete bool
+	if err := sqlx.GetContext(ctx, db, &complete, `
+SELECT EXISTS(SELECT 1 FROM `+tableName+` WHERE campaign_id=?)
+ AND NOT EXISTS(SELECT 1 FROM campaign_ledger_backfills WHERE campaign_id=?)`, campaignRecID, campaignRecID); err != nil {
 		return false, err
 	}
-	if n > 0 {
+	if complete {
 		return false, nil
 	}
 
+	// Keep the marker across chunk commits, process restarts and count errors.
+	if _, err := db.ExecContext(ctx, `INSERT OR IGNORE INTO campaign_ledger_backfills(campaign_id) VALUES (?)`, campaignRecID); err != nil {
+		return false, err
+	}
 	if _, err := insertEligiblePending(db, campaignRecID); err != nil {
 		return false, err
 	}
@@ -314,6 +320,9 @@ WHERE rowid = ?`, campaignRecID, campaignRowID); err != nil {
 		return false, err
 	}
 
+	if _, err := db.ExecContext(ctx, `DELETE FROM campaign_ledger_backfills WHERE campaign_id=?`, campaignRecID); err != nil {
+		return false, err
+	}
 	return true, nil
 }
 

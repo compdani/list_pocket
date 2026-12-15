@@ -765,6 +765,7 @@ func openMemSQLite(t *testing.T) *sqlx.DB {
 func applyLedgerSchema(t *testing.T, db *sqlx.DB) {
 	t.Helper()
 	ddl := `
+CREATE TABLE campaign_ledger_backfills(campaign_id TEXT PRIMARY KEY NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE);
 CREATE TABLE campaigns (
   id TEXT NOT NULL PRIMARY KEY,
   type TEXT,
@@ -956,5 +957,37 @@ func TestRetentionChunksPreserveTotalsAcrossRuns(t *testing.T) {
 		if sent != 5002 {
 			t.Fatalf("retained sent count %d", sent)
 		}
+	}
+}
+
+func TestResumeInterruptedBackfill(t *testing.T) {
+	db := newTestLedgerDB(t)
+	mustExec(t, db, `INSERT INTO campaigns(id,type,status) VALUES('c','broadcast','running');
+	INSERT INTO lists(id,optin) VALUES('l','single');
+	INSERT INTO campaign_lists(campaign_id,list_id) VALUES('c','l');
+	WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<5002)
+	INSERT INTO subscribers(id,email,status) SELECT 's'||i,i||'@example.com','enabled' FROM n;
+	INSERT INTO subscriber_lists(subscriber_id,list_id,status) SELECT id,'l','confirmed' FROM subscribers;
+	CREATE TRIGGER fail_chunk AFTER INSERT ON campaign_send_ledger
+	WHEN NEW.rowid>5000
+	BEGIN SELECT RAISE(ABORT,'interrupted'); END;`)
+	if _, err := BackfillIfEmpty(db, 1, "c"); err == nil {
+		t.Fatal("expected second chunk to fail")
+	}
+	var count int
+	mustGet(t, db, &count, "SELECT COUNT(*) FROM campaign_send_ledger")
+	if count != 5000 {
+		t.Fatalf("first chunk has %d recipients", count)
+	}
+	mustExec(t, db, "DROP TRIGGER fail_chunk")
+	if ran, err := BackfillIfEmpty(db, 1, "c"); err != nil || !ran {
+		t.Fatalf("resume ran=%v err=%v", ran, err)
+	}
+	mustGet(t, db, &count, "SELECT to_send FROM campaigns WHERE id='c'")
+	if count != 5002 {
+		t.Fatalf("resumed count=%d", count)
+	}
+	if ran, err := BackfillIfEmpty(db, 1, "c"); err != nil || ran {
+		t.Fatalf("completed ledger reran=%v err=%v", ran, err)
 	}
 }

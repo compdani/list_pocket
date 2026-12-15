@@ -13,7 +13,7 @@ import (
 
 type testStore struct{}
 
-func (testStore) PrepareCampaign(int) error { return nil }
+func (testStore) PrepareCampaign(*models.Campaign) error { return nil }
 
 func (testStore) NextCampaigns([]int64, []int64) ([]*models.Campaign, error)  { return nil, nil }
 func (testStore) NextSubscribers(int, int) ([]models.Subscriber, bool, error) { return nil, false, nil }
@@ -545,4 +545,24 @@ func TestSlidingReservationsAllowBurstBeforeWindowHold(t *testing.T) {
 func (m *Manager) reserveDeliverySlot(channel string, now time.Time) time.Duration {
 	rate, duration, count := m.deliveryLimits(channel)
 	return m.limiter(channel).state.reserve(now, rate, duration, count)
+}
+
+func TestRateTimerOvershootDoesNotAccumulate(t *testing.T) {
+	start := time.Now()
+	state := deliveryRateState{last: start}
+	for i := 1; i <= 100; i++ {
+		deadline := start.Add(time.Duration(i) * 10 * time.Millisecond)
+		now := deadline.Add(time.Millisecond)
+		state.reserve(now, 100, 0, 0)
+		state.compensateTimer(now, deadline, 100)
+		if !state.last.Equal(deadline) {
+			t.Fatal("timer overshoot shifted the delivery schedule")
+		}
+	}
+	now := start.Add(2 * time.Second)
+	state.reserve(now, 100, 0, 0)
+	state.compensateTimer(now, start.Add(time.Second), 100)
+	if !state.last.Equal(now) {
+		t.Fatal("long stall caused catch-up burst")
+	}
 }

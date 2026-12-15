@@ -113,7 +113,7 @@ func (p *pipe) NextSubscribers() (bool, error) {
 	}
 
 	if !p.prepared {
-		if err := p.m.store.PrepareCampaign(p.camp.ID); err != nil {
+		if err := p.m.store.PrepareCampaign(p.camp); err != nil {
 			return false, err
 		}
 		p.prepared = true
@@ -332,8 +332,12 @@ func (p *pipe) cleanup() {
 		p.m.pipesMut.Unlock()
 	}()
 
-	// Update campaign's 'sent count.
-	if err := p.m.store.UpdateCampaignCounts(p.camp.ID, 0, int(p.sent.Swap(0)), int(p.lastID.Load())); err != nil {
+	// Finish any scan that claimed a sent delta before reconciling the ledger.
+	// Later scans see a zero delta because all workers have drained by now.
+	p.m.scanMu.Lock()
+	remaining := p.sent.Swap(0)
+	p.m.scanMu.Unlock()
+	if err := p.m.store.UpdateCampaignCounts(p.camp.ID, 0, int(remaining), int(p.lastID.Load())); err != nil {
 		p.m.log.Printf("error updating campaign counts (%s): %v", p.camp.Name, err)
 	}
 
@@ -356,6 +360,7 @@ func (p *pipe) cleanup() {
 	if p.withErrors.Load() {
 		if err := p.m.store.UpdateCampaignStatus(p.camp.ID, models.CampaignStatusPaused); err != nil {
 			p.m.log.Printf("error updating campaign (%s) status to %s: %v", p.camp.Name, models.CampaignStatusPaused, err)
+			return
 		} else {
 			p.m.log.Printf("set campaign (%s) to %s", p.camp.Name, models.CampaignStatusPaused)
 		}
@@ -393,7 +398,7 @@ func (p *pipe) cleanup() {
 	}
 
 	// If a running campaign has exhausted subscribers, it's finished.
-	if c.Status == models.CampaignStatusRunning || c.Status == models.CampaignStatusScheduled {
+	if c.Status == models.CampaignStatusRunning {
 		c.Status = models.CampaignStatusFinished
 		if err := p.m.store.UpdateCampaignStatus(p.camp.ID, models.CampaignStatusFinished); err != nil {
 			p.m.log.Printf("error finishing campaign (%s): %v", p.camp.Name, err)
