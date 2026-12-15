@@ -3,239 +3,133 @@
 <section class="section">
     {{ if not .Data.ShowManage }}
         <form method="post" class="unsub-form">
-            <div>
-                <span class="eyebrow">Preferences</span>
-                <h2>{{ L.T "public.unsubTitle" }}</h2>
-                {{ if .Data.AllowBlocklist }}
-                    <p>{{ L.T "public.unsubHelp" }}</p>
-                    <p>
-                        <input id="privacy-blocklist" type="checkbox" name="blocklist" value="true" />
-                        <label for="privacy-blocklist">{{ L.T "public.unsubFull" }}</label>
-                    </p>
-                {{ end }}
+            <h2>{{ L.T "public.unsubTitle" }}</h2>
+            <p class="lead">{{ L.T "public.unsubHelp" }}</p>
 
-                <p>
-                    <button type="submit" class="button" id="btn-unsub">{{ L.T "public.unsub" }}</button>
-                </p>
+            {{ if .Data.AllowBlocklist }}
+            <label class="check-option" for="privacy-blocklist">
+                <input id="privacy-blocklist" type="checkbox" name="blocklist" value="true" />
+                <span>{{ L.T "public.unsubFull" }}</span>
+            </label>
+            {{ end }}
 
+            <div class="actions">
+                <button type="submit" class="button" id="btn-unsub">{{ L.T "public.unsub" }}</button>
                 {{ if .Data.AllowPreferences }}
-                    <p class="manage-lists-wrap">
-                        <a class="button button-outline" href="?manage=true">{{ L.T "public.manageLists" }}</a>
-                    </p>
-                    <p class="manage-lists-hint">{{ L.T "public.manageListsHelp" }}</p>
+                <a class="button button-outline" href="?manage=true">{{ L.T "public.manageLists" }}</a>
                 {{ end }}
             </div>
+
+            {{ if .Data.AllowPreferences }}
+            <p class="hint">{{ L.T "public.manageListsHelp" }}</p>
+            {{ end }}
         </form>
     {{ else }}
         <form method="post" class="manage-form">
-            <div class="manage-grid">
-                <input type="hidden" name="manage" value="true" />
+            <input type="hidden" name="manage" value="true" />
 
-                <div class="full">
-                    <span class="eyebrow">Preferences</span>
-                    <h2>{{ L.T "public.managePrefs" }}</h2>
+            <h2>{{ L.T "public.managePrefs" }}</h2>
+            {{ if .Data.Subscriber.Email }}
+            <p class="lead">{{ L.Ts "public.managePrefsFor" "email" .Data.Subscriber.Email }}</p>
+            {{ end }}
+
+            <div class="field-grid">
+                <div class="field">
+                    <label for="first_name">{{ L.T "public.firstName" }}</label>
+                    <input id="first_name" type="text" name="first_name" value="{{ .Data.Subscriber.FirstName }}"
+                        maxlength="256" required autocomplete="given-name" data-blocklist-dependent />
                 </div>
-                <p>
-                    <label for="first_name">First name</label>
-                    <input id="first_name" type="text" name="first_name" value="{{ .Data.Subscriber.FirstName }}" maxlength="256" required />
-                </p>
-                <p>
-                    <label for="last_name">Last name</label>
-                    <input id="last_name" type="text" name="last_name" value="{{ .Data.Subscriber.LastName }}" maxlength="256" required />
-                </p>
-                <p class="full phone-row">
-                    <label for="phone">Phone</label>
-                    <input id="phone" type="hidden" name="phone" value="{{ .Data.Subscriber.Phone }}" maxlength="64" />
+                <div class="field">
+                    <label for="last_name">{{ L.T "public.lastName" }}</label>
+                    <input id="last_name" type="text" name="last_name" value="{{ .Data.Subscriber.LastName }}"
+                        maxlength="256" required autocomplete="family-name" data-blocklist-dependent />
+                </div>
+                <div class="field full">
+                    <label for="phone_display">{{ L.T "public.phone" }} <span class="optional">{{ L.T "public.optional" }}</span></label>
+                    <input type="hidden" name="phone" value="{{ .Data.Subscriber.Phone }}" data-blocklist-dependent />
                     <div class="phone-field">
-                        <select class="phone-prefix" aria-label="Country code" disabled>
+                        <select class="phone-prefix" aria-label="{{ L.T "public.countryCode" }}" disabled>
                             <option value="+1" selected>+1</option>
                         </select>
-                        <input
-                            id="phone_display"
-                            class="phone-display"
-                            data-phone-display
-                            type="text"
-                            inputmode="numeric"
-                            autocomplete="tel-national"
-                            placeholder="(555) 555-5555"
-                            maxlength="14"
-                        />
+                        <input id="phone_display" class="phone-display" data-phone-display data-blocklist-dependent
+                            type="tel" inputmode="numeric" autocomplete="tel-national" placeholder="(555) 555-5555" maxlength="14" />
                     </div>
-                </p>
+                </div>
+            </div>
 
-                {{ if .Data.Subscriptions }}
-                    <div class="full subscriptions-heading">
-                        <h3>{{ L.T "public.managePrefsUnsub" }}</h3>
-                    </div>
-                    <ul class="lists full">
-                        {{ range $i, $l := .Data.Subscriptions }}
-                            {{ if ne $l.SubscriptionStatus.Value "unsubscribed" }}
-                                <li>
-                                    <input id="l-{{ $l.UUID}}" type="checkbox" name="l" value="{{ $l.UUID }}" checked />
-                                    <label for="l-{{ $l.UUID}}">{{ $l.Name }}</label>
-                                </li>
-                            {{ end }}
-                        {{ end }}
-                    </ul>
-                {{ end }}
+            {{ if .Data.Subscriptions }}
+            <fieldset class="lists-fieldset">
+                <legend>{{ L.T "globals.terms.lists" }}</legend>
+                <p class="hint">{{ L.T "public.managePrefsUnsub" }}</p>
+                <ul class="lists">
+                    {{ range $i, $l := .Data.Subscriptions }}
+                    {{ if ne $l.SubscriptionStatus.Value "unsubscribed" }}
+                    <li>
+                        <label class="list-option" for="l-{{ $l.UUID }}">
+                            <input id="l-{{ $l.UUID }}" type="checkbox" name="l" value="{{ $l.UUID }}" checked data-blocklist-dependent />
+                            <span class="list-option-text">
+                                <span class="list-name">{{ $l.Name }}</span>
+                                {{ if eq $l.SubscriptionStatus.Value "unconfirmed" }}
+                                <span class="badge">{{ L.T "public.awaitingConfirmation" }}</span>
+                                {{ end }}
+                                {{ if ne $l.Description "" }}
+                                <span class="description">{{ $l.Description }}</span>
+                                {{ end }}
+                            </span>
+                        </label>
+                    </li>
+                    {{ end }}
+                    {{ end }}
+                </ul>
+            </fieldset>
+            {{ end }}
 
-                {{ if .Data.AllowBlocklist }}
-                    <p class="full">
-                        <input id="privacy-blocklist" type="checkbox" name="blocklist" value="true" onchange="unsubAll(event)" />
-                        <label for="privacy-blocklist">{{ L.T "public.unsubFull" }}</label>
-                    </p>
-                {{ end }}
+            {{ if .Data.AllowBlocklist }}
+            <label class="check-option check-option-danger" for="privacy-blocklist">
+                <input id="privacy-blocklist" type="checkbox" name="blocklist" value="true" data-blocklist-toggle />
+                <span>{{ L.T "public.unsubFull" }}</span>
+            </label>
+            {{ end }}
 
-                <p class="full actions-row">
-                    <button type="submit" class="button" id="btn-unsub">{{ L.T "globals.buttons.save" }}</button>
-                </p>
+            <div class="actions">
+                <button type="submit" class="button" id="btn-unsub">{{ L.T "globals.buttons.save" }}</button>
             </div>
         </form>
     {{ end }}
 </section>
 
 {{ if or .Data.AllowExport .Data.AllowWipe }}
-<form id="data-form" class="data-form" method="post" action="" onsubmit="return handleData()">
+<form id="data-form" class="data-form" method="post" action="" data-confirm-wipe="{{ L.T "public.privacyConfirmWipe" }}">
     <section>
-        <h2>{{ L.T "public.privacyTitle" }}</h2>
+        <h3>{{ L.T "public.privacyTitle" }}</h3>
         {{ if .Data.AllowExport }}
-        <div class="row">
-            <input id="privacy-export" type="radio" name="data-action" value="export" required />
-            <label for="privacy-export"><strong>{{ L.T "public.privacyExport" }}</strong></label>
-            <br />
-            {{ L.T "public.privacyExportHelp" }}
-        </div>
+        <label class="check-option" for="privacy-export">
+            <input id="privacy-export" type="radio" name="data-action" value="export"
+                data-action="/subscription/export/{{ .Data.SubUUID }}" required />
+            <span>
+                <strong>{{ L.T "public.privacyExport" }}</strong>
+                <span class="description">{{ L.T "public.privacyExportHelp" }}</span>
+            </span>
+        </label>
         {{ end }}
 
         {{ if .Data.AllowWipe }}
-        <div class="row">
-            <input id="privacy-wipe" type="radio" name="data-action" value="wipe" required />
-            <label for="privacy-wipe"><strong>{{ L.T "public.privacyWipe" }}</strong></label>
-            <br />
-            {{ L.T "public.privacyWipeHelp" }}
-        </div>
+        <label class="check-option" for="privacy-wipe">
+            <input id="privacy-wipe" type="radio" name="data-action" value="wipe"
+                data-action="/subscription/wipe/{{ .Data.SubUUID }}" required />
+            <span>
+                <strong>{{ L.T "public.privacyWipe" }}</strong>
+                <span class="description">{{ L.T "public.privacyWipeHelp" }}</span>
+            </span>
+        </label>
         {{ end }}
-        <p>
-            <input type="submit" value="{{ L.T "globals.buttons.continue" }}" class="button button-outline" />
-        </p>
+
+        <div class="actions">
+            <button type="submit" class="button button-outline">{{ L.T "globals.buttons.continue" }}</button>
+        </div>
     </section>
 </form>
 {{ end }}
-<script>
-    function getUSDigits(value) {
-        var digits = (value || '').replace(/\D/g, '');
-        if (digits.length === 11 && digits.charAt(0) === '1') {
-            digits = digits.slice(1);
-        }
-        return digits.slice(0, 10);
-    }
-
-    function formatUSPhone(value) {
-        var digits = getUSDigits(value);
-        if (!digits) {
-            return '';
-        }
-
-        if (digits.length < 4) {
-            return '(' + digits;
-        }
-
-        if (digits.length < 7) {
-            return '(' + digits.slice(0, 3) + ') ' + digits.slice(3);
-        }
-
-        return '(' + digits.slice(0, 3) + ') ' + digits.slice(3, 6) + '-' + digits.slice(6);
-    }
-
-    function normalizeUSPhone(value) {
-        var digits = getUSDigits(value);
-        if (!digits) {
-            return '';
-        }
-        if (digits.length !== 10) {
-            return '+' + digits;
-        }
-        return '+1' + digits;
-    }
-
-    function syncFromDisplay(phone, phoneDisplay) {
-        phoneDisplay.value = formatUSPhone(phoneDisplay.value);
-        phone.value = normalizeUSPhone(phoneDisplay.value);
-    }
-
-    function syncFromStored(phone, phoneDisplay) {
-        phoneDisplay.value = formatUSPhone(phone.value);
-        phone.value = normalizeUSPhone(phoneDisplay.value);
-    }
-
-    function handleData() {
-        var selected = document.querySelector('input[name="data-action"]:checked');
-        var f = document.querySelector("#data-form");
-        if (!selected || !f) {
-            return false;
-        }
-        var a = selected.value;
-        if (a == "export") {
-            f.action = "/subscription/export/{{ .Data.SubUUID }}";
-            return true;
-        } else if (confirm("{{ L.T "public.privacyConfirmWipe" }}")) {
-            f.action = "/subscription/wipe/{{ .Data.SubUUID }}";
-            return true;
-        }
-        return false;
-    }
-
-    function unsubAll(e) {
-        var phoneDisplay = document.querySelector('[data-phone-display]');
-
-        if (e.target.checked) {
-            document.querySelector("input[name=phone]").disabled = "disabled";
-            if (phoneDisplay) {
-                phoneDisplay.disabled = "disabled";
-            }
-            document.querySelector("input[name=first_name]").disabled = "disabled";
-            document.querySelector("input[name=last_name]").disabled = "disabled";
-        } else {
-            document.querySelector("input[name=phone]").removeAttribute("disabled");
-            if (phoneDisplay) {
-                phoneDisplay.removeAttribute("disabled");
-            }
-            document.querySelector("input[name=first_name]").removeAttribute("disabled");
-            document.querySelector("input[name=last_name]").removeAttribute("disabled");
-        }
-
-        document.querySelectorAll('input[type=checkbox][name=l]').forEach(function(l) {
-            if (e.target.checked) {
-                l.disabled = "disabled";
-            } else {
-                l.removeAttribute("disabled");
-            }
-        });
-    }
-
-    (function() {
-        var form = document.querySelector('.manage-form');
-        var phone = document.querySelector('input[name="phone"]');
-        var phoneDisplay = document.querySelector('[data-phone-display]');
-        if (!form || !phone || !phoneDisplay) {
-            return;
-        }
-
-        syncFromStored(phone, phoneDisplay);
-
-        phoneDisplay.addEventListener('input', function() {
-            syncFromDisplay(phone, phoneDisplay);
-        });
-
-        phoneDisplay.addEventListener('blur', function() {
-            syncFromDisplay(phone, phoneDisplay);
-        });
-
-        form.addEventListener('submit', function() {
-            syncFromDisplay(phone, phoneDisplay);
-        });
-    })();
-</script>
 
 {{ template "footer" .}}
 {{ end }}

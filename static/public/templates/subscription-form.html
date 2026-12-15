@@ -1,152 +1,83 @@
 {{ define "subscription-form" }}
 {{ template "header" . }}
 <section class="subscription-form-card">
-    <span class="eyebrow">Subscribe</span>
     <h2>{{ L.T "public.subTitle" }}</h2>
+    <p class="lead">{{ L.T "public.subHelp" }}</p>
 
     <form method="post" action="" class="form">
-        <div>
-            <p>
-                <label for="email">{{ L.T "subscribers.email" }}</label>
-                <input id="email" name="email" required="true" type="email" placeholder="{{ L.T "subscribers.email" }}" autofocus="true" >
+        <input name="nonce" class="nonce" value="" tabindex="-1" autocomplete="off" aria-hidden="true" />
 
-                <input name="nonce" class="nonce" value="" />
-            </p>
-            <p>
-                <label for="phone">Phone</label>
-                <input id="phone" name="phone" type="hidden" />
+        <div class="field-grid">
+            <div class="field full">
+                <label for="email">{{ L.T "subscribers.email" }}</label>
+                <input id="email" name="email" type="email" required autocomplete="email" autofocus />
+            </div>
+
+            <div class="field">
+                <label for="first_name">{{ L.T "public.firstName" }}</label>
+                <input id="first_name" name="first_name" type="text" required maxlength="256" autocomplete="given-name" />
+            </div>
+            <div class="field">
+                <label for="last_name">{{ L.T "public.lastName" }}</label>
+                <input id="last_name" name="last_name" type="text" required maxlength="256" autocomplete="family-name" />
+            </div>
+
+            <div class="field full">
+                <label for="phone_display">{{ L.T "public.phone" }} <span class="optional">{{ L.T "public.optional" }}</span></label>
+                <input name="phone" type="hidden" />
                 <div class="phone-field">
-                    <select class="phone-prefix" aria-label="Country code" disabled>
+                    <select class="phone-prefix" aria-label="{{ L.T "public.countryCode" }}" disabled>
                         <option value="+1" selected>+1</option>
                     </select>
-                    <input
-                        id="phone_display"
-                        class="phone-display"
-                        data-phone-display
-                        type="text"
-                        inputmode="numeric"
-                        autocomplete="tel-national"
-                        placeholder="(555) 555-5555"
-                        maxlength="14"
-                    >
+                    <input id="phone_display" class="phone-display" data-phone-display type="tel"
+                        inputmode="numeric" autocomplete="tel-national" placeholder="(555) 555-5555" maxlength="14" />
                 </div>
-            </p>
-            <p>
-                <label for="first_name">First name</label>
-                <input id="first_name" name="first_name" type="text" placeholder="First name" required>
-            </p>
-            <p>
-                <label for="last_name">Last name</label>
-                <input id="last_name" name="last_name" type="text" placeholder="Last name" required>
-            </p>
+            </div>
+        </div>
 
+        {{ if .Data.Lists }}
+        <fieldset class="lists-fieldset">
+            <legend>{{ L.T "globals.terms.lists" }}</legend>
             <ul class="lists">
-                <h3>{{ L.T "globals.terms.lists" }}</h3>
                 {{ range $i, $l := .Data.Lists }}
-                    <li>
-                        <input checked="true" id="l-{{ $l.UUID}}" type="checkbox" name="l" value="{{ $l.UUID }}" >
-                        <label for="l-{{ $l.UUID}}">{{ $l.Name }}</label>
-                        {{ if ne $l.Description "" }}
-                            <p class="description">{{ $l.Description }}</p>
-                        {{ end }}
-                    </li>
+                <li>
+                    <label class="list-option" for="l-{{ $l.UUID }}">
+                        <input checked id="l-{{ $l.UUID }}" type="checkbox" name="l" value="{{ $l.UUID }}" />
+                        <span class="list-option-text">
+                            <span class="list-name">{{ $l.Name }}</span>
+                            {{ if ne $l.Description "" }}
+                            <span class="description">{{ $l.Description }}</span>
+                            {{ end }}
+                        </span>
+                    </label>
+                </li>
                 {{ end }}
             </ul>
+        </fieldset>
+        {{ end }}
 
-            {{ if .Data.Captcha.Enabled }}
-                <div class="captcha">
-                    {{ if eq .Data.Captcha.Provider "hcaptcha" }}
-                        <div class="h-captcha" data-sitekey="{{ .Data.Captcha.Key }}"></div>
-                        <script src="https://js.hcaptcha.com/1/api.js" async defer></script>
-                    {{ else if eq .Data.Captcha.Provider "altcha" }}
-                        <altcha-widget challengeurl="{{ .RootURL }}/mailapi/public/captcha/altcha"></altcha-widget>
-                        <script type="module" src="{{ .RootURL }}/public/static/altcha.umd.js" async defer></script>
-                    {{ end }}
-                </div>
+        {{ if .Data.Captcha.Enabled }}
+        <div class="captcha">
+            {{ if eq .Data.Captcha.Provider "hcaptcha" }}
+                <div class="h-captcha" data-sitekey="{{ .Data.Captcha.Key }}"></div>
+                <script src="https://js.hcaptcha.com/1/api.js" async defer></script>
+            {{ else if eq .Data.Captcha.Provider "altcha" }}
+                <altcha-widget challengeurl="{{ .RootURL }}/mailapi/public/captcha/altcha"></altcha-widget>
+                <script type="module" src="{{ .RootURL }}/public/static/altcha.umd.js" async defer></script>
             {{ end }}
-            <p>
-                <button type="submit" class="button">{{ L.T "public.sub" }}</button>
+        </div>
+        {{ end }}
 
-            </p>
+        <div class="actions">
+            <button type="submit" class="button button-block">{{ L.T "public.sub" }}</button>
         </div>
     </form>
+
     {{ if .EnablePublicArchive }}
-        <div class="archive-actions">
-            <a href="{{ .RootURL }}/archive">{{ L.T "public.archiveTitle" }}</a>
-        </div>
+    <div class="archive-actions">
+        <a href="{{ .RootURL }}/archive">{{ L.T "public.archiveTitle" }}</a>
+    </div>
     {{ end }}
 </section>
-
-<script>
-    (function() {
-        function getUSDigits(value) {
-            var digits = (value || '').replace(/\D/g, '');
-            if (digits.length === 11 && digits.charAt(0) === '1') {
-                digits = digits.slice(1);
-            }
-            return digits.slice(0, 10);
-        }
-
-        function formatUSPhone(value) {
-            var digits = getUSDigits(value);
-            if (!digits) {
-                return '';
-            }
-
-            if (digits.length < 4) {
-                return '(' + digits;
-            }
-
-            if (digits.length < 7) {
-                return '(' + digits.slice(0, 3) + ') ' + digits.slice(3);
-            }
-
-            return '(' + digits.slice(0, 3) + ') ' + digits.slice(3, 6) + '-' + digits.slice(6);
-        }
-
-        function normalizeUSPhone(value) {
-            var digits = getUSDigits(value);
-            if (!digits) {
-                return '';
-            }
-            if (digits.length !== 10) {
-                return '+' + digits;
-            }
-            return '+1' + digits;
-        }
-
-        function syncFromDisplay() {
-            phoneDisplay.value = formatUSPhone(phoneDisplay.value);
-            phone.value = normalizeUSPhone(phoneDisplay.value);
-        }
-
-        function syncFromStored() {
-            phoneDisplay.value = formatUSPhone(phone.value);
-            phone.value = normalizeUSPhone(phoneDisplay.value);
-        }
-
-        var form = document.querySelector('.form');
-        var phone = document.querySelector('input[name="phone"]');
-        var phoneDisplay = document.querySelector('[data-phone-display]');
-        if (!form || !phone || !phoneDisplay) {
-            return;
-        }
-
-        syncFromStored();
-
-        phoneDisplay.addEventListener('input', function() {
-            syncFromDisplay();
-        });
-
-        phoneDisplay.addEventListener('blur', function() {
-            syncFromDisplay();
-        });
-
-        form.addEventListener('submit', function() {
-            syncFromDisplay();
-        });
-    })();
-</script>
-
 {{ template "footer" .}}
 {{ end }}

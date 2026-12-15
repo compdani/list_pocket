@@ -8,7 +8,9 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/altcha-org/altcha-lib-go"
@@ -16,6 +18,11 @@ import (
 
 const (
 	hCaptchaURL = "https://hcaptcha.com/siteverify"
+
+	// altchaTTL is how long a generated Altcha challenge can be solved and
+	// submitted. Solved challenges are remembered until they expire, so each
+	// one can be used for exactly one submission.
+	altchaTTL = 10 * time.Minute
 )
 
 type hCaptchaResp struct {
@@ -35,6 +42,11 @@ type Captcha struct {
 	hCaptcha hCaptchaOpt
 	altcha   altchaOpt
 	client   *http.Client
+
+	// usedMu guards used: Altcha solution signatures that were already
+	// accepted, mapped to when their challenge expires.
+	usedMu sync.Mutex
+	used   map[string]time.Time
 }
 
 type Opt struct {
@@ -63,6 +75,7 @@ func New(o Opt) *Captcha {
 	timeout := time.Second * 5
 
 	c := &Captcha{
+		used: make(map[string]time.Time),
 		client: &http.Client{
 			Timeout: timeout,
 			Transport: &http.Transport{
@@ -116,11 +129,13 @@ func (c *Captcha) GetProvider() string {
 func (c *Captcha) GenerateChallenge() (string, error) {
 	switch c.provider {
 	case ProviderAltcha:
+		expires := time.Now().Add(altchaTTL)
 		challenge, err := altcha.CreateChallenge(altcha.ChallengeOptions{
 			Algorithm:  altcha.SHA256,
 			MaxNumber:  int64(c.altcha.Complexity),
 			SaltLength: 12,
 			HMACKey:    c.altcha.HMACKey,
+			Expires:    &expires,
 		})
 		if err != nil {
 			return "", fmt.Errorf("failed to create Altcha challenge: %w", err)
@@ -182,7 +197,9 @@ func (c *Captcha) verifyHCaptcha(token string) (error, bool) {
 
 // verifyAltcha verifies an Altcha response.
 func (c *Captcha) verifyAltcha(payload string) (error, bool) {
-	valid, err := altcha.VerifySolution(payload, c.altcha.HMACKey, false)
+	// checkExpires rejects solutions to challenges older than altchaTTL. The
+	// expiry is part of the signed salt, so a client cannot strip or extend it.
+	valid, err := altcha.VerifySolutionSafe(payload, c.altcha.HMACKey, true)
 	if err != nil {
 		return fmt.Errorf("failed to verify captcha solution: %w", err), false
 	}
@@ -191,5 +208,45 @@ func (c *Captcha) verifyAltcha(payload string) (error, bool) {
 		return fmt.Errorf("captcha verification failed"), false
 	}
 
+	// A valid solution is only good for one submission. Without this, one
+	// solved challenge could be replayed to submit forms without solving more.
+	if !c.reserveAltchaSolution(payload) {
+		return fmt.Errorf("captcha solution was already used"), false
+	}
+
 	return nil, true
+}
+
+// reserveAltchaSolution atomically records a verified solution and reports
+// whether it was unused. It also drops entries whose challenge has expired,
+// since those can no longer pass verification anyway.
+func (c *Captcha) reserveAltchaSolution(payload string) bool {
+	var p altcha.Payload
+	b, err := base64.StdEncoding.DecodeString(payload)
+	if err != nil || json.Unmarshal(b, &p) != nil || p.Signature == "" {
+		return false
+	}
+
+	expires := time.Now().Add(altchaTTL)
+	if v := altcha.ExtractParams(p).Get("expires"); v != "" {
+		if ts, err := strconv.ParseInt(v, 10, 64); err == nil {
+			expires = time.Unix(ts, 0)
+		}
+	}
+
+	now := time.Now()
+	c.usedMu.Lock()
+	defer c.usedMu.Unlock()
+
+	for sig, exp := range c.used {
+		if now.After(exp) {
+			delete(c.used, sig)
+		}
+	}
+
+	if _, ok := c.used[p.Signature]; ok {
+		return false
+	}
+	c.used[p.Signature] = expires
+	return true
 }

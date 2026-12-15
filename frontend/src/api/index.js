@@ -683,6 +683,13 @@ export const getCampaign = async (idOrRecordId, params = undefined) => http.get(
   camelCase: (keyPath) => !keyPath.startsWith('.headers') && keepChannelFields(keyPath),
 });
 
+// getCampaignRaw returns the campaign exactly as the API sends it (snake_case
+// keys, attribs untouched), for sending it back to the API, e.g. when cloning.
+export const getCampaignRaw = async (idOrRecordId) => http.get(`/api/campaigns/${idOrRecordId}`, {
+  loading: models.campaigns,
+  camelCase: false,
+});
+
 export const getCampaignStats = async () => http.get('/api/campaigns/running/stats', {});
 
 export const createCampaign = async (data) => http.post(

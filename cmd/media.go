@@ -209,6 +209,7 @@ func (a *App) ServeS3Media(re *pbcore.RequestEvent) error {
 		return apperr.BadRequest("missing media file path")
 	}
 
+	setMediaSecurityHeaders(re.Response.Header())
 	re.Response.Header().Set("Cache-Control", mediaCacheControl)
 
 	// Stream when the store supports it instead of buffering the whole object.

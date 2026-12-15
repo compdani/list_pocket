@@ -87,9 +87,11 @@ var regTplFuncs = []regTplFunc{
 	// This is for WYSIWYG editors that encode and break quotes {{ "" }} when inserted
 	// inside <a href="{{ TrackLink "https://these-quotes-break" }}>.
 	// The regex matches all characters that may occur in an URL
-	// (see "2. Characters" in RFC3986: https://www.ietf.org/rfc/rfc3986.txt)
+	// (see "2. Characters" in RFC3986: https://www.ietf.org/rfc/rfc3986.txt),
+	// including percent-encoded octets (%20) and Unicode letters with their
+	// combining marks (\p{M}) for IRIs in scripts such as Devanagari.
 	{
-		regExp:  regexp.MustCompile(`(https?://[\p{L}\p{N}_\-\.~!#$&'()*+,/:;=?@\[\]]*)@TrackLink`),
+		regExp:  regexp.MustCompile(`(https?://[\p{L}\p{M}\p{N}_\-\.~!#$%&'()*+,/:;=?@\[\]]*)@TrackLink`),
 		replace: `{{ TrackLink "$1" . }}`,
 	},
 

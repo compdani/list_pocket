@@ -143,6 +143,11 @@ export default {
   },
 
   methods: {
+    // Focuses the rich text editor, when that is the active format.
+    focusRichtext() {
+      this.$refs.richtextEditor?.focus?.();
+    },
+
     openAssistant() { assistantContext.open = true; },
     assistantSnapshot() { return { ...this.aiCurrent, contentType: this.self.contentType }; },
     onContentTypeChange(to, from) {

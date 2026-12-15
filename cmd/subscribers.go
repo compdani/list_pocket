@@ -552,8 +552,9 @@ func (a *App) ManageSubscriberLists(re *pbcore.RequestEvent) error {
 		return apperr.BadRequest(a.i18n.T("subscribers.errorNoListsGiven"))
 	}
 
-	// Filter lists against the current user's permitted lists.
-	listRecordIDs := user.FilterListsByPerm(auth.PermTypeGet|auth.PermTypeManage, req.TargetListRecordIDs)
+	// Filter target lists to those the user can manage: adding, removing and
+	// unsubscribing are writes, so read-only (list:get) access isn't enough.
+	listRecordIDs := user.FilterListsByPerm(auth.PermTypeManage, req.TargetListRecordIDs)
 	listIDs, err := a.core.ResolveListIDs(nil, listRecordIDs)
 	if err != nil {
 		return apperr.BadRequest(a.i18n.Ts("globals.messages.errorInvalidIDs", "error", err.Error()))
@@ -727,7 +728,8 @@ func (a *App) ManageSubscriberListsByQuery(re *pbcore.RequestEvent) error {
 
 	// Filter lists against the current user's permitted lists.
 	sourceListRecordIDs := user.FilterListsByPerm(auth.PermTypeGet|auth.PermTypeManage, req.ListRecordIDs)
-	targetListRecordIDs := user.FilterListsByPerm(auth.PermTypeGet|auth.PermTypeManage, req.TargetListRecordIDs)
+	// Source lists only scope the query (read); target lists are written to.
+	targetListRecordIDs := user.FilterListsByPerm(auth.PermTypeManage, req.TargetListRecordIDs)
 	sourceListIDs, err := a.core.ResolveListIDs(nil, sourceListRecordIDs)
 	if err != nil {
 		return apperr.BadRequest(a.i18n.Ts("globals.messages.errorInvalidIDs", "error", err.Error()))

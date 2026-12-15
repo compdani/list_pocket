@@ -127,16 +127,8 @@ var (
 )
 
 func trackingOpenEvent(re *pbcore.RequestEvent) models.OpenEvent {
-	ipAddress := strings.TrimSpace(re.Request.Header.Get("X-Forwarded-For"))
-	if ipAddress != "" {
-		ipAddress = strings.TrimSpace(strings.Split(ipAddress, ",")[0])
-	}
-	if ipAddress == "" {
-		ipAddress = strings.TrimSpace(clientIP(re))
-	}
-
 	return models.OpenEvent{
-		IPAddress: ipAddress,
+		IPAddress: clientIP(re),
 		UserAgent: strings.TrimSpace(re.Request.UserAgent()),
 		OpenedAt:  time.Now().UTC(),
 	}
@@ -273,6 +265,9 @@ func (a *App) SubscriptionPage(re *pbcore.RequestEvent) error {
 	// Only show preference management if it's enabled in settings.
 	if a.cfg.Privacy.AllowPreferences {
 		out.ShowManage = showManage
+		if showManage {
+			out.Title = a.i18n.T("public.managePrefs")
+		}
 
 		// Get the subscriber's lists from the DB to render in the template.
 		subs, err := a.core.GetSubscriptions(0, subUUID, false)
@@ -442,10 +437,8 @@ func (a *App) OptinPage(re *pbcore.RequestEvent) error {
 	if confirm {
 		meta := models.JSON{}
 		if a.cfg.Privacy.RecordOptinIP {
-			if h := re.Request.Header.Get("X-Forwarded-For"); h != "" {
-				meta["optin_ip"] = h
-			} else if h := re.Request.RemoteAddr; h != "" {
-				meta["optin_ip"] = strings.Split(h, ":")[0]
+			if ip := clientIP(re); ip != "" {
+				meta["optin_ip"] = ip
 			}
 		}
 

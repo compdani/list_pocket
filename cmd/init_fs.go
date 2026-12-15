@@ -65,6 +65,7 @@ func registerServeRoutes(se *pbcore.ServeEvent, app *App) error {
 		// Built once; the file server sets Last-Modified for revalidation.
 		files := http.StripPrefix(uploadFsURI, http.FileServer(http.Dir(staticPath)))
 		se.Router.GET(path.Join(uploadFsURI, "{filepath...}"), func(e *pbcore.RequestEvent) error {
+			setMediaSecurityHeaders(e.Response.Header())
 			e.Response.Header().Set("Cache-Control", mediaCacheControl)
 			files.ServeHTTP(e.Response, e.Request)
 			return nil
@@ -81,6 +82,17 @@ func registerServeRoutes(se *pbcore.ServeEvent, app *App) error {
 // mediaCacheControl lets browsers reuse uploaded media for a day before
 // revalidating.
 const mediaCacheControl = "public, max-age=86400"
+
+// mediaCSP sandboxes uploaded files opened directly in the browser, so an
+// uploaded HTML or SVG file cannot run scripts on the app's origin. It does
+// not affect files embedded with <img>, <video> or as links in e-mails.
+// It matches what PocketBase sets on its own file downloads.
+const mediaCSP = "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; sandbox"
+
+func setMediaSecurityHeaders(h http.Header) {
+	h.Set("Content-Security-Policy", mediaCSP)
+	h.Set("X-Content-Type-Options", "nosniff")
+}
 
 // parsePublicTemplates parses public HTML templates used by public RequestEvent handlers.
 func parsePublicTemplates(i *i18n.I18n, urlCfg *UrlConfig, fsys stdfs.FS) *template.Template {

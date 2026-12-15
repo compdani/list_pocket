@@ -80,6 +80,20 @@
           />
         </div>
 
+        <v-textarea
+          v-if="data['bounce.ses_enabled']"
+          v-model="data['bounce.ses_topic_arns']"
+          :label="$t('settings.bounces.sesTopicArns')"
+          :hint="$t('settings.bounces.sesTopicArnsHelp')"
+          :error="!String(data['bounce.ses_topic_arns'] || '').trim()"
+          class="mt-3"
+          name="bounce.ses_topic_arns"
+          persistent-hint
+          rows="2"
+          auto-grow
+          placeholder="arn:aws:sns:us-east-1:123456789012:listpocket-bounces"
+        />
+
         <v-row>
           <v-col cols="12" md="3">
             <div class="toggle-field compact">

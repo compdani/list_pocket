@@ -129,18 +129,41 @@ function loadTinyMceRuntime() {
   return tinyMceLoader;
 }
 
-// Map of listmonk language codes to corresponding TinyMCE language files.
+// Map of app language codes (i18n/*.json) to TinyMCE 8 language pack files in
+// public/static/tinymce/lang. Languages without a pack fall back to English.
 const LANGS = {
+  bg: 'bg-BG',
+  ca: 'ca',
   'cs-cz': 'cs',
+  cy: 'cy',
+  da: 'da',
   de: 'de',
-  es: 'es_419',
-  fr: 'fr_FR',
-  it: 'it_IT',
+  el: 'el',
+  eo: 'eo',
+  es: 'es',
+  fi: 'fi',
+  fr: 'fr-FR',
+  'fr-CA': 'fr-FR',
+  he: 'he-IL',
+  hu: 'hu-HU',
+  it: 'it',
+  jp: 'ja',
+  ko: 'ko-KR',
+  nl: 'nl',
+  no: 'nb-NO',
   pl: 'pl',
-  pt: 'pt_PT',
-  'pt-BR': 'pt_BR',
+  pt: 'pt-PT',
+  'pt-BR': 'pt-BR',
   ro: 'ro',
+  ru: 'ru',
+  se: 'sv-SE',
+  sk: 'sk',
+  sl: 'sl-SI',
   tr: 'tr',
+  uk: 'uk',
+  vi: 'vi',
+  'zh-CN': 'zh-CN',
+  'zh-TW': 'zh-TW',
 };
 
 export default {
@@ -183,7 +206,9 @@ export default {
   },
 
   methods: {
-    getAssistantSelection() { return this.assistantEditor?.selection?.getContent({ format: 'html' }) || ''; },
+    focus() { this.editor?.focus(); },
+
+    getAssistantSelection() { return this.editor?.selection?.getContent({ format: 'html' }) || ''; },
     encodeEditorValue(value) {
       return this.preserveGoTemplate ? encodeGoTemplates(value) : value;
     },
@@ -222,7 +247,9 @@ export default {
         urlconverter_callback: this.onEditorURLConvert,
 
         setup: (editor) => {
-          this.assistantEditor = editor;
+          // Keep this component's own instance: tinymce.activeEditor is whichever
+          // editor was focused last, which is wrong when two are mounted.
+          this.editor = editor;
           editor.addShortcut('ctrl+s', 'Save content', () => {
             this.$events.$emit('campaign.update', {});
           });
@@ -267,13 +294,13 @@ export default {
           'help', 'image', 'link', 'lists', 'searchreplace',
           'table', 'visualblocks', 'visualchars', 'wordcount',
         ],
-        toolbar: `undo redo | formatselect styleselect fontsizeselect |
+        toolbar: `undo redo | blocks styles fontsize |
                   bold italic underline strikethrough forecolor backcolor subscript superscript |
                   alignleft aligncenter alignright alignjustify |
                   bullist numlist table image insert-html | outdent indent | link removeformat |
                   html fullscreen help`,
         base_url: `${uris.static}/tinymce`,
-        fontsize_formats: '10px 11px 12px 14px 15px 16px 18px 24px 36px',
+        font_size_formats: '10px 11px 12px 14px 15px 16px 18px 24px 36px',
         skin: false,
         content_css: false,
         content_style: `
@@ -307,7 +334,9 @@ export default {
 
     onEditorURLConvert(url) {
       let u = url;
-      if (this.isTrackLink) {
+      // Only http(s) links can be tracked; mailto:, tel:, anchors and template
+      // expressions are left alone. Don't append the suffix twice on re-save.
+      if (this.isTrackLink && /^https?:\/\//i.test(u) && !u.endsWith('@TrackLink')) {
         u = `${u}@TrackLink`;
       }
 
@@ -326,7 +355,7 @@ export default {
 
     onInsertHTML() {
       this.isInsertHTMLVisible = false;
-      window.tinymce.activeEditor?.execCommand('mceInsertContent', false, this.encodeEditorValue(this.insertHTMLSnippet));
+      this.editor?.execCommand('mceInsertContent', false, this.encodeEditorValue(this.insertHTMLSnippet));
       this.insertHTMLSnippet = '';
     },
 
@@ -345,7 +374,7 @@ export default {
       this.internalEditorValue = encoded;
       this.lastEmittedModelValue = decoded;
       this.$emit('update:modelValue', decoded);
-      window.tinymce.activeEditor?.setContent(encoded);
+      this.editor?.setContent(encoded);
       this.$nextTick(() => {
         this.isSyncingEditorValue = false;
       });

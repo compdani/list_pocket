@@ -177,6 +177,12 @@ func (a *App) BounceWebhook(re *pbcore.RequestEvent) error {
 		// Bounce notification.
 		case "Notification":
 			if strings.EqualFold(parseSESNotificationType(rawReq), "Received") {
+				// The inbound path parses the payload itself, so verify the SNS
+				// signature and topic here before trusting it.
+				if err := a.bounce.SES.VerifyNotification(rawReq); err != nil {
+					a.log.Printf("ses service webhook: rejected inbound notification: %v", err)
+					return apperr.BadRequest(a.i18n.T("globals.messages.invalidData"))
+				}
 				id, err := a.processInboundEmailReplyWebhookBody(re, rawReq)
 				if err != nil {
 					a.log.Printf("ses service webhook: inbound email processing failed err=%v", err)

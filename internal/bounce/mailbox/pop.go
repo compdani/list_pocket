@@ -1,6 +1,7 @@
 package mailbox
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -218,7 +219,14 @@ func classifyBounce(b []byte) (string, string) {
 				// Full status code (e.g., "5.1.1").
 				status := m[1]
 
-				// 5.x.x is hard bounce.
+				// 5.6.x is a permanent failure of the message content or
+				// media (encoding, size, conversion), not of the address, so
+				// another message to the same address may well succeed.
+				if bytes.HasPrefix(status, []byte("5.6.")) {
+					return models.BounceTypeSoft, fmt.Sprintf("smtp_status=%s", status)
+				}
+
+				// Any other 5.x.x is a hard bounce.
 				if status[0] == '5' {
 					return models.BounceTypeHard, fmt.Sprintf("smtp_status=%s", status)
 				}

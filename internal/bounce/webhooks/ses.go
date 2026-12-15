@@ -13,12 +13,19 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/compdani/list_pocket/models"
 )
 
 var ErrNotificationNotBounce = errors.New("notification type is not bounce")
+
+// ErrTopicNotAllowed is returned when a signed SNS message comes from a topic
+// that is not in the configured allowlist. SNS signatures only prove that AWS
+// sent the message, not that it came from this deployment's topic, so without
+// the allowlist any AWS account could subscribe its own topic to the webhook.
+var ErrTopicNotAllowed = errors.New("SNS topic ARN is not in the allowed list")
 
 // AWS signature/validation logic borrowed from @cavnit's contrib:
 // https://gist.github.com/cavnit/f4d63ba52b3aa05406c07dcbca2ca6cf
@@ -67,7 +74,10 @@ type sesMail struct {
 // SES handles SES/SNS webhook notifications including confirming SNS topic subscription
 // requests and bounce notifications.
 type SES struct {
-	certs map[string]*x509.Certificate
+	mu     sync.RWMutex
+	certs  map[string]*x509.Certificate
+	topics map[string]struct{}
+	client *http.Client
 }
 
 func normalizeMessageID(raw string) string {
@@ -76,15 +86,45 @@ func normalizeMessageID(raw string) string {
 	return strings.TrimSpace(raw)
 }
 
-// NewSES returns a new SES instance.
-func NewSES() *SES {
+// sesRegSubscribeURL matches the SNS endpoint that confirms a subscription.
+var sesRegSubscribeURL = regexp.MustCompile(`(?i)^https://sns\.[a-z0-9\-]+\.amazonaws\.com(\.cn)?/`)
+
+// NewSES returns a new SES instance that accepts messages only from the given
+// SNS topic ARNs. An empty list rejects every message.
+func NewSES(allowedTopicARNs []string) *SES {
+	topics := make(map[string]struct{}, len(allowedTopicARNs))
+	for _, arn := range allowedTopicARNs {
+		if arn = strings.TrimSpace(arn); arn != "" {
+			topics[arn] = struct{}{}
+		}
+	}
+
 	return &SES{
-		certs: make(map[string]*x509.Certificate),
+		certs:  make(map[string]*x509.Certificate),
+		topics: topics,
+		client: &http.Client{Timeout: 10 * time.Second},
 	}
 }
 
+// HasAllowedTopics reports whether at least one SNS topic ARN is configured.
+func (s *SES) HasAllowedTopics() bool {
+	return len(s.topics) > 0
+}
+
+// VerifyNotification checks the SNS signature and topic allowlist of a raw
+// SNS envelope without interpreting its message. Use it before handing an SNS
+// payload (such as an SES inbound "Received" notification) to other code.
+func (s *SES) VerifyNotification(b []byte) error {
+	var n sesNotif
+	if err := json.Unmarshal(b, &n); err != nil {
+		return fmt.Errorf("error unmarshalling SNS notification: %v", err)
+	}
+	return s.verifyNotif(n)
+}
+
 // ProcessSubscription processes an SNS topic subscribe / unsubscribe notification
-// by parsing and verifying the payload and calling the subscribe / unsubscribe URL.
+// by parsing and verifying the payload and, for a subscription, calling the
+// subscribe URL to confirm it.
 func (s *SES) ProcessSubscription(b []byte) error {
 	var n sesNotif
 	if err := json.Unmarshal(b, &n); err != nil {
@@ -94,16 +134,21 @@ func (s *SES) ProcessSubscription(b []byte) error {
 		return err
 	}
 
-	// Make an HTTP request to the sub/unsub URL.
-	u := n.SubscribeURL
-	if n.Type == "UnsubscriptionConfirmation" {
-		u = n.UnsubscribeURL
+	// An UnsubscribeConfirmation only carries a SubscribeURL, which would
+	// re-subscribe the endpoint. There is nothing to confirm, so acknowledge it.
+	if n.Type != "SubscriptionConfirmation" {
+		return nil
 	}
 
-	resp, err := http.Get(u)
+	if !sesRegSubscribeURL.MatchString(n.SubscribeURL) {
+		return fmt.Errorf("invalid SNS subscribe URL")
+	}
+
+	resp, err := s.client.Get(n.SubscribeURL)
 	if err != nil {
 		return fmt.Errorf("error requesting subscription URL: %v", err)
 	}
+	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("non 200 response on subscription URL: %v", resp.StatusCode)
@@ -149,7 +194,9 @@ func (s *SES) ProcessBounce(b []byte) (models.Bounce, error) {
 			typ = models.BounceTypeHard
 		}
 	}
-	if m.NotifType == "Complaint" {
+	// Classic SES notifications set notificationType; configuration-set event
+	// publishing sets eventType instead.
+	if m.NotifType == "Complaint" || m.EventType == "Complaint" {
 		typ = models.BounceTypeComplaint
 	}
 
@@ -212,8 +259,23 @@ func (s *SES) buildSignature(n sesNotif) []byte {
 	return b.Bytes()
 }
 
-// verifyNotif verifies the signature on a notification payload.
+// verifyNotif verifies the signature on a notification payload and that it
+// comes from an allowed topic.
 func (s *SES) verifyNotif(n sesNotif) error {
+	if _, ok := s.topics[strings.TrimSpace(n.TopicArn)]; !ok {
+		return fmt.Errorf("%w: %q", ErrTopicNotAllowed, n.TopicArn)
+	}
+
+	var algo x509.SignatureAlgorithm
+	switch n.SignatureVersion {
+	case "1":
+		algo = x509.SHA1WithRSA
+	case "2":
+		algo = x509.SHA256WithRSA
+	default:
+		return fmt.Errorf("unsupported SNS signature version %q", n.SignatureVersion)
+	}
+
 	// Get the message signing certificate.
 	cert, err := s.getCert(n.SigningCertURL)
 	if err != nil {
@@ -225,7 +287,7 @@ func (s *SES) verifyNotif(n sesNotif) error {
 		return err
 	}
 
-	return cert.CheckSignature(x509.SHA1WithRSA, s.buildSignature(n), sign)
+	return cert.CheckSignature(algo, s.buildSignature(n), sign)
 }
 
 // getCert takes the SNS certificate URL and fetches it and caches it for the first time,
@@ -241,12 +303,15 @@ func (s *SES) getCert(certURL string) (*x509.Certificate, error) {
 	}
 
 	// Return if it's cached.
-	if c, ok := s.certs[u.Path]; ok {
+	s.mu.RLock()
+	c, ok := s.certs[u.Path]
+	s.mu.RUnlock()
+	if ok {
 		return c, nil
 	}
 
 	// Fetch the certificate.
-	resp, err := http.Get(certURL)
+	resp, err := s.client.Get(certURL)
 	if err != nil {
 		return nil, err
 	}
@@ -267,11 +332,16 @@ func (s *SES) getCert(certURL string) (*x509.Certificate, error) {
 	}
 
 	cert, err := x509.ParseCertificate(p.Bytes)
+	if err != nil {
+		return nil, err
+	}
 
 	// Cache the cert in-memory.
+	s.mu.Lock()
 	s.certs[u.Path] = cert
+	s.mu.Unlock()
 
-	return cert, err
+	return cert, nil
 }
 
 func (st *sesTimestamp) UnmarshalJSON(b []byte) error {

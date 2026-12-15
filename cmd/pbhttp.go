@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 
@@ -239,19 +240,21 @@ func noIndexRE(next func(*pbcore.RequestEvent) error) func(*pbcore.RequestEvent)
 	}
 }
 
+// clientIP returns the client's IP address. It uses PocketBase's RealIP, which
+// only trusts forwarding headers (X-Forwarded-For, X-Real-IP, ...) configured
+// under Settings -> Trusted proxy in the PocketBase dashboard, so a client
+// cannot spoof its address by sending those headers itself.
 func clientIP(re *pbcore.RequestEvent) string {
-	ipAddress := strings.TrimSpace(re.Request.Header.Get("X-Forwarded-For"))
-	if ipAddress != "" {
-		ipAddress = strings.TrimSpace(strings.Split(ipAddress, ",")[0])
+	if re.App != nil {
+		return re.RealIP()
 	}
-	if ipAddress == "" {
-		ipAddress = strings.TrimSpace(re.Request.RemoteAddr)
-		if i := strings.LastIndex(ipAddress, ":"); i >= 0 {
-			ipAddress = ipAddress[:i]
-		}
-		ipAddress = strings.Trim(ipAddress, "[]")
+
+	// No app attached (unit tests): fall back to the socket address.
+	host, _, err := net.SplitHostPort(strings.TrimSpace(re.Request.RemoteAddr))
+	if err != nil {
+		return strings.Trim(strings.TrimSpace(re.Request.RemoteAddr), "[]")
 	}
-	return ipAddress
+	return host
 }
 
 func writeBlob(re *pbcore.RequestEvent, status int, contentType string, b []byte) error {

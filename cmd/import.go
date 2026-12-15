@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	pbcore "ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/list_pocket/internal/apperr"
+	"github.com/compdani/list_pocket/internal/auth"
 	"io"
 	"os"
 	"strings"
@@ -51,6 +52,10 @@ func (a *App) ImportSubscribers(re *pbcore.RequestEvent) error {
 
 	if len(opt.Delim) != 1 {
 		return apperr.BadRequest(a.i18n.T("import.invalidDelim"))
+	}
+
+	if err := a.checkImportPerms(auth.GetUserRE(re), &opt); err != nil {
+		return err
 	}
 
 	// Open the HTTP file.
@@ -142,4 +147,47 @@ func (a *App) GetImportSubscriberStats(re *pbcore.RequestEvent) error {
 func (a *App) StopImportSubscribers(re *pbcore.RequestEvent) error {
 	a.importer.Stop()
 	return okJSON(re, a.importer.GetStats())
+}
+
+// checkImportPerms enforces list-scoped permissions on an import. The user
+// must be able to manage every target list. Actions that reach beyond those
+// lists need lists:manage_all: blocklisting (it blocklists the subscriber
+// everywhere) and overwriting user info (the name and attributes are shared
+// by all of the subscriber's lists).
+func (a *App) checkImportPerms(user auth.User, opt *subimporter.SessionOpt) error {
+	if user.HasPerm(auth.PermListManageAll) {
+		return nil
+	}
+
+	denied := func(name string) error {
+		return apperr.Forbidden(a.i18n.Ts("globals.messages.permissionDenied", "name", name))
+	}
+
+	if opt.Mode == subimporter.ModeBlocklist {
+		return denied(auth.PermListManageAll)
+	}
+	if opt.Overwrite || opt.OverwriteUserInfo {
+		return denied(auth.PermListManageAll)
+	}
+
+	// Legacy integer list IDs: resolve them so they are checked like record IDs.
+	listRecordIDs := append([]string{}, opt.ListRecordIDs...)
+	if len(opt.ListIDs) > 0 {
+		ids, err := a.core.SQLiteListRecordIDs(opt.ListIDs, nil)
+		if err != nil {
+			return apperr.BadRequest(a.i18n.Ts("globals.messages.errorInvalidIDs", "error", err.Error()))
+		}
+		listRecordIDs = append(listRecordIDs, ids...)
+	}
+
+	// Without a list, imported subscribers would land outside every list the
+	// user can see, and existing subscribers would be matched across lists.
+	if len(listRecordIDs) == 0 {
+		return apperr.BadRequest(a.i18n.T("subscribers.errorNoListsGiven"))
+	}
+
+	if err := user.HasListPerm(auth.PermTypeManage, listRecordIDs...); err != nil {
+		return denied(auth.PermListManage)
+	}
+	return nil
 }

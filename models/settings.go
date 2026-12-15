@@ -108,9 +108,10 @@ type Settings struct {
 		Count  int    `json:"count"`
 		Action string `json:"action"`
 	} `json:"bounce.actions"`
-	SESEnabled      bool   `json:"bounce.ses_enabled"`
-	SendgridEnabled bool   `json:"bounce.sendgrid_enabled"`
-	SendgridKey     string `json:"bounce.sendgrid_key"`
+	SESEnabled      bool     `json:"bounce.ses_enabled"`
+	SESTopicARNs    []string `json:"bounce.ses_topic_arns"`
+	SendgridEnabled bool     `json:"bounce.sendgrid_enabled"`
+	SendgridKey     string   `json:"bounce.sendgrid_key"`
 	BouncePostmark  struct {
 		Enabled  bool   `json:"enabled"`
 		Username string `json:"username"`

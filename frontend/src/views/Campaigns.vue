@@ -675,20 +675,11 @@ export default {
     },
 
     async cloneCampaign(name, c) {
-      // Fetch the template body from the server.
-      let body = '';
-      let bodySource = null;
-      await this.$api.getCampaign(c.id).then((data) => {
-        body = data.body;
-        bodySource = data.bodySource;
-      });
-
-      const now = this.$utils.getDate();
-      const sendLater = !!c.sendAt;
-      let sendAt = null;
-      if (sendLater) {
-        sendAt = dayjs(c.sendAt).isAfter(now) ? c.sendAt : now.add(7, 'day');
-      }
+      // Fetch the body and attribs (preheader, batching, user attribs) from the
+      // server. Raw keys, since attribs are sent back to the API as-is.
+      const src = await this.$api.getCampaignRaw(c.id);
+      const attribs = { ...(src.attribs || {}) };
+      delete attribs.drip_automation;
 
       const data = {
         name,
@@ -704,12 +695,14 @@ export default {
         include_tags: c.includeTags || [],
         exclude_tags: c.excludeTags || [],
         template_id: c.templateId,
-        body,
-        body_source: bodySource,
+        body: src.body,
+        body_source: src.body_source ?? null,
+        attribs,
         altbody: c.altbody,
         headers: c.headers,
-        send_later: sendLater,
-        send_at: sendAt,
+        // A clone is a new draft: never carry over the original's schedule.
+        send_later: false,
+        send_at: null,
         archive: c.archive,
         archive_template_id: c.archiveTemplateId,
         archive_meta: c.archiveMeta,

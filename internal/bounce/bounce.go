@@ -24,6 +24,7 @@ type Opt struct {
 	Mailbox         mailbox.Opt `json:"mailbox"`
 	WebhooksEnabled bool        `json:"webhooks_enabled"`
 	SESEnabled      bool        `json:"ses_enabled"`
+	SESTopicARNs    []string    `json:"ses_topic_arns"`
 	SendgridEnabled bool        `json:"sendgrid_enabled"`
 	SendgridKey     string      `json:"sendgrid_key"`
 	Postmark        struct {
@@ -81,7 +82,10 @@ func New(opt Opt, lo *log.Logger) (*Manager, error) {
 
 	if opt.WebhooksEnabled {
 		if opt.SESEnabled {
-			m.SES = webhooks.NewSES()
+			m.SES = webhooks.NewSES(opt.SESTopicARNs)
+			if !m.SES.HasAllowedTopics() {
+				lo.Printf("WARNING: SES bounce webhooks are enabled but no SNS topic ARNs are allowed; all SES notifications will be rejected. Add them in Settings -> Bounces.")
+			}
 		}
 
 		if opt.SendgridEnabled {

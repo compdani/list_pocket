@@ -208,6 +208,10 @@ export default {
         ? d['privacy.domain_allowlist']
         : [];
 
+      d['bounce.ses_topic_arns'] = Array.isArray(d['bounce.ses_topic_arns'])
+        ? d['bounce.ses_topic_arns']
+        : [];
+
       d['bounce.actions'] = d['bounce.actions'] || {};
       ['soft', 'hard', 'complaint'].forEach((typ) => {
         d['bounce.actions'][typ] = d['bounce.actions'][typ] || { count: 1, action: 'none' };
@@ -323,6 +327,11 @@ export default {
         : String(form['privacy.domain_blocklist'] || '').split('\n'))
         .map((v) => String(v).trim().toLowerCase())
         .filter((v) => v !== '');
+      form['bounce.ses_topic_arns'] = (Array.isArray(form['bounce.ses_topic_arns'])
+        ? form['bounce.ses_topic_arns']
+        : String(form['bounce.ses_topic_arns'] || '').split('\n'))
+        .map((v) => String(v).trim())
+        .filter((v) => v !== '');
       form['privacy.domain_allowlist'] = (Array.isArray(form['privacy.domain_allowlist'])
         ? form['privacy.domain_allowlist']
         : String(form['privacy.domain_allowlist'] || '').split('\n'))
@@ -366,6 +375,7 @@ export default {
 
         d['privacy.domain_blocklist'] = d['privacy.domain_blocklist'].join('\n');
         d['privacy.domain_allowlist'] = d['privacy.domain_allowlist'].join('\n');
+        d['bounce.ses_topic_arns'] = d['bounce.ses_topic_arns'].join('\n');
 
         this.key += 1;
         this.form = d;

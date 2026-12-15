@@ -1171,9 +1171,9 @@ export default {
     onTab(tab) {
       this.activeTab = tab;
 
-      if (tab === 'content' && window.tinymce?.activeEditor) {
+      if (tab === 'content') {
         this.$nextTick(() => {
-          window.tinymce.activeEditor.focus();
+          this.$refs.contentEditor?.focusRichtext?.();
         });
       }
 

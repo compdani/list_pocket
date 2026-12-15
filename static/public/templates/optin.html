@@ -1,31 +1,31 @@
 {{ define "optin" }}
 {{ template "header" .}}
 <section class="panel-card">
-    <span class="eyebrow">Confirm</span>
     <h2>{{ L.T "public.confirmSubTitle" }}</h2>
-    <p>
-        {{ L.T "public.confirmSubInfo" }}
-    </p>
+    <p class="lead">{{ L.T "public.confirmSubInfo" }}</p>
 
     <form method="post" class="optin-form">
-        <ul>
+        <input type="hidden" name="confirm" value="true" />
+        {{ range $i, $l := .Data.Lists }}
+        <input type="hidden" name="l" value="{{ $l.UUID }}" />
+        {{ end }}
+
+        <ul class="lists lists-static">
             {{ range $i, $l := .Data.Lists }}
-                <input type="hidden" name="l" value="{{ $l.UUID }}" />
+            <li>
                 {{ if eq $l.Type "public" }}
-                    <li>{{ $l.Name }}</li>
+                <span class="list-name">{{ $l.Name }}</span>
                 {{ else }}
-                    <li>{{ L.Ts "public.subPrivateList" }}</li>
+                <span class="list-name">{{ L.Ts "public.subPrivateList" }}</span>
                 {{ end }}
+            </li>
             {{ end }}
         </ul>
-        <p>
-            <input type="hidden" name="confirm" value="true" />
-            <button type="submit" class="button" id="btn-unsub">
-                {{ L.Ts "public.confirmSub" }}
-            </button>
-        </p>
+
+        <div class="actions">
+            <button type="submit" class="button button-block" id="btn-unsub">{{ L.Ts "public.confirmSub" }}</button>
+        </div>
     </form>
 </section>
-
 {{ template "footer" .}}
 {{ end }}

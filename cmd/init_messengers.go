@@ -180,6 +180,7 @@ func initBounceManager(cb func(models.Bounce) error, lo *log.Logger, ko *config.
 	opt := bounce.Opt{
 		WebhooksEnabled: ko.Bool("bounce.webhooks_enabled"),
 		SESEnabled:      ko.Bool("bounce.ses_enabled"),
+		SESTopicARNs:    ko.Strings("bounce.ses_topic_arns"),
 		SendgridEnabled: ko.Bool("bounce.sendgrid_enabled"),
 		SendgridKey:     ko.String("bounce.sendgrid_key"),
 		Postmark: struct {
