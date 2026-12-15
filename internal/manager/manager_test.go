@@ -13,6 +13,8 @@ import (
 
 type testStore struct{}
 
+func (testStore) PrepareCampaign(int) error { return nil }
+
 func (testStore) NextCampaigns([]int64, []int64) ([]*models.Campaign, error)  { return nil, nil }
 func (testStore) NextSubscribers(int, int) ([]models.Subscriber, bool, error) { return nil, false, nil }
 func (testStore) GetCampaignLedgerMessageID(int, string) (string, error)      { return "", nil }
@@ -537,4 +539,10 @@ func TestSlidingReservationsAllowBurstBeforeWindowHold(t *testing.T) {
 			t.Fatalf("slot%d=%s want%s", i, got, want)
 		}
 	}
+}
+
+// Exercise future reservations with a fixed clock.
+func (m *Manager) reserveDeliverySlot(channel string, now time.Time) time.Duration {
+	rate, duration, count := m.deliveryLimits(channel)
+	return m.limiter(channel).state.reserve(now, rate, duration, count)
 }

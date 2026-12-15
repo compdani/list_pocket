@@ -35,6 +35,9 @@ type Subscriber struct {
 	Status    string         `db:"status" json:"status"`
 	Lists     types.JSONText `db:"lists" json:"lists"`
 
+	// LedgerMessageID is populated only for a claimed campaign delivery.
+	LedgerMessageID string `db:"-" json:"-"`
+
 	// Addresses holds active addresses on the campaign's channel, for channels
 	// with their own address table. It's only set on the send path.
 	Addresses []string `db:"-" json:"-"`

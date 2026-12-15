@@ -38,8 +38,6 @@ type store struct {
 
 const campaignStatsLedgerDebounce = 200 * time.Millisecond
 
-const sqliteBatchCursorAttribKey = "_sqlite_batch_cursor"
-
 type sqliteBatchCursor struct {
 	LastCreated string `json:"last_created"`
 	LastID      string `json:"last_id"`
@@ -134,45 +132,6 @@ func parseStoreNullTime(value string) null.Time {
 	return null.NewTime(t, true)
 }
 
-func sqliteParseCampaignAttribs(raw []byte) models.JSON {
-	out := models.JSON{}
-	if len(raw) == 0 || string(raw) == "null" {
-		return out
-	}
-	_ = json.Unmarshal(raw, &out)
-	if out == nil {
-		return models.JSON{}
-	}
-	return out
-}
-
-func sqliteCampaignBatchCursor(raw []byte) sqliteBatchCursor {
-	attribs := sqliteParseCampaignAttribs(raw)
-	value, ok := attribs[sqliteBatchCursorAttribKey]
-	if !ok {
-		return sqliteBatchCursor{}
-	}
-	encoded, err := json.Marshal(value)
-	if err != nil {
-		return sqliteBatchCursor{}
-	}
-	out := sqliteBatchCursor{}
-	if err := json.Unmarshal(encoded, &out); err != nil {
-		return sqliteBatchCursor{}
-	}
-	return out
-}
-
-func sqliteSetCampaignBatchCursor(raw []byte, cursor sqliteBatchCursor) []byte {
-	attribs := sqliteParseCampaignAttribs(raw)
-	attribs[sqliteBatchCursorAttribKey] = cursor
-	out, err := json.Marshal(attribs)
-	if err != nil {
-		return raw
-	}
-	return out
-}
-
 func sqliteAdvanceBatchCursor(cursor sqliteBatchCursor, rows []sqliteStoreSubscriberRow, count int) sqliteBatchCursor {
 	if count < 1 || len(rows) == 0 {
 		return cursor
@@ -227,10 +186,20 @@ func (s *store) NextCampaigns(currentIDs []int64, sentCounts []int64) ([]*models
 	return s.nextCampaignsSQLite(currentIDs, sentCounts)
 }
 
-// NextSubscribers retrieves a subset of subscribers of a given campaign.
-// Since batches are processed sequentially, the retrieval is ordered by ID,
-// and every batch takes the last ID of the last batch and fetches the next
-// batch above that.
+// PrepareCampaign runs once per active pipe, before its first claim.
+func (s *store) PrepareCampaign(campID int) error {
+	id, err := s.sqliteCampaignRecordID(campID)
+	if err != nil {
+		return err
+	}
+	filled, err := campaignledger.BackfillIfEmpty(s.db, campID, id)
+	if err != nil || filled {
+		return err
+	}
+	return campaignledger.SyncToSendFromLedger(s.db, campID, id)
+}
+
+// NextSubscribers claims the next pending recipients in ledger order.
 func (s *store) NextSubscribers(campID, limit int) ([]models.Subscriber, bool, error) {
 	return s.nextSubscribersSQLite(campID, limit)
 }
@@ -263,13 +232,18 @@ func (s *store) GetCampaign(campID int) (*models.Campaign, error) {
 
 // UpdateCampaignStatus updates a campaign's status.
 func (s *store) UpdateCampaignStatus(campID int, status string) error {
-	_, err := s.db.Exec(`
+	res, err := s.db.Exec(`
 			UPDATE campaigns
 			SET status=(CASE WHEN send_at IS NOT NULL AND send_at != '' AND ? = 'running' THEN 'scheduled' ELSE ? END),
 			    updated=(strftime('%Y-%m-%d %H:%M:%fZ'))
-			WHERE rowid = ?`,
+			WHERE rowid = ? AND status = 'running'`,
 		status, status, campID)
 	if err == nil {
+		if n, e := res.RowsAffected(); e != nil {
+			return e
+		} else if n == 0 {
+			return sql.ErrNoRows
+		}
 		s.publishCampaignStatsEvent("status", campID)
 		if campaignStatusChanged != nil {
 			campaignStatusChanged(campID, status)
@@ -279,14 +253,19 @@ func (s *store) UpdateCampaignStatus(campID int, status string) error {
 }
 
 func (s *store) ScheduleCampaignBatch(campID int, sendAt time.Time) error {
-	_, err := s.db.Exec(`
+	res, err := s.db.Exec(`
 			UPDATE campaigns
 			SET status = 'scheduled',
 			    send_at = ?,
 			    updated=(strftime('%Y-%m-%d %H:%M:%fZ'))
-			WHERE rowid = ?`,
+			WHERE rowid = ? AND status = 'running'`,
 		sendAt.UTC().Format("2006-01-02 15:04:05.000Z"), campID)
 	if err == nil {
+		if n, e := res.RowsAffected(); e != nil {
+			return e
+		} else if n == 0 {
+			return sql.ErrNoRows
+		}
 		s.publishCampaignStatsEvent("schedule-batch", campID)
 	}
 	return err
@@ -416,7 +395,7 @@ func (s *store) FinalizeCampaignLedgerStats(campaignID int) error {
 		return err
 	}
 	var n int
-	if err := s.db.Get(&n, `SELECT COUNT(1) FROM campaign_send_ledger WHERE campaign_id = ?`, campaignRecID); err != nil {
+	if err := s.db.Get(&n, `SELECT EXISTS(SELECT 1 FROM campaign_send_ledger WHERE campaign_id = ?)`, campaignRecID); err != nil {
 		return err
 	}
 	if n == 0 {
@@ -441,7 +420,7 @@ func (s *store) nextCampaignsSQLite(currentIDs []int64, sentCounts []int64) ([]*
 			UPDATE campaigns
 			SET sent = sent + ?,
 			    updated=(strftime('%Y-%m-%d %H:%M:%fZ'))
-			WHERE rowid = ?`,
+			WHERE rowid = ? AND status='running'`,
 			sentCounts[i], id); err != nil {
 			return nil, err
 		}
@@ -489,6 +468,7 @@ func (s *store) nextCampaignsSQLite(currentIDs []int64, sentCounts []int64) ([]*
 		campaigns = append(campaigns, &campaign)
 	}
 
+	runnable := campaigns[:0]
 	for _, c := range campaigns {
 		campaignRecID, err := s.sqliteCampaignRecordID(c.ID)
 		if err != nil {
@@ -520,62 +500,25 @@ func (s *store) nextCampaignsSQLite(currentIDs []int64, sentCounts []int64) ([]*
 		if err := s.db.Get(&meta, metaQuery, metaArgs...); err != nil {
 			return nil, err
 		}
-		cursor := sqliteBatchCursor{}
-		cursorQuery := `
-			SELECT
-				COALESCE(MAX(created), '') AS max_created,
-				COALESCE(MAX(id), '') AS max_id
-			FROM (
-				SELECT s.created, s.id
-				FROM campaign_lists cl
-				JOIN campaigns c ON c.id = cl.campaign_id
-				JOIN lists l ON l.id = cl.list_id
-				JOIN subscriber_lists sl ON sl.list_id = cl.list_id
-				JOIN subscribers s ON s.id = sl.subscriber_id
-				WHERE cl.campaign_id = ?
-				  AND s.status != 'blocklisted'
-				` + campaignledger.RecipientMembershipSQL() + `
-				` + tagClause + `
-				GROUP BY s.id
-				ORDER BY s.created DESC, s.id DESC
-				LIMIT 1
-			) latest
-		`
-		cursorArgs := []any{campaignRecID}
-		cursorArgs = append(cursorArgs, tagArgs...)
-		if err := s.db.Get(&cursor, cursorQuery, cursorArgs...); err != nil {
-			return nil, err
-		}
-		currentAttribs := sqliteCampaignBatchCursor(nil)
-		if len(c.Attribs) > 0 {
-			if raw, err := json.Marshal(c.Attribs); err == nil {
-				currentAttribs = sqliteCampaignBatchCursor(raw)
-			}
-		}
-		cursor.LastCreated = ""
-		cursor.LastID = ""
-		if cursor.MaxCreated == "" {
-			cursor.MaxID = ""
-		}
-		if currentAttribs.LastCreated != "" || currentAttribs.LastID != "" || currentAttribs.MaxCreated != "" || currentAttribs.MaxID != "" {
-			// reset any stale cursor values when campaign (re)starts.
-		}
-		var attribsRaw []byte
-		if raw, err := json.Marshal(c.Attribs); err == nil {
-			attribsRaw = raw
-		}
-		attribsRaw = sqliteSetCampaignBatchCursor(attribsRaw, cursor)
-		if _, err := s.db.Exec(`
+		res, err := s.db.Exec(`
 				UPDATE campaigns
 				SET to_send = ?,
 				    status = (CASE WHEN status != 'running' THEN 'running' ELSE status END),
-				    attribs = ?,
 				    started_at = (CASE WHEN started_at IS NULL THEN (strftime('%Y-%m-%d %H:%M:%fZ')) ELSE started_at END),
 				    updated=(strftime('%Y-%m-%d %H:%M:%fZ'))
-				WHERE rowid = ?`,
-			meta.ToSend, string(attribsRaw), c.ID); err != nil {
+				WHERE rowid = ? AND (status='running' OR (status='scheduled' AND datetime(send_at)<=datetime('now')))`,
+			meta.ToSend, c.ID)
+		if err != nil {
 			return nil, err
 		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return nil, err
+		}
+		if n == 0 {
+			continue
+		}
+		runnable = append(runnable, c)
 		statsChanged = true
 		c.ToSend = meta.ToSend
 
@@ -595,19 +538,12 @@ func (s *store) nextCampaignsSQLite(currentIDs []int64, sentCounts []int64) ([]*
 		s.publishCampaignStatsEvent("scan", 0)
 	}
 
-	return campaigns, nil
+	return runnable, nil
 }
 
 func (s *store) nextSubscribersSQLite(campID, limit int) ([]models.Subscriber, bool, error) {
 	campaignRecID, err := s.sqliteCampaignRecordID(campID)
 	if err != nil {
-		return nil, false, err
-	}
-
-	if _, err := campaignledger.BackfillIfEmpty(s.db, campID, campaignRecID); err != nil {
-		return nil, false, err
-	}
-	if err := campaignledger.SyncToSendFromLedger(s.db, campID, campaignRecID); err != nil {
 		return nil, false, err
 	}
 
@@ -667,6 +603,7 @@ func sqliteLedgerRowsToModels(rows []campaignledger.SubscriberRow) []models.Subs
 			_ = json.Unmarshal(row.Attribs, &attribs)
 		}
 		sub := models.Subscriber{
+			LedgerMessageID: row.MessageID,
 			Base: models.Base{
 				ID:        row.ID,
 				RecordID:  row.RecordID,

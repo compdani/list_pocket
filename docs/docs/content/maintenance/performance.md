@@ -19,4 +19,10 @@ Bulk subscriber import also refreshes the cache when it finishes.
 
 ## Maintenance (SQLite)
 
-Scheduled maintenance runs [`PRAGMA optimize`](https://www.sqlite.org/pragma.html#pragma_optimize), [`ANALYZE`](https://www.sqlite.org/lang_analyze.html), and [`PRAGMA incremental_vacuum`](https://www.sqlite.org/pragma.html#pragma_incremental_vacuum), then a full [`VACUUM`](https://www.sqlite.org/lang_vacuum.html) to reclaim space. Schedule this during low-traffic windows: `VACUUM` takes an exclusive lock while it runs. `incremental_vacuum` only reclaims pages when the database was created with `PRAGMA auto_vacuum=INCREMENTAL`.
+Scheduled maintenance runs `PRAGMA optimize` and `PRAGMA incremental_vacuum(1000)`. Each run can reclaim up to 1,000 pages when SQLite uses `auto_vacuum=INCREMENTAL`. On other databases SQLite can reuse freed pages, but this job will not shrink the file. Schedule a separate offline maintenance window if you need a full database rebuild.
+
+At 03:15 each day, List Pocket removes sent and skipped ledger entries older than 14 days for finished and cancelled campaigns. Cleanup commits at most 5,000 deletions at a time and keeps the campaign totals.
+
+## Campaign recovery
+
+If the server has been overloaded, start with `--passive` before the PocketBase subcommand to inspect campaigns without starting the campaign scheduler or workflow workers. Check campaign errors, pause affected sends and resolve provider or template failures before resuming. Installing the ledger indexes can take time on large databases. Back up the database and allow for migration time on the first start.

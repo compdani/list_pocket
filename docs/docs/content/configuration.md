@@ -148,7 +148,7 @@ with any Timezone listed [here](https://en.wikipedia.org/wiki/List_of_tz_databas
 ## SMTP
 
 ### Retries
-The `Settings -> SMTP -> Retries` denotes the number of times a message that fails at the moment of sending is retried silently using different connections from the SMTP pool. The messages that fail even after retries are the ones that are logged as errors and ignored.
+The `Settings -> SMTP -> Retries` denotes the number of times a message that fails at the moment of sending is retried silently using different connections from the SMTP pool. If these attempts fail, the campaign manager records the error and applies its batch retry rules.
 
 ## SMTP ports
 Some server hosts block outgoing SMTP ports (25, 465). You may have to contact your host to unblock them before being able to send e-mails. Eg: [Hetzner](https://docs.hetzner.com/cloud/servers/faq/#why-can-i-not-send-any-mails-from-my-server).
@@ -158,4 +158,6 @@ Some server hosts block outgoing SMTP ports (25, 465). You may have to contact y
 
 ### Batch size
 
-The batch size parameter is useful when working with very large lists with millions of subscribers for maximising throughput. It is the number of subscribers that are fetched from the database sequentially in a single cycle (~5 seconds) when a campaign is running. Increasing the batch size uses more memory, but reduces the round trip to the database.
+Batch size controls how many recipients a campaign claims at a time. Larger batches use more memory and need fewer database round trips. Each campaign waits for the current batch to record its delivery results before claiming more recipients.
+
+A successful send or a permanent skip counts as progress. Recipients returned to pending after a partial failure are eligible for the next batch, including the next scheduled batch when batching is enabled. After a failed fetch or a whole batch without progress, the campaign waits 5 seconds, then 10 seconds after a second failure. A third consecutive failure pauses it. The configured send error limit can pause a campaign sooner. Broken templates, attachment errors and batches where no messages render pause immediately.

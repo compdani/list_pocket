@@ -54,7 +54,7 @@ func New(app core.App) *Queue {
 		Workers:     4,
 		LockFor:     30 * time.Minute,
 		MaxAttempts: 5,
-		Poll:        time.Second,
+		Poll:        5 * time.Second,
 		id:          "w-" + hex.EncodeToString(b),
 		handlers:    map[string]Handler{},
 		wake:        make(chan struct{}, 1),
@@ -123,8 +123,35 @@ func (q *Queue) Notify() {
 	}
 }
 
+// The idle probe and atomic claim must agree on target leases.
+const claimCandidate = `SELECT j.id FROM flow_jobs j
+			WHERE j.available_at <= {:now}
+			  AND (j.locked_until = '' OR j.locked_until IS NULL OR j.locked_until < {:now})
+			  AND NOT EXISTS (
+				SELECT 1 FROM flow_jobs o WHERE o.target_id = j.target_id AND o.id != j.id AND o.locked_until > {:now})
+			ORDER BY j.available_at LIMIT 1`
+
+// A single reader checks for scheduled or recovered jobs. Enqueue still
+// wakes workers immediately; only the atomic UPDATE grants a lease.
+func (q *Queue) poll(ctx context.Context) {
+	ticker := time.NewTicker(q.Poll)
+	defer ticker.Stop()
+	for ctx.Err() == nil {
+		var id string
+		if err := q.App.ConcurrentDB().NewQuery(claimCandidate).Bind(dbx.Params{"now": dbTime(time.Now())}).Row(&id); err == nil {
+			q.Notify()
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
 // Start runs workers until ctx is cancelled.
 func (q *Queue) Start(ctx context.Context) {
+	q.wg.Go(func() { q.poll(ctx) })
 	for i := 0; i < q.Workers; i++ {
 		q.wg.Add(1)
 		go q.loop(ctx, fmt.Sprintf("%s-%d", q.id, i))
@@ -139,28 +166,25 @@ const jobYield = 25 * time.Millisecond
 
 func (q *Queue) loop(ctx context.Context, worker string) {
 	defer q.wg.Done()
-	ticker := time.NewTicker(q.Poll)
-	defer ticker.Stop()
 	for {
-		if ctx.Err() != nil {
+		select {
+		case <-ctx.Done():
 			return
+		case <-q.wake:
 		}
-		job, ok := q.claim(worker)
-		if ok {
+		for ctx.Err() == nil {
+			job, ok := q.claim(worker)
+			if !ok {
+				break
+			}
+			// Pass the wakeup on so a burst uses all available workers.
+			q.Notify()
 			q.run(ctx, job)
-			// Yield so a hot job source cannot monopolize the SQLite writer.
 			select {
 			case <-ctx.Done():
 				return
 			case <-time.After(jobYield):
 			}
-			continue
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-q.wake:
-		case <-ticker.C:
 		}
 	}
 }
@@ -194,12 +218,7 @@ func (q *Queue) claim(worker string) (Job, bool) {
 	err := q.App.DB().NewQuery(`
 		UPDATE flow_jobs SET locked_by = {:worker}, locked_until = {:until}
 		WHERE id = (
-			SELECT j.id FROM flow_jobs j
-			WHERE j.available_at <= {:now}
-			  AND (j.locked_until = '' OR j.locked_until IS NULL OR j.locked_until < {:now})
-			  AND NOT EXISTS (
-				SELECT 1 FROM flow_jobs o WHERE o.target_id = j.target_id AND o.id != j.id AND o.locked_until > {:now})
-			ORDER BY j.available_at LIMIT 1)
+			` + claimCandidate + `)
 		RETURNING id, kind, target_id, payload, attempts`).
 		Bind(dbx.Params{"worker": worker, "until": until, "now": now}).One(&row)
 	if err != nil {

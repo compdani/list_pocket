@@ -331,9 +331,15 @@ func TestNextPending(t *testing.T) {
 			ids[i], campRec, sid)
 	}
 
+	mustExec(t, pbdbDB, "UPDATE campaign_send_ledger SET message_id=id||'@test'")
 	rows, hasMore, err := NextPending(pbdbDB, campRec, 2)
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, row := range rows {
+		if row.MessageID == "" {
+			t.Fatal("missing preloaded message ID")
+		}
 	}
 	if !hasMore {
 		t.Fatal("expected hasMore true with 3 pending and limit 2")
@@ -931,5 +937,24 @@ func TestEmailCampaignSkipsPlaceholdersAndChannelConsentIsSeparate(t *testing.T)
 	mustExec(t, db, `INSERT INTO subscriber_lists (subscriber_id, list_id, status) VALUES ('real', 'l1', 'confirmed'), ('ghost', 'l1', 'confirmed')`)
 	if got := backfillCount(t, db, "c1"); got != 1 {
 		t.Fatalf("eligible = %d, want the placeholder contact excluded", got)
+	}
+}
+
+func TestRetentionChunksPreserveTotalsAcrossRuns(t *testing.T) {
+	db := newTestLedgerPBDB(t)
+	mustExec(t, db, `INSERT INTO campaigns(id,type,status,to_send,sent) VALUES('c','broadcast','finished',0,0)`)
+	mustExec(t, db, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<5002)
+	INSERT INTO campaign_send_ledger(id,campaign_id,subscriber_id,status,updated)
+	SELECT 'l'||i,'c','s'||i,'sent',CASE WHEN i=5002 THEN '2026-02-01' ELSE '2026-01-01' END FROM n`)
+	for i, want := range []int{5001, 1, 0} {
+		deleted, _, err := CleanupSentOlderThan(db, time.Date(2026, time.January+time.Month(i), 15, 0, 0, 0, 0, time.UTC))
+		if err != nil || deleted != want {
+			t.Fatalf("deleted %d want %d, err %v", deleted, want, err)
+		}
+		var sent int
+		mustGet(t, db, &sent, "SELECT sent FROM campaigns WHERE id='c'")
+		if sent != 5002 {
+			t.Fatalf("retained sent count %d", sent)
+		}
 	}
 }

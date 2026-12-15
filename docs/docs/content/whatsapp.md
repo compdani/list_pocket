@@ -74,7 +74,7 @@ Phone numbers need a `+` and country code. Others are skipped, because the API c
 
 Bounces on WhatsApp never run the email bounce actions, so they can't unsubscribe or delete anyone.
 
-As with email and SMS, if a campaign finishes with fewer errors than the pause threshold, those recipients aren't retried automatically.
+A failure reported by webhook after the provider accepted a send does not automatically requeue it. Errors returned during a campaign send follow the [batch retry rules](configuration.md#batch-size) when the recipient is returned to pending.
 
 ## Transactional messages
 

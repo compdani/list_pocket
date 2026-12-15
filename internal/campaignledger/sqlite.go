@@ -49,6 +49,7 @@ func normalizeMessageID(raw string) string {
 
 // SubscriberRow matches cmd.manager_store sqliteStoreSubscriberRow for conversion to models.Subscriber.
 type SubscriberRow struct {
+	MessageID string `db:"message_id"`
 	ID        int    `db:"id"`
 	RecordID  string `db:"record_id"`
 	CreatedAt string `db:"created_at"`
@@ -294,7 +295,7 @@ func RecoverMissing(db sqlx.ExtContext, campaignRowID int, campaignRecID string)
 func BackfillIfEmpty(db sqlx.ExtContext, campaignRowID int, campaignRecID string) (bool, error) {
 	ctx := context.Background()
 	var n int
-	if err := sqlx.GetContext(ctx, db, &n, `SELECT COUNT(1) FROM `+tableName+` WHERE campaign_id = ?`, campaignRecID); err != nil {
+	if err := sqlx.GetContext(ctx, db, &n, `SELECT EXISTS(SELECT 1 FROM `+tableName+` WHERE campaign_id = ?)`, campaignRecID); err != nil {
 		return false, err
 	}
 	if n > 0 {
@@ -362,6 +363,7 @@ LIMIT ?`, campaignRecID, limit+1); err != nil {
 
 	q2 := `
 SELECT s.rowid AS id,
+       COALESCE(csl.message_id, '') AS message_id,
        s.id AS record_id,
        s.created AS created_at,
        s.updated AS updated_at,
@@ -551,49 +553,58 @@ func CleanupSentOlderThan(db *pbdb.DB, olderThan time.Time) (int, int, error) {
 	ctx := context.Background()
 	cutoff := olderThan.UTC().Format("2006-01-02 15:04:05.000Z")
 
-	tx, err := db.BeginTxx(ctx, nil)
-	if err != nil {
-		return 0, 0, err
-	}
-	defer tx.Rollback()
-
-	var campaigns []struct {
-		RowID int    `db:"rowid"`
-		ID    string `db:"id"`
-	}
-	if err := sqlx.SelectContext(ctx, tx, &campaigns, `
-SELECT DISTINCT c.rowid, c.id
-FROM campaigns c
-JOIN `+tableName+` l ON l.campaign_id = c.id
-WHERE c.status IN ('finished', 'cancelled')
-  AND l.status IN ('sent', 'skipped')
-  AND datetime(l.updated) <= datetime(?)`, cutoff); err != nil {
+	// Use the retention index to find one matching row per terminal campaign.
+	var campaigns []string
+	if err := db.SelectContext(ctx, &campaigns, `
+SELECT c.id FROM campaigns c WHERE c.status IN ('finished','cancelled')
+AND EXISTS (SELECT 1 FROM `+tableName+` l WHERE l.campaign_id=c.id
+AND l.status IN ('sent','skipped') AND l.updated != '' AND l.updated <= ?)`, cutoff); err != nil {
 		return 0, 0, err
 	}
 
-	for _, c := range campaigns {
-		if err := FinalizeCampaignStats(tx, c.RowID, c.ID); err != nil {
-			return 0, 0, err
+	const chunk = 5000
+	deleted, reconciled := 0, 0
+	for _, id := range campaigns {
+		// An interrupted cleanup or an earlier retention window may already
+		// have removed completed rows. Never lower the saved lifetime totals.
+		res, err := db.ExecContext(ctx, `
+UPDATE campaigns SET
+ to_send=MAX(COALESCE(to_send,0),(SELECT COUNT(*) FROM `+tableName+` WHERE campaign_id=?)),
+ sent=MAX(COALESCE(sent,0),(SELECT COUNT(*) FROM `+tableName+` WHERE campaign_id=? AND status IN ('sent','skipped')))
+WHERE id=? AND status IN ('finished','cancelled')`, id, id, id)
+		if err != nil {
+			return deleted, reconciled, err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return deleted, reconciled, err
+		}
+		if n == 0 {
+			continue
+		}
+		reconciled++
+		for {
+			// Each delete commits independently. Recheck status on every chunk.
+			res, err := db.ExecContext(ctx, `
+DELETE FROM `+tableName+` WHERE rowid IN (
+ SELECT rowid FROM `+tableName+` WHERE campaign_id=? AND status IN ('sent','skipped')
+ AND updated != '' AND updated <= ?
+ AND EXISTS (SELECT 1 FROM campaigns WHERE id=? AND status IN ('finished','cancelled'))
+ ORDER BY updated LIMIT ?)`, id, cutoff, id, chunk)
+			if err != nil {
+				return deleted, reconciled, err
+			}
+			n, err := res.RowsAffected()
+			if err != nil {
+				return deleted, reconciled, err
+			}
+			deleted += int(n)
+			if n < chunk {
+				break
+			}
 		}
 	}
-
-	res, err := tx.ExecContext(ctx, `
-DELETE FROM `+tableName+`
-WHERE status IN ('sent', 'skipped')
-  AND datetime(updated) <= datetime(?)
-  AND campaign_id IN (
-    SELECT id FROM campaigns WHERE status IN ('finished', 'cancelled')
-  )`, cutoff)
-	if err != nil {
-		return 0, 0, err
-	}
-
-	n, _ := res.RowsAffected()
-	if err := tx.Commit(); err != nil {
-		return 0, 0, err
-	}
-
-	return int(n), len(campaigns), nil
+	return deleted, reconciled, nil
 }
 
 // InsertPendingIfEligible adds a ledger row when subscriber_lists gains an eligible membership

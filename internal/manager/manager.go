@@ -31,6 +31,7 @@ const (
 // Store represents a data backend, such as a database,
 // that provides subscriber and campaign records.
 type Store interface {
+	PrepareCampaign(campID int) error
 	NextCampaigns(currentIDs []int64, sentCounts []int64) ([]*models.Campaign, error)
 	NextSubscribers(campID, limit int) ([]models.Subscriber, bool, error)
 	GetCampaignLedgerMessageID(campaignID int, subscriberRecordID string) (string, error)
@@ -73,12 +74,13 @@ type CampStats struct {
 // Manager handles the scheduling, processing, and queuing of campaigns
 // and message pushes.
 type Manager struct {
-	cfg        Config
-	store      Store
-	i18n       *i18n.I18n
-	messengers map[string]Messenger
-	fnNotify   func(subject string, data any) error
-	log        *log.Logger
+	cfg          Config
+	store        Store
+	i18n         *i18n.I18n
+	messengersMu sync.RWMutex
+	messengers   map[string]Messenger
+	fnNotify     func(subject string, data any) error
+	log          *log.Logger
 
 	// Campaigns that are currently running.
 	pipes    map[int]*pipe
@@ -94,25 +96,17 @@ type Manager struct {
 	linksMut sync.RWMutex
 
 	nextPipes chan *pipe
-	// fetchRetryDelay is how long Run waits before retrying a failed batch fetch.
-	fetchRetryDelay time.Duration
-	campMsgQ        chan CampaignMessage
-	msgQ            chan models.Message
-	deliveryQ       chan deliveryRequest
-	deliveryRateMu  sync.Mutex
-	deliveryStates  map[string]*deliveryRateState
+	// fetchRetryDelay is the initial per-campaign backoff for stalled batches.
+	fetchRetryDelay  time.Duration
+	campaignQueuesMu sync.Mutex
+	campaignQueues   map[string]chan CampaignMessage
+	msgQ             chan models.Message
+	deliveryQ        chan deliveryRequest
+	deliveryRateMu   sync.Mutex
+	deliveryStates   map[string]*channelLimiter
 
-	// Sliding window keeps track of the total number of messages sent in a period
-	// and on reaching the specified limit, waits until the window is over before
-	// sending further messages.
-	slidingCount int
-	slidingStart time.Time
-
-	// SMS (Quo) sliding window and live send_limits from typed settings.
-	smsLimitsFn     func() models.TextMessagingSendLimits
-	smsLimitsMu     sync.RWMutex
-	smsSlidingCount int
-	smsSlidingStart time.Time
+	smsLimitsFn func() models.TextMessagingSendLimits
+	smsLimitsMu sync.RWMutex
 
 	lifecycle sync.RWMutex
 	closed    bool
@@ -211,11 +205,9 @@ func New(cfg Config, store Store, i *i18n.I18n, l *log.Logger) *Manager {
 		stop:            make(chan struct{}),
 		nextPipes:       make(chan *pipe, 1000),
 		fetchRetryDelay: 5 * time.Second,
-		campMsgQ:        make(chan CampaignMessage, cfg.Concurrency*cfg.MessageRate*2),
+		campaignQueues:  make(map[string]chan CampaignMessage),
 		msgQ:            make(chan models.Message, cfg.Concurrency*cfg.MessageRate*2),
 		deliveryQ:       make(chan deliveryRequest, cfg.Concurrency),
-		slidingStart:    time.Now(),
-		smsSlidingStart: time.Now(),
 	}
 	m.tplFuncs = m.makeGnericFuncMap()
 
@@ -242,6 +234,8 @@ func (m *Manager) smsSendLimits() models.TextMessagingSendLimits {
 // AddMessenger adds a Messenger messaging backend to the manager.
 func (m *Manager) AddMessenger(msg Messenger) error {
 	id := msg.Name()
+	m.messengersMu.Lock()
+	defer m.messengersMu.Unlock()
 	if _, ok := m.messengers[id]; ok {
 		return fmt.Errorf("messenger '%s' is already loaded", id)
 	}
@@ -292,7 +286,7 @@ func (m *Manager) PushCampaignMessage(msg CampaignMessage) error {
 	select {
 	case <-m.stop:
 		return fmt.Errorf("%w: manager stopping", models.ErrNotAttempted)
-	case m.campMsgQ <- msg:
+	case m.campaignQueue(msg.Campaign.Messenger) <- msg:
 	case <-t.C:
 		m.log.Printf("message push timed out: '%s'", msg.Subject())
 		return errors.New("message push timed out")
@@ -303,9 +297,14 @@ func (m *Manager) PushCampaignMessage(msg CampaignMessage) error {
 
 // HasMessenger checks if a given messenger is registered.
 func (m *Manager) HasMessenger(id string) bool {
-	_, ok := m.messengers[id]
+	return m.messenger(id) != nil
+}
 
-	return ok
+// Quo can be registered while workers are active after a settings update.
+func (m *Manager) messenger(id string) Messenger {
+	m.messengersMu.RLock()
+	defer m.messengersMu.RUnlock()
+	return m.messengers[id]
 }
 
 // HasRunningCampaigns checks if there are any active campaigns.
@@ -354,8 +353,7 @@ func (m *Manager) Run() {
 
 	// Spawn N message workers.
 	for i := 0; i < m.cfg.Concurrency; i++ {
-		m.workerWG.Add(1)
-		go func() { defer m.workerWG.Done(); m.worker() }()
+		m.workerWG.Go(func() { m.worker(nil, m.msgQ, m.deliveryQ) })
 	}
 
 	// Indefinitely wait on the pipe queue to fetch the next set of subscribers
@@ -372,38 +370,14 @@ func (m *Manager) Run() {
 			return
 		default:
 		}
-		has, err := p.NextSubscribers()
-		if err != nil {
-			m.log.Printf("error processing campaign batch (%s): %v", p.camp.Name, err)
-			// Retry later rather than stranding the pipe or spinning on the DB.
-			if !m.waitOrStop(m.fetchRetryDelay) {
-				return
+		// A full channel queue must not block dispatch to unrelated channels.
+		m.runWG.Go(func() {
+			has, err := p.NextSubscribers()
+			if err != nil {
+				m.log.Printf("error processing campaign batch (%s): %v", p.camp.Name, err)
 			}
-			select {
-			case m.nextPipes <- p:
-			default:
-			}
-			continue
-		}
-
-		if has {
-			// There are more subscribers to fetch. Queue again.
-			select {
-			case m.nextPipes <- p:
-			default:
-			}
-		} else {
-			// The pipe is created with a +1 on the waitgroup pseudo counter
-			// so that it immediately waits. Subsequently, every message created
-			// is incremented in the counter in pipe.newMessage(), and when it's'
-			// processed (or ignored when a campaign is paused or cancelled),
-			// the count is's reduced in worker().
-			//
-			// This marks down the original non-message +1, causing the waitgroup
-			// to be released and the pipe to end, triggering the pg.Wait()
-			// in newPipe() that calls pipe.cleanup().
-			p.finishProducing()
-		}
+			p.afterBatch(has, err != nil)
+		})
 	}
 }
 
@@ -445,6 +419,9 @@ func (m *Manager) ScanCampaignsOnce() {
 		select {
 		case m.nextPipes <- p:
 		default:
+			// Leave it runnable for the next scan instead of stranding the pipe.
+			p.Stop(false)
+			p.finishProducing()
 		}
 	}
 }
@@ -602,7 +579,10 @@ func (m *Manager) Close() {
 			p.finishProducing()
 		}
 		m.pipesMut.RUnlock()
-		close(m.campMsgQ)
+		// All producers and synchronous admission calls have exited.
+		for _, q := range m.campaignQueues {
+			close(q)
+		}
 		close(m.msgQ)
 		close(m.deliveryQ)
 		m.workerWG.Wait()
@@ -628,12 +608,23 @@ func (m *Manager) scanCampaigns(tick time.Duration) {
 	}
 }
 
-// worker is a blocking function that perpetually listents to events (message) on different
-// queues and processes them.
-func (m *Manager) worker() {
-	// Counter to keep track of the message / sec rate limit.
-	campQ, msgQ := m.campMsgQ, m.msgQ
-	deliveryQ := m.deliveryQ
+// Each active channel gets a bounded pool. Admission is protected by the
+// lifecycle lock (direct messages) or runWG (campaign producers).
+func (m *Manager) campaignQueue(channel string) chan CampaignMessage {
+	m.campaignQueuesMu.Lock()
+	defer m.campaignQueuesMu.Unlock()
+	if q := m.campaignQueues[channel]; q != nil {
+		return q
+	}
+	q := make(chan CampaignMessage, m.cfg.Concurrency*2)
+	m.campaignQueues[channel] = q
+	for i := 0; i < m.cfg.Concurrency; i++ {
+		m.workerWG.Go(func() { m.worker(q, nil, nil) })
+	}
+	return q
+}
+
+func (m *Manager) worker(campQ <-chan CampaignMessage, msgQ <-chan models.Message, deliveryQ <-chan deliveryRequest) {
 	for campQ != nil || msgQ != nil || deliveryQ != nil {
 		select {
 		case request, ok := <-deliveryQ:
@@ -641,11 +632,11 @@ func (m *Manager) worker() {
 				deliveryQ = nil
 				continue
 			}
-			if !m.deliverySlot(request.msg) {
+			if !m.deliverySlot(request.msg, nil) {
 				request.done <- fmt.Errorf("%w: manager stopping", models.ErrNotAttempted)
 				continue
 			}
-			request.done <- m.messengers[request.msg.Messenger].Push(request.msg)
+			request.done <- m.messenger(request.msg.Messenger).Push(request.msg)
 		// Campaign message.
 		case msg, ok := <-campQ:
 			if !ok {
@@ -667,8 +658,9 @@ func (m *Manager) worker() {
 			}
 
 			spec := models.ChannelFor(msg.Campaign.Messenger)
-			if !m.deliverySlot(models.Message{Messenger: msg.Campaign.Messenger}) {
+			if !m.deliverySlot(models.Message{Messenger: msg.Campaign.Messenger}, msg.pipe) {
 				if msg.pipe != nil {
+					msg.pipe.Stop(false)
 					if err := m.store.RollbackCampaignLedgerInflight(msg.Campaign.ID, msg.Subscriber.RecordID); err != nil {
 						m.log.Printf("rollback interrupted campaign delivery: %v", err)
 					}
@@ -726,7 +718,7 @@ func (m *Manager) worker() {
 			out.Headers = h
 
 			// Push the message to the messenger.
-			err := m.messengers[msg.Campaign.Messenger].Push(out)
+			err := m.messenger(msg.Campaign.Messenger).Push(out)
 			unsendable := err != nil &&
 				errors.Is(err, models.ErrUnsendableDestination) &&
 				spec.Unsendable != models.UnsendableNone
@@ -749,10 +741,15 @@ func (m *Manager) worker() {
 					if msg.pipe != nil {
 						if skErr := m.store.MarkCampaignLedgerSkipped(msg.Campaign.ID, msg.Subscriber.RecordID); skErr != nil {
 							m.log.Printf("error marking campaign ledger skipped (campaign %d, subscriber %s): %v", msg.Campaign.ID, msg.Subscriber.RecordID, skErr)
+							msg.pipe.Stop(true)
+						} else {
+							msg.pipe.progress.Store(true)
 						}
 					}
 				} else if msg.pipe != nil {
+					msg.pipe.rolledBack.Store(true)
 					if rbErr := m.store.RollbackCampaignLedgerInflight(msg.Campaign.ID, msg.Subscriber.RecordID); rbErr != nil {
+						msg.pipe.Stop(true)
 						m.log.Printf("error rolling back campaign ledger inflight (campaign %d): %v", msg.Campaign.ID, rbErr)
 					}
 				}
@@ -760,9 +757,6 @@ func (m *Manager) worker() {
 
 			// Increment the send rate or the error counter if there was an error.
 			if msg.pipe != nil {
-				// Mark the message as done.
-				msg.pipe.wg.Done()
-
 				if err != nil {
 					if !unsendable {
 						// Call the error callback, which keeps track of the error count
@@ -778,8 +772,13 @@ func (m *Manager) worker() {
 					msg.pipe.sent.Add(1)
 					if err := m.store.MarkCampaignLedgerSent(msg.Campaign.ID, msg.Subscriber.RecordID); err != nil {
 						m.log.Printf("error marking campaign ledger sent (campaign %d, subscriber %s): %v", msg.Campaign.ID, msg.Subscriber.RecordID, err)
+						msg.pipe.Stop(true)
+					} else {
+						msg.pipe.progress.Store(true)
 					}
 				}
+				// Cleanup and the next batch must see the final ledger outcome.
+				msg.pipe.wg.Done()
 			}
 
 		// Arbitrary message.
@@ -791,8 +790,8 @@ func (m *Manager) worker() {
 
 			// Push the message to the messenger. It may be unknown here: a workflow
 			// node can name one, or a plugin channel can have been disabled.
-			messenger, ok := m.messengers[msg.Messenger]
-			if !ok {
+			messenger := m.messenger(msg.Messenger)
+			if messenger == nil {
 				err := fmt.Errorf("unknown messenger %q", msg.Messenger)
 				m.log.Printf("error sending message '%s': %v", msg.Subject, err)
 				if msg.TxMessage != nil {
@@ -834,8 +833,7 @@ func (m *Manager) getCurrentCampaigns() ([]int64, []int64) {
 
 		// Get the sent counts for campaigns and reset them to 0
 		// as in the database, they're stored cumulatively (sent += $newSent).
-		counts = append(counts, p.sent.Load())
-		p.sent.Store(0)
+		counts = append(counts, p.sent.Swap(0))
 	}
 
 	return ids, counts
@@ -1028,7 +1026,7 @@ func (m *Manager) DeliverMessage(msg models.Message) error {
 		m.lifecycle.RUnlock()
 		return fmt.Errorf("%w: manager unavailable", models.ErrNotAttempted)
 	}
-	if _, ok := m.messengers[msg.Messenger]; !ok {
+	if !m.HasMessenger(msg.Messenger) {
 		m.lifecycle.RUnlock()
 		return fmt.Errorf("%w: unknown messenger %q", models.ErrNotAttempted, msg.Messenger)
 	}
@@ -1076,20 +1074,26 @@ func (m *Manager) deliveryLimits(messenger string) (int, time.Duration, int) {
 	return rate, duration, count
 }
 
-// reserveDeliverySlot reserves a channel-local timestamp under the short mutex.
-// Sleeping outside the lock keeps slow-channel windows from blocking email.
-func (m *Manager) reserveDeliverySlot(messenger string, now time.Time) time.Duration {
+// Serialize only admission on each channel. A cancelled waiter never consumes
+// a future slot, and settings reads and timers never hold the manager mutex.
+type channelLimiter struct {
+	gate  chan struct{}
+	state deliveryRateState
+}
+
+func (m *Manager) limiter(channel string) *channelLimiter {
 	m.deliveryRateMu.Lock()
 	defer m.deliveryRateMu.Unlock()
 	if m.deliveryStates == nil {
-		m.deliveryStates = map[string]*deliveryRateState{}
+		m.deliveryStates = make(map[string]*channelLimiter)
 	}
-	state := m.deliveryStates[messenger]
-	if state == nil {
-		state = &deliveryRateState{}
-		m.deliveryStates[messenger] = state
+	if m.deliveryStates[channel] == nil {
+		m.deliveryStates[channel] = &channelLimiter{gate: make(chan struct{}, 1)}
 	}
-	rate, duration, count := m.deliveryLimits(messenger)
+	return m.deliveryStates[channel]
+}
+
+func (state *deliveryRateState) reserve(now time.Time, rate int, duration time.Duration, count int) time.Duration {
 	slot := now
 	if next := state.last.Add(time.Second / time.Duration(rate)); next.After(slot) {
 		slot = next
@@ -1109,15 +1113,44 @@ func (m *Manager) reserveDeliverySlot(messenger string, now time.Time) time.Dura
 	state.last = slot
 	return slot.Sub(now)
 }
-func (m *Manager) deliverySlot(msg models.Message) bool {
-	wait := m.reserveDeliverySlot(msg.Messenger, time.Now())
-	if wait > 0 && !m.waitOrStop(wait) {
-		return false
+
+func (m *Manager) deliverySlot(msg models.Message, p *pipe) bool {
+	l := m.limiter(msg.Messenger)
+	var stopped <-chan struct{}
+	if p != nil {
+		stopped = p.stop
 	}
 	select {
 	case <-m.stop:
 		return false
-	default:
-		return true
+	case <-stopped:
+		return false
+	case l.gate <- struct{}{}:
+	}
+	defer func() { <-l.gate }()
+	for {
+		select {
+		case <-m.stop:
+			return false
+		case <-stopped:
+			return false
+		default:
+		}
+		rate, duration, count := m.deliveryLimits(msg.Messenger)
+		next := l.state
+		wait := next.reserve(time.Now(), rate, duration, count)
+		if wait <= 0 {
+			l.state = next
+			return true
+		}
+		// Recheck live channel limits during long sliding windows.
+		wait = min(wait, 5*time.Second)
+		if p != nil {
+			if !p.wait(wait) {
+				return false
+			}
+		} else if !m.waitOrStop(wait) {
+			return false
+		}
 	}
 }

@@ -28,16 +28,24 @@ const (
 )
 
 func loadWhatsAppSettingsFromPB(pb *pocketbase.PocketBase) models.WhatsAppSettings {
+	value, _ := readWhatsAppSettings(pb)
+	return value
+}
+
+func readWhatsAppSettings(pb *pocketbase.PocketBase) (models.WhatsAppSettings, error) {
+	if pb == nil {
+		return models.WhatsAppSettings{}.Normalized(), nil
+	}
 	rec, err := pb.FindFirstRecordByFilter("listpocket_settings", "type={:type}", dbx.Params{"type": models.ListPocketSettingsTypeWhatsApp})
 	if err != nil || rec == nil {
-		return models.WhatsAppSettings{}.Normalized()
+		return models.WhatsAppSettings{}.Normalized(), err
 	}
 	var out models.WhatsAppSettings
 	if err := json.Unmarshal([]byte(rec.GetString("value")), &out); err != nil {
 		lo.Printf("error reading WhatsApp settings: %v", err)
-		return models.WhatsAppSettings{}.Normalized()
+		return models.WhatsAppSettings{}.Normalized(), err
 	}
-	return out.Normalized()
+	return out.Normalized(), nil
 }
 
 func (a *App) saveWhatsAppSettings(s models.WhatsAppSettings) error {

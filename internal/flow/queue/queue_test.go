@@ -85,3 +85,39 @@ func TestDeadFinalizationFailureRetainsJob(t *testing.T) {
 		t.Fatal("job discarded before finalization")
 	}
 }
+
+func TestIdlePollAndImmediateWorkerWake(t *testing.T) {
+	app, err := tests.NewTestAppWithConfig(core.BaseAppConfig{DataDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Cleanup()
+	if err := app.RunAllMigrations(); err != nil {
+		t.Fatal(err)
+	}
+	q := queue.New(app)
+	q.Poll = 25 * time.Millisecond
+	done := make(chan string, 2)
+	q.Handle("job", func(_ context.Context, j queue.Job) error { done <- j.Target; return nil })
+	ctx, cancel := context.WithCancel(context.Background())
+	q.Start(ctx)
+	defer func() { cancel(); q.Wait() }()
+	if err := q.EnqueueWithApp(app, "job", "timer", nil, time.Now().Add(50*time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"timer", "wake"} {
+		if want == "wake" {
+			if err := q.Enqueue("job", want, nil, time.Time{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		select {
+		case got := <-done:
+			if got != want {
+				t.Fatalf("got %s want %s", got, want)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("missing %s", want)
+		}
+	}
+}

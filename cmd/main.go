@@ -323,13 +323,14 @@ func wireApp(chReload chan os.Signal) *App {
 	var bounceMgr *bounce.Manager
 	var emailMsgr *email.Emailer
 
+	bindDeliverySettings(pb)
 	mgr.SetSMSRateLimits(func() models.TextMessagingSendLimits {
-		return loadTextMessagingSettingsFromPB(pb).SendLimits
+		return deliverySMS(pb).SendLimits
 	})
 	tm := loadTextMessagingSettingsFromPB(pb)
 	if p := tm.QuoProvider(); p != nil && p.Enabled && strings.TrimSpace(p.APIKey) != "" {
 		qm := quo.NewMessenger(func() models.TextMessagingSettings {
-			return loadTextMessagingSettingsFromPB(pb)
+			return deliverySMS(pb)
 		})
 		if err := mgr.AddMessenger(qm); err != nil {
 			lo.Printf("register quo messenger: %v", err)
@@ -344,7 +345,7 @@ func wireApp(chReload chan os.Signal) *App {
 	waSettings := loadWhatsAppSettingsFromPB(pb)
 	models.RegisterChannel(models.WhatsAppChannelSpec(waSettings))
 	whatsappMsgr := whatsapp.NewMessenger(func() models.WhatsAppSettings {
-		return loadWhatsAppSettingsFromPB(pb)
+		return deliverySettings(pb, models.ListPocketSettingsTypeWhatsApp, readWhatsAppSettings)
 	}, coreSvc, lo)
 	if err := mgr.AddMessenger(whatsappMsgr); err != nil {
 		lo.Printf("register whatsapp messenger: %v", err)

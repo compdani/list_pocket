@@ -18,14 +18,19 @@ import (
 )
 
 func loadTextMessagingSettingsFromPB(pb *pocketbase.PocketBase) models.TextMessagingSettings {
+	value, _ := readTextMessagingSettings(pb)
+	return value
+}
+
+func readTextMessagingSettings(pb *pocketbase.PocketBase) (models.TextMessagingSettings, error) {
 	if pb == nil {
-		return models.DefaultTextMessagingSettings()
+		return models.DefaultTextMessagingSettings(), nil
 	}
 	rec, err := pb.FindFirstRecordByFilter("listpocket_settings", "type={:type}", dbx.Params{"type": models.ListPocketSettingsTypeTextMessaging})
 	if err != nil || rec == nil {
-		return models.DefaultTextMessagingSettings()
+		return models.DefaultTextMessagingSettings(), err
 	}
-	return models.ParseTextMessagingSettings(rec.GetString("value"))
+	return models.ParseTextMessagingSettings(rec.GetString("value")), nil
 }
 
 func (a *App) loadTextMessagingSettings() models.TextMessagingSettings {
@@ -50,7 +55,7 @@ func (a *App) ensureQuoMessengerRegistered() {
 		return
 	}
 	qm := quo.NewMessenger(func() models.TextMessagingSettings {
-		return loadTextMessagingSettingsFromPB(a.pb)
+		return deliverySMS(a.pb)
 	})
 	if err := a.manager.AddMessenger(qm); err != nil {
 		a.log.Printf("register quo messenger: %v", err)
