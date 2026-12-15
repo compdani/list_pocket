@@ -3,9 +3,16 @@
 FROM node:22-alpine AS frontend-builder
 WORKDIR /src/frontend
 
+# Cypress is a dev-only e2e runner; skip its ~500 MB binary download in image builds.
+ENV CYPRESS_INSTALL_BINARY=0 \
+    npm_config_audit=false \
+    npm_config_fund=false \
+    npm_config_update_notifier=false
+
 # frontend/postinstall copies altcha to ../static/public/static
 COPY frontend/package.json frontend/package-lock.json ./
-RUN mkdir -p ../static/public/static && npm ci
+RUN --mount=type=cache,target=/root/.npm \
+    mkdir -p ../static/public/static && npm ci
 
 COPY frontend/ ./
 RUN npm run build
@@ -23,7 +30,8 @@ FROM golang:1.27-alpine AS go-builder
 WORKDIR /src
 
 COPY go.mod go.sum ./
-RUN go mod download
+RUN --mount=type=cache,target=/go/pkg/mod \
+    go mod download
 
 COPY cmd/ ./cmd/
 COPY internal/ ./internal/
@@ -33,7 +41,9 @@ COPY static/ ./static/
 COPY permissions.json config.toml.sample embedded.go ./
 COPY docs/docs/content/plugins.md ./docs/docs/content/plugins.md
 
-RUN go build -trimpath -ldflags="-s -w" -o /out/listpocket ./cmd
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    go build -trimpath -ldflags="-s -w" -o /out/listpocket ./cmd
 
 
 FROM alpine:3.22

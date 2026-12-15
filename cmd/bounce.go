@@ -121,10 +121,14 @@ func (a *App) BlocklistBouncedSubscribers(re *pbcore.RequestEvent) error {
 	return okJSON(re, true)
 }
 
+// maxWebhookBodyBytes caps bounce webhook payloads (provider notifications
+// are small; this also bounds what is stored as bounce meta).
+const maxWebhookBodyBytes = 2 << 20
+
 // BounceWebhook renders the HTML preview of a template.
 func (a *App) BounceWebhook(re *pbcore.RequestEvent) error {
 	// Read the request body instead of using bindJSON(re, ) to read to save the entire raw request as meta.
-	rawReq, err := io.ReadAll(re.Request.Body)
+	rawReq, err := io.ReadAll(io.LimitReader(re.Request.Body, maxWebhookBodyBytes))
 	if err != nil {
 		a.log.Printf("error reading ses notification body: %v", err)
 		return apperr.BadRequest(a.i18n.Ts("globals.messages.internalError"))

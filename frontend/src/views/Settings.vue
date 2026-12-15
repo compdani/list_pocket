@@ -102,17 +102,21 @@
 <script>
 import { mapState } from 'vuex';
 import { useDisplay } from 'vuetify';
-import AppearanceSettings from './settings/appearance.vue';
-import BounceSettings from './settings/bounces.vue';
+import { defineAsyncComponent } from 'vue';
 import GeneralSettings from './settings/general.vue';
-import MessengerSettings from './settings/messengers.vue';
-import PerformanceSettings from './settings/performance.vue';
-import PrivacySettings from './settings/privacy.vue';
-import SecuritySettings from './settings/security.vue';
-import SmtpSettings from './settings/smtp.vue';
-import TextMessagingSettings from './settings/text-messaging.vue';
-import WhatsappSettings from './settings/whatsapp.vue';
-import AiSettings from './settings/ai.vue';
+
+// Only the default tab ships with the page; the rest load when first opened
+// (v-window-item renders only the active tab).
+const AppearanceSettings = defineAsyncComponent(() => import('./settings/appearance.vue'));
+const BounceSettings = defineAsyncComponent(() => import('./settings/bounces.vue'));
+const MessengerSettings = defineAsyncComponent(() => import('./settings/messengers.vue'));
+const PerformanceSettings = defineAsyncComponent(() => import('./settings/performance.vue'));
+const PrivacySettings = defineAsyncComponent(() => import('./settings/privacy.vue'));
+const SecuritySettings = defineAsyncComponent(() => import('./settings/security.vue'));
+const SmtpSettings = defineAsyncComponent(() => import('./settings/smtp.vue'));
+const TextMessagingSettings = defineAsyncComponent(() => import('./settings/text-messaging.vue'));
+const WhatsappSettings = defineAsyncComponent(() => import('./settings/whatsapp.vue'));
+const AiSettings = defineAsyncComponent(() => import('./settings/ai.vue'));
 import PluginSettingsTab from '../pluginHost/PluginSettingsTab.vue';
 import { pluginRegistry } from '../pluginHost';
 
@@ -151,6 +155,7 @@ export default {
       key: 0,
       isLoading: false,
       formCopy: '',
+      formChanged: false,
       form: null,
       tab: 'general',
     };
@@ -336,6 +341,11 @@ export default {
       return false;
     },
 
+    checkFormChanged() {
+      clearTimeout(this.formChangedTimer);
+      this.formChanged = !!this.formCopy && JSON.stringify(this.form) !== this.formCopy;
+    },
+
     getSettings() {
       this.isLoading = true;
       this.$api.getSettings().then((data) => {
@@ -360,6 +370,7 @@ export default {
         this.key += 1;
         this.form = d;
         this.formCopy = JSON.stringify(d);
+        this.formChanged = false;
 
         this.$nextTick(() => {
           this.isLoading = false;
@@ -409,15 +420,15 @@ export default {
       ];
     },
 
+    // Serializing the whole settings form on every keystroke was costly, so
+    // the comparison runs debounced (see the form watcher) and on leave.
     hasFormChanged() {
-      if (!this.formCopy) {
-        return false;
-      }
-      return JSON.stringify(this.form) !== this.formCopy;
+      return this.formChanged;
     },
   },
 
   beforeRouteLeave() {
+    this.checkFormChanged();
     if (this.hasFormChanged) {
       return new Promise((resolve) => {
         this.$utils.confirm(
@@ -438,9 +449,21 @@ export default {
     this.getSettings();
   },
 
+  beforeUnmount() {
+    clearTimeout(this.formChangedTimer);
+  },
+
   watch: {
     tab(t) {
       this.$utils.setPref('settings.tab', t);
+    },
+
+    form: {
+      deep: true,
+      handler() {
+        clearTimeout(this.formChangedTimer);
+        this.formChangedTimer = setTimeout(() => this.checkFormChanged(), 250);
+      },
     },
   },
 };

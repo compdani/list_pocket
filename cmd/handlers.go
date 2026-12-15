@@ -56,7 +56,8 @@ func registerHandlers(se *router.Router[*pbcore.RequestEvent], a *App) {
 	authAPI.POST("/reset", asHandler(a.AuthResetPassword))
 
 	pmRE := a.auth.PermRE
-	api := se.Group("/mailapi").Bind(apis.RequireAuth("users")).BindFunc(hydrateAuthUser)
+	// Compression skips the SSE endpoints (see skipCompression).
+	api := se.Group("/mailapi").Bind(apis.RequireAuth("users")).BindFunc(hydrateAuthUser).Bind(compressMiddleware())
 
 	api.GET("/health", asHandler(a.HealthCheck))
 	api.GET("/config", asHandler(a.GetServerConfig))
@@ -82,7 +83,7 @@ func registerHandlers(se *router.Router[*pbcore.RequestEvent], a *App) {
 	api.GET("/settings/ai-builder", asHandler(pmRE(a.GetAIBuilderSettings, "settings:get")))
 	api.PUT("/settings/ai-builder", asHandler(pmRE(a.UpdateAIBuilderSettings, "settings:manage")))
 	api.PUT("/settings/{key}", asHandler(pmRE(a.UpdateSettingsByKey, "settings:manage")))
-	api.POST("/settings/smtp/test", asHandler(pmRE(a.TestSMTPSettings, "settings:manage")))
+	api.POST("/settings/smtp/test", asHandler(pmRE(a.TestSMTPSettings, "settings:manage"))).Bind(apis.BodyLimit(1 << 20))
 	api.GET("/settings/whatsapp", asHandler(pmRE(a.GetWhatsAppSettings, "settings:get")))
 	api.PUT("/settings/whatsapp", asHandler(pmRE(a.UpdateWhatsAppSettings, "settings:manage")))
 	api.POST("/settings/whatsapp/test", asHandler(pmRE(a.TestWhatsAppSettings, "settings:manage")))
@@ -320,13 +321,13 @@ func registerHandlers(se *router.Router[*pbcore.RequestEvent], a *App) {
 	api.DELETE("/roles/{id}", asHandler(pmRE(a.DeleteRole, "roles:manage")))
 
 	if a.cfg.BounceWebhooksEnabled {
-		api.POST("/webhooks/bounce", asHandler(pmRE(a.BounceWebhook, "webhooks:post_bounce")))
+		api.POST("/webhooks/bounce", asHandler(pmRE(a.BounceWebhook, "webhooks:post_bounce"))).Bind(apis.BodyLimit(maxWebhookBodyBytes))
 	}
 
 	public := se.Group("")
 	public.GET("/mailapi/events", asHandler(a.auth.APIMiddlewareRE(pmRE(a.EventStream, "settings:get"))))
 	if a.cfg.BounceWebhooksEnabled {
-		public.POST("/webhooks/service/{service}", asHandler(a.BounceWebhook))
+		public.POST("/webhooks/service/{service}", asHandler(a.BounceWebhook)).Bind(apis.BodyLimit(maxWebhookBodyBytes))
 	}
 	public.POST("/webhooks/quo/{token}", asHandler(a.QuoMessageWebhook))
 	public.POST("/webhooks/email-replies", asHandler(a.InboundEmailReplyWebhookPublic))
@@ -347,12 +348,12 @@ func registerHandlers(se *router.Router[*pbcore.RequestEvent], a *App) {
 		return renderTpl(re, http.StatusOK, "home", publicTpl{Title: "listpocket"})
 	}))
 
-	public.GET("/mailapi/lang/{lang}", asHandler(a.GetI18nLang))
+	public.GET("/mailapi/lang/{lang}", asHandler(a.GetI18nLang)).Bind(compressMiddleware())
 	public.GET("/mailapi/public/lists", asHandler(a.GetPublicLists))
 	public.POST("/mailapi/public/subscription", asHandler(a.PublicSubscription))
 	public.GET("/mailapi/public/captcha/altcha", asHandler(a.AltchaChallenge))
 	if a.cfg.EnablePublicArchive {
-		public.GET("/mailapi/public/archive", asHandler(a.GetCampaignArchives))
+		public.GET("/mailapi/public/archive", asHandler(a.GetCampaignArchives)).Bind(compressMiddleware())
 	}
 
 	public.GET("/subscription/form", asHandler(a.SubscriptionFormPage))
@@ -380,10 +381,11 @@ func registerHandlers(se *router.Router[*pbcore.RequestEvent], a *App) {
 	public.GET("/v/{campID}/{subID}/px.png", asHandler(noIndexRE(a.hasRecordIDRE(a.RegisterCampaignView, "campID", "subID"))))
 
 	if a.cfg.EnablePublicArchive {
-		public.GET("/archive", asHandler(a.CampaignArchivesPage))
-		public.GET("/archive.xml", asHandler(a.GetCampaignArchivesFeed))
-		public.GET("/archive/{id}", asHandler(a.CampaignArchivePage))
-		public.GET("/archive/latest", asHandler(a.CampaignArchivePageLatest))
+		gz := compressMiddleware()
+		public.GET("/archive", asHandler(a.CampaignArchivesPage)).Bind(gz)
+		public.GET("/archive.xml", asHandler(a.GetCampaignArchivesFeed)).Bind(gz)
+		public.GET("/archive/{id}", asHandler(a.CampaignArchivePage)).Bind(gz)
+		public.GET("/archive/latest", asHandler(a.CampaignArchivePageLatest)).Bind(gz)
 	}
 
 	public.GET("/public/custom.css", asHandler(serveCustomAppearance("public.custom_css")))
@@ -393,11 +395,14 @@ func registerHandlers(se *router.Router[*pbcore.RequestEvent], a *App) {
 
 // AdminPage is the root handler that renders the Javascript admin frontend.
 func serveAdminSPAFallback(a *App) func(e *pbcore.RequestEvent) error {
+	adminFS := mustSubFS(a.fs, "/admin")
 	return func(e *pbcore.RequestEvent) error {
 		if a.isSetupRequired() {
 			return e.Redirect(http.StatusFound, path.Join(uriAdmin, "/setup"))
 		}
-		return e.FileFS(mustSubFS(a.fs, "/admin"), "index.html")
+		// index.html references hashed bundles, so it must always be revalidated.
+		e.Response.Header().Set("Cache-Control", "no-cache")
+		return e.FileFS(adminFS, "index.html")
 	}
 }
 
@@ -438,6 +443,6 @@ func serveCustomAppearance(name string) func(*pbcore.RequestEvent) error {
 			hdr = "application/javascript; charset=utf-8"
 		}
 
-		return writeBlob(re, http.StatusOK, hdr, out)
+		return writeCachedBlob(re, hdr, contentETag(out), out)
 	}
 }

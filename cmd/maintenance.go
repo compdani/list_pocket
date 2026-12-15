@@ -85,9 +85,13 @@ func (a *App) GCCampaignAnalytics(re *pbcore.RequestEvent) error {
 }
 
 // RunDBVacuum bounds online maintenance. Incremental vacuum only reclaims
-// pages on databases already configured with auto_vacuum=INCREMENTAL.
+// pages on databases already configured with auto_vacuum=INCREMENTAL. The
+// checkpoint is PASSIVE: FULL/RESTART/TRUNCATE hold off new writers while
+// they wait (up to busy_timeout) for readers, which would stall sends and
+// tracking writes behind any long read. journal_size_limit already trims the
+// WAL file once a checkpoint lets it reset.
 func RunDBVacuum(db *pbdb.DB, lo *log.Logger) {
-	for _, query := range []string{"PRAGMA optimize=0x10002", "PRAGMA incremental_vacuum(1000)"} {
+	for _, query := range []string{"PRAGMA optimize=0x10002", "PRAGMA incremental_vacuum(1000)", "PRAGMA wal_checkpoint(PASSIVE)"} {
 		if _, err := db.Exec(query); err != nil {
 			lo.Printf("error running %s: %v", query, err)
 		}

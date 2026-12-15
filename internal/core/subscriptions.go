@@ -161,17 +161,12 @@ func (c *Core) UnsubscribeListsByQuery(searchStr, queryExp string, filters json.
 // DeleteUnconfirmedSubscriptions sets list subscriptions to 'unsubscribed' by a given arbitrary query expression.
 // sourceListIDs is the list of list IDs to filter the subscriber query with.
 func (c *Core) DeleteUnconfirmedSubscriptions(beforeDate time.Time) (int, error) {
-	res, err := c.db.Exec(`
-		DELETE FROM subscriber_lists
-		WHERE status = 'unconfirmed'
-		  AND created < ?`,
+	n, err := c.deleteInChunks("subscriber_lists", `status = 'unconfirmed' AND created < ?`,
 		beforeDate.UTC().Format("2006-01-02 15:04:05"))
 	if err != nil {
 		c.log.Printf("error deleting unconfirmed subscribers: %v", err)
-		return 0, apperr.Internal(c.i18n.Ts("globals.messages.errorDeleting", "name", "{globals.terms.subscribers}", "error", dbErr(err)))
+		return int(n), apperr.Internal(c.i18n.Ts("globals.messages.errorDeleting", "name", "{globals.terms.subscribers}", "error", dbErr(err)))
 	}
-
-	n, _ := res.RowsAffected()
 	return int(n), nil
 }
 

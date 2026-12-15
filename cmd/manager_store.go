@@ -34,6 +34,12 @@ type store struct {
 
 	statsDebounceMu sync.Mutex
 	statsDebounce   map[int]*time.Timer
+
+	// messengers caches campaigns.messenger by record id. The scan that
+	// (re)starts a campaign refreshes it, so the send path doesn't re-read it
+	// for every batch.
+	messengerMu sync.Mutex
+	messengers  map[string]string
 }
 
 const campaignStatsLedgerDebounce = 200 * time.Millisecond
@@ -88,8 +94,11 @@ func (s *store) scheduleDebouncedCampaignStats(campaignID int) {
 	if s.statsDebounce == nil {
 		s.statsDebounce = make(map[int]*time.Timer)
 	}
-	if t, ok := s.statsDebounce[campaignID]; ok {
-		t.Stop()
+	// One pending timer per campaign: later sends within the window ride on
+	// it instead of stopping and re-creating a timer per message (which also
+	// starved the event while a campaign sent continuously).
+	if _, ok := s.statsDebounce[campaignID]; ok {
+		return
 	}
 	s.statsDebounce[campaignID] = time.AfterFunc(campaignStatsLedgerDebounce, func() {
 		s.statsDebounceMu.Lock()
@@ -308,6 +317,29 @@ func (s *store) MarkCampaignLedgerSent(campaignID int, subscriberRecordID string
 	return err
 }
 
+// MarkCampaignLedgerSentBatch marks many delivered subscribers of one campaign
+// sent in a single write; the manager group-commits concurrent workers here.
+func (s *store) MarkCampaignLedgerSentBatch(campaignID int, subscriberRecordIDs []string) error {
+	ids := make([]string, 0, len(subscriberRecordIDs))
+	for _, id := range subscriberRecordIDs {
+		if strings.TrimSpace(id) != "" {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	campaignRecID, err := s.sqliteCampaignRecordID(campaignID)
+	if err != nil {
+		return err
+	}
+	err = campaignledger.MarkSentBatch(s.db, campaignRecID, ids)
+	if err == nil {
+		s.publishCampaignStatsEvent("ledger-sent", campaignID)
+	}
+	return err
+}
+
 // RollbackCampaignLedgerInflight resets inflight → pending after a failed delivery (SQLite only).
 func (s *store) RollbackCampaignLedgerInflight(campaignID int, subscriberRecordID string) error {
 	if strings.TrimSpace(subscriberRecordID) == "" {
@@ -501,6 +533,7 @@ func (s *store) nextCampaignsSQLite(currentIDs []int64, sentCounts []int64) ([]*
 		}
 		runnable = append(runnable, c)
 		statsChanged = true
+		s.setCampaignMessenger(campaignRecID, c.Messenger)
 
 		var mediaIDs []int64
 		if err := s.db.Select(&mediaIDs, `
@@ -554,8 +587,8 @@ func (s *store) attachChannelAddresses(campaignRecID string, subs []models.Subsc
 	if len(subs) == 0 {
 		return nil
 	}
-	var messenger string
-	if err := s.db.Get(&messenger, `SELECT COALESCE(messenger, '') FROM campaigns WHERE id = ?`, campaignRecID); err != nil {
+	messenger, err := s.campaignMessenger(campaignRecID)
+	if err != nil {
 		return err
 	}
 	if models.ChannelFor(messenger).Address != models.AddressSourceChannel {
@@ -573,6 +606,30 @@ func (s *store) attachChannelAddresses(campaignRecID string, subs []models.Subsc
 		subs[i].Addresses = addresses[subs[i].RecordID]
 	}
 	return nil
+}
+
+func (s *store) setCampaignMessenger(campaignRecID, messenger string) {
+	s.messengerMu.Lock()
+	defer s.messengerMu.Unlock()
+	if s.messengers == nil {
+		s.messengers = make(map[string]string)
+	}
+	s.messengers[campaignRecID] = messenger
+}
+
+func (s *store) campaignMessenger(campaignRecID string) (string, error) {
+	s.messengerMu.Lock()
+	m, ok := s.messengers[campaignRecID]
+	s.messengerMu.Unlock()
+	if ok {
+		return m, nil
+	}
+	var messenger string
+	if err := s.db.Get(&messenger, `SELECT COALESCE(messenger, '') FROM campaigns WHERE id = ?`, campaignRecID); err != nil {
+		return "", err
+	}
+	s.setCampaignMessenger(campaignRecID, messenger)
+	return messenger, nil
 }
 
 func sqliteLedgerRowsToModels(rows []campaignledger.SubscriberRow) []models.Subscriber {
@@ -853,3 +910,5 @@ func (s *store) DeleteSubscriber(id int64) error {
 	}
 	return pb.Delete(rec)
 }
+
+var _ manager.LedgerBatchStore = (*store)(nil)

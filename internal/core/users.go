@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -412,29 +413,18 @@ func parseNullTime(value string) null.Time {
 }
 
 func (c *Core) hydrateUsers(users []auth.User) ([]auth.User, error) {
-	userRoles, listRoles, err := c.cachedRoles()
+	roles, err := c.cachedRoleIndex()
 	if err != nil {
 		return nil, err
 	}
 
-	userRoleMap := make(map[int]auth.Role, len(userRoles))
-	userRoleRecMap := make(map[string]auth.Role, len(userRoles))
-	for _, role := range userRoles {
-		userRoleMap[role.ID] = role
-		userRoleRecMap[role.RecordID] = role
-	}
-
-	listRoleMap := make(map[int]auth.ListRole, len(listRoles))
-	listRoleRecMap := make(map[string]auth.ListRole, len(listRoles))
-	for _, role := range listRoles {
-		listRoleMap[role.ID] = role
-		listRoleRecMap[role.RecordID] = role
-	}
-
+	// List permissions come straight from the cached role (copied so the
+	// cache can't be modified through a user) instead of a JSON round trip.
+	listPerms := make(map[int][]auth.ListPermission)
 	for i := range users {
 		u := &users[i]
 
-		if role, ok := userRoleMap[u.UserRoleID]; ok {
+		if role, ok := roles.userByID[u.UserRoleID]; ok {
 			u.UserRoleRecID = role.RecordID
 			u.UserRoleName = role.Name.String
 			u.UserRolePerms = role.Permissions
@@ -442,31 +432,44 @@ func (c *Core) hydrateUsers(users []auth.User) ([]auth.User, error) {
 		}
 
 		if u.ListRoleID != nil {
-			if role, ok := listRoleMap[*u.ListRoleID]; ok {
+			if role, ok := roles.listByID[*u.ListRoleID]; ok {
 				u.ListRoleRecID = role.RecordID
 				u.ListRoleName = role.Name
-				if b, err := json.Marshal(role.Lists); err == nil {
-					raw := json.RawMessage(b)
-					u.ListsPermsRaw = &raw
-				}
+				listPerms[i] = slices.Clone(role.Lists)
 			}
 		}
 
 		if u.UserRoleRecID == "" {
-			if role, ok := userRoleRecMap[u.UserRole.ID]; ok {
+			if role, ok := roles.userByRec[u.UserRole.ID]; ok {
 				u.UserRoleID = role.ID
 				u.UserRoleRecID = role.RecordID
 			}
 		}
 		if u.ListRoleRecID != "" {
-			if role, ok := listRoleRecMap[u.ListRoleRecID]; ok {
+			if role, ok := roles.listByRec[u.ListRoleRecID]; ok {
 				id := role.ID
 				u.ListRoleID = &id
 			}
 		}
 	}
 
-	return c.setupUserFields(users), nil
+	return c.setupUserFieldsWith(users, listPerms), nil
+}
+
+// HydrateAuthRecord builds the app user from an already-loaded "users" auth
+// record (e.g. the request's re.Auth), without reading the users table again.
+func (c *Core) HydrateAuthRecord(rec *pbcore.Record) (auth.User, error) {
+	if rec == nil {
+		return auth.User{}, apperr.NotFound(c.i18n.Ts("globals.messages.notFound", "name", "{globals.terms.user}"))
+	}
+	if col := rec.Collection(); col == nil || col.Name != "users" {
+		return c.GetUser(rec.Id, "", "")
+	}
+	users, err := c.hydrateUsers([]auth.User{userFromAuthRecord(rec)})
+	if err != nil {
+		return auth.User{}, err
+	}
+	return users[0], nil
 }
 
 func (c *Core) countOtherEnabledSuperAdmins(excludeRecordID string) (int, error) {
@@ -490,6 +493,12 @@ func (c *Core) countOtherEnabledSuperAdmins(excludeRecordID string) (int, error)
 
 // setupUserFields prepares and sets up various user fields.
 func (c *Core) setupUserFields(users []auth.User) []auth.User {
+	return c.setupUserFieldsWith(users, nil)
+}
+
+// setupUserFieldsWith is setupUserFields with list permissions that were
+// already decoded, by user index; other users fall back to ListsPermsRaw.
+func (c *Core) setupUserFieldsWith(users []auth.User, decoded map[int][]auth.ListPermission) []auth.User {
 	for n, u := range users {
 		u := u
 
@@ -509,8 +518,8 @@ func (c *Core) setupUserFields(users []auth.User) []auth.User {
 		}
 
 		if u.ListRoleID != nil {
-			var listPerms []auth.ListPermission
-			if u.ListsPermsRaw != nil {
+			listPerms, ok := decoded[n]
+			if !ok && u.ListsPermsRaw != nil {
 				if err := json.Unmarshal(*u.ListsPermsRaw, &listPerms); err != nil {
 					c.log.Printf("error unmarshalling list permissions for role %d: %v", u.ID, err)
 				}

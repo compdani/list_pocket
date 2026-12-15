@@ -177,23 +177,40 @@ func (c *Core) boardStages(boardID int64) ([]BoardStage, error) {
 }
 
 // ListBoards returns every board with its stages and how many cards each holds, without
-// the cards.
+// the cards. All stages and their counts come from one grouped query.
 func (c *Core) ListBoards() ([]Board, error) {
 	out := []Board{}
 	if err := c.db.Select(&out, `SELECT id, key, name FROM boards ORDER BY position, id`); err != nil {
 		return nil, err
 	}
+	stages := []BoardStage{}
+	if err := c.db.Select(&stages, `
+SELECT st.id, st.board, st.key, st.name, st.color, st.position, COALESCE(n.total, 0) AS total
+FROM board_stages st
+LEFT JOIN (
+  SELECT c.stage, COUNT(*) AS total
+  FROM board_cards c JOIN subscribers s ON s.id = c.subscriber
+  GROUP BY c.stage
+) n ON n.stage = st.id
+ORDER BY st.board, st.position, st.id`); err != nil {
+		return nil, err
+	}
+	byBoard := make(map[int64][]BoardStage, len(out))
+	for _, st := range stages {
+		st.Cards = []BoardCard{}
+		byBoard[st.Board] = append(byBoard[st.Board], st)
+	}
 	for i := range out {
-		stages, err := c.boardStages(out[i].ID)
-		if err != nil {
-			return nil, err
+		out[i].Stages = byBoard[out[i].ID]
+		if out[i].Stages == nil {
+			out[i].Stages = []BoardStage{}
 		}
-		out[i].Stages = stages
 	}
 	return out, nil
 }
 
-// GetBoard returns a board with the first cards of each stage.
+// GetBoard returns a board with the first cards of each stage. The capped
+// cards of every stage and their open-task counts come from one query.
 func (c *Core) GetBoard(key string) (Board, error) {
 	out, err := c.boardByKey(c.db, key)
 	if err != nil {
@@ -202,19 +219,46 @@ func (c *Core) GetBoard(key string) (Board, error) {
 	if out.Stages, err = c.boardStages(out.ID); err != nil {
 		return out, err
 	}
-	for i := range out.Stages {
-		if err := c.db.Select(&out.Stages[i].Cards, `
-SELECT c.subscriber, COALESCE(s.name, '') AS name, s.email, COALESCE(p.company, '') AS company,
+	var cards []struct {
+		Stage int64 `db:"stage"`
+		BoardCard
+	}
+	if err := c.db.Select(&cards, `
+WITH page AS (
+  SELECT stage, subscriber, moved_at, rn FROM (
+    SELECT c.stage, c.subscriber, c.moved_at,
+      ROW_NUMBER() OVER (PARTITION BY c.stage ORDER BY c.position, c.moved_at DESC) AS rn
+    FROM board_cards c
+    JOIN board_stages st ON st.id = c.stage
+    JOIN subscribers s ON s.id = c.subscriber
+    WHERE st.board = ?
+  ) WHERE rn <= ?
+),
+tasks AS (
+  SELECT t.subscriber, COUNT(*) AS n
+  FROM contact_tasks t
+  WHERE t.status = 'open' AND t.subscriber IN (SELECT subscriber FROM page)
+  GROUP BY t.subscriber
+)
+SELECT page.stage, page.subscriber, COALESCE(s.name, '') AS name, s.email, COALESCE(p.company, '') AS company,
   `+crmUserNameOf("u")+` AS owner_name,
-  (SELECT COUNT(*) FROM contact_tasks t WHERE t.subscriber = c.subscriber AND t.status = 'open') AS open_tasks,
-  c.moved_at
-FROM board_cards c
-JOIN subscribers s ON s.id = c.subscriber
-LEFT JOIN contact_profiles p ON p.subscriber = c.subscriber
+  COALESCE(tasks.n, 0) AS open_tasks,
+  page.moved_at
+FROM page
+JOIN subscribers s ON s.id = page.subscriber
+LEFT JOIN contact_profiles p ON p.subscriber = page.subscriber
 LEFT JOIN users u ON u.id = p.owner
-WHERE c.stage = ?
-ORDER BY c.position, c.moved_at DESC LIMIT ?`, out.Stages[i].ID, maxBoardCardsPerStage); err != nil {
-			return out, err
+LEFT JOIN tasks ON tasks.subscriber = page.subscriber
+ORDER BY page.stage, page.rn`, out.ID, maxBoardCardsPerStage); err != nil {
+		return out, err
+	}
+	idx := make(map[int64]int, len(out.Stages))
+	for i, st := range out.Stages {
+		idx[st.ID] = i
+	}
+	for _, card := range cards {
+		if i, ok := idx[card.Stage]; ok {
+			out.Stages[i].Cards = append(out.Stages[i].Cards, card.BoardCard)
 		}
 	}
 	return out, nil
@@ -550,6 +594,92 @@ VALUES (?, ?, ?, ?, COALESCE(?, strftime('%Y-%m-%d %H:%M:%fZ', 'now')))`, board.
 		}
 	}
 	return out, tx.Commit()
+}
+
+// MoveBoardCards puts many contacts at the top of a stage in one transaction.
+// It matches calling MoveBoardCard for each contact in order with no position:
+// contacts already in the stage are left alone, and the rest end up stacked on
+// top with the last one first. Existing cards are shifted once by the number of
+// new cards instead of once per card.
+func (c *Core) MoveBoardCards(boardRef, stageRef string, subRecIDs []string, actor string) ([]BoardMove, error) {
+	tx, err := c.db.Beginx()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	board, err := c.boardByKey(tx, boardRef)
+	if err != nil {
+		return nil, err
+	}
+	stage, err := c.boardStageByKey(tx, board, stageRef)
+	if err != nil {
+		return nil, err
+	}
+
+	seen := make(map[string]struct{}, len(subRecIDs))
+	moves := make([]BoardMove, 0, len(subRecIDs))
+	for _, sub := range subRecIDs {
+		if _, dup := seen[sub]; dup {
+			continue
+		}
+		seen[sub] = struct{}{}
+		from, err := c.boardCardPlace(tx, board.ID, sub)
+		if err != nil {
+			return nil, err
+		}
+		if from != nil && from.Stage == stage.ID {
+			continue
+		}
+		m := BoardMove{Subscriber: sub, Changed: true, Board: board.Key, BoardName: board.Name, Stage: stage.Key, StageName: stage.Name}
+		if from != nil {
+			m.PreviousStage, m.PreviousStageName = from.StageKey, from.StageName
+			if _, err := tx.Exec(`DELETE FROM board_cards WHERE board = ? AND subscriber = ?`, board.ID, sub); err != nil {
+				return nil, err
+			}
+		}
+		moves = append(moves, m)
+	}
+	if len(moves) == 0 {
+		return moves, tx.Commit()
+	}
+
+	var at int
+	err = tx.Get(&at, `SELECT position FROM board_cards WHERE stage = ? ORDER BY position, moved_at DESC LIMIT 1`, stage.ID)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		at = 0
+	case err != nil:
+		return nil, err
+	default:
+		if _, err := tx.Exec(`UPDATE board_cards SET position = position + ? WHERE stage = ? AND position >= ?`, len(moves), stage.ID, at); err != nil {
+			return nil, err
+		}
+	}
+
+	insCard, err := tx.Preparex(`
+INSERT INTO board_cards (board, subscriber, stage, position, moved_at)
+VALUES (?, ?, ?, ?, strftime('%Y-%m-%d %H:%M:%fZ', 'now'))`)
+	if err != nil {
+		return nil, err
+	}
+	defer insCard.Close()
+	insEvent, err := tx.Preparex(`
+INSERT INTO board_card_events (subscriber, board_name, from_stage_name, to_stage_name, actor_name)
+VALUES (?, ?, ?, ?, ?)`)
+	if err != nil {
+		return nil, err
+	}
+	defer insEvent.Close()
+	for i, m := range moves {
+		if _, err := insCard.Exec(board.ID, m.Subscriber, stage.ID, at+len(moves)-1-i); err != nil {
+			return nil, err
+		}
+		if _, err := insEvent.Exec(m.Subscriber, board.Name, m.PreviousStageName, stage.Name, actor); err != nil {
+			return nil, err
+		}
+	}
+	return moves, tx.Commit()
 }
 
 // openBoardCardSlot makes room at a rank in a stage and returns the position to use there.

@@ -97,6 +97,33 @@ func (im *Importer) BulkUpsertContacts(contacts []SubReq, opt BulkUpsertOpt) (Bu
 func (im *Importer) bulkUpsertContactsTx(tx *sql.Tx, contacts []SubReq, opt BulkUpsertOpt, listUpdateJSON, subStatus string, overwrite, overwriteListStatus bool) (BulkUpsertResult, error) {
 	var result BulkUpsertResult
 
+	// Prepare each statement once per transaction; they're closed by Commit/Rollback.
+	var prepErr error
+	prep := func(q string) *sql.Stmt {
+		if prepErr != nil {
+			return nil
+		}
+		st, err := tx.Prepare(q)
+		prepErr = err
+		return st
+	}
+	existsStmt := prep(`SELECT COUNT(1) FROM subscribers WHERE email = ?`)
+	upsertStmt := prep(sqliteUpsertSubscriber)
+	var listsStmt, tagsSelect, tagsUpdate, removeStmt *sql.Stmt
+	if len(opt.ListUpdate) > 0 {
+		listsStmt = prep(sqliteUpsertSubscriberLists)
+	}
+	if len(opt.TagsAdd) > 0 || len(opt.TagsRemove) > 0 {
+		tagsSelect = prep(sqliteSelectAttribsByEmail)
+		tagsUpdate = prep(sqliteUpdateAttribsByEmail)
+	}
+	if len(opt.ListRemove) > 0 {
+		removeStmt = prep(removeSubscriberListsSQL(len(opt.ListRemove)))
+	}
+	if prepErr != nil {
+		return result, prepErr
+	}
+
 	for _, contact := range contacts {
 		email := contact.Email
 		if email == "" {
@@ -104,17 +131,18 @@ func (im *Importer) bulkUpsertContactsTx(tx *sql.Tx, contacts []SubReq, opt Bulk
 			continue
 		}
 
-		existed, err := subscriberEmailExistsTx(tx, email)
-		if err != nil {
+		var n int
+		if err := existsStmt.QueryRow(email).Scan(&n); err != nil {
 			return result, err
 		}
+		existed := n > 0
 
 		uu, err := uuid.NewV4()
 		if err != nil {
 			return result, err
 		}
 
-		if _, err = tx.Exec(sqliteUpsertSubscriber,
+		if _, err = upsertStmt.Exec(
 			uu, email, contact.Phone, contact.FirstName, contact.LastName, contact.Name, contact.Attribs,
 			overwrite, overwrite, overwrite, overwrite, overwrite,
 		); err != nil {
@@ -127,8 +155,8 @@ func (im *Importer) bulkUpsertContactsTx(tx *sql.Tx, contacts []SubReq, opt Bulk
 			result.Created++
 		}
 
-		if len(opt.ListUpdate) > 0 {
-			res, err := tx.Exec(sqliteUpsertSubscriberLists,
+		if listsStmt != nil {
+			res, err := listsStmt.Exec(
 				subStatus, subStatus, listUpdateJSON, email,
 				overwriteListStatus, overwriteListStatus,
 			)
@@ -139,34 +167,34 @@ func (im *Importer) bulkUpsertContactsTx(tx *sql.Tx, contacts []SubReq, opt Bulk
 			result.ListsUpdated += int(n)
 		}
 
-		if len(opt.TagsAdd) > 0 || len(opt.TagsRemove) > 0 {
-			if err := applyBulkTagChangesTx(tx, email, opt.TagsAdd, opt.TagsRemove); err != nil {
+		if tagsSelect != nil {
+			if err := applyBulkTagChanges(tagsSelect, tagsUpdate, email, opt.TagsAdd, opt.TagsRemove); err != nil {
 				return result, fmt.Errorf("update tags for %q: %w", email, err)
 			}
 			result.TagsUpdated++
 		}
 
-		if len(opt.ListRemove) > 0 {
-			n, err := removeSubscriberListsTx(tx, email, opt.ListRemove)
+		if removeStmt != nil {
+			args := make([]any, 0, len(opt.ListRemove)+1)
+			args = append(args, email)
+			for _, id := range opt.ListRemove {
+				args = append(args, id)
+			}
+			res, err := removeStmt.Exec(args...)
 			if err != nil {
 				return result, fmt.Errorf("remove lists for %q: %w", email, err)
 			}
-			result.ListsRemoved += n
+			n, _ := res.RowsAffected()
+			result.ListsRemoved += int(n)
 		}
 	}
 
 	return result, nil
 }
 
-func subscriberEmailExistsTx(tx *sql.Tx, email string) (bool, error) {
-	var n int
-	err := tx.QueryRow(`SELECT COUNT(1) FROM subscribers WHERE email = ?`, email).Scan(&n)
-	return n > 0, err
-}
-
-func applyBulkTagChangesTx(tx *sql.Tx, email string, tagsAdd, tagsRemove []string) error {
+func applyBulkTagChanges(sel, upd *sql.Stmt, email string, tagsAdd, tagsRemove []string) error {
 	var rawAttribs sql.NullString
-	if err := tx.QueryRow(`SELECT attribs FROM subscribers WHERE email = ?`, email).Scan(&rawAttribs); err != nil {
+	if err := sel.QueryRow(email).Scan(&rawAttribs); err != nil {
 		return err
 	}
 
@@ -178,37 +206,14 @@ func applyBulkTagChangesTx(tx *sql.Tx, email string, tagsAdd, tagsRemove []strin
 	}
 
 	merged := ApplyImportTagChanges(attribs, tagsAdd, tagsRemove)
-	_, err := tx.Exec(`
-UPDATE subscribers
-SET attribs = ?, updated = (strftime('%Y-%m-%d %H:%M:%fZ'))
-WHERE email = ?;
-`, merged, email)
+	_, err := upd.Exec(merged, email)
 	return err
 }
 
-func removeSubscriberListsTx(tx *sql.Tx, email string, listRecordIDs []string) (int, error) {
-	if len(listRecordIDs) == 0 {
-		return 0, nil
-	}
-
-	placeholders := make([]string, len(listRecordIDs))
-	args := make([]any, 0, len(listRecordIDs)+1)
-	args = append(args, email)
-	for i, id := range listRecordIDs {
-		placeholders[i] = "?"
-		args = append(args, id)
-	}
-
-	q := `DELETE FROM subscriber_lists
+func removeSubscriberListsSQL(n int) string {
+	return `DELETE FROM subscriber_lists
 WHERE subscriber_id = (SELECT id FROM subscribers WHERE email = ?)
-  AND list_id IN (` + strings.Join(placeholders, ",") + `)`
-
-	res, err := tx.Exec(q, args...)
-	if err != nil {
-		return 0, err
-	}
-	n, _ := res.RowsAffected()
-	return int(n), nil
+  AND list_id IN (?` + strings.Repeat(",?", n-1) + `)`
 }
 
 func uniqueNonEmptyStrings(in []string) []string {

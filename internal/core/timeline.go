@@ -172,9 +172,8 @@ func (c *Core) GetUnifiedContactTimeline(ctx context.Context, params TimelineQue
 				l.campaign_id AS ref1,
 				'' AS ref2
 			FROM campaign_send_ledger l
-			JOIN subscribers s ON s.id = l.subscriber_id
-			WHERE s.rowid = ?`+df)
-		args = append(args, params.SubscriberID)
+			WHERE l.subscriber_id = ?`+df)
+		args = append(args, subscriberRecordID)
 		args = append(args, dargs...)
 	}
 
@@ -187,12 +186,11 @@ func (c *Core) GetUnifiedContactTimeline(ctx context.Context, params TimelineQue
 				COALESCE(cv.campaign_id, '') AS ref1,
 				'' AS ref2
 			FROM campaign_views cv
-			JOIN subscribers s ON s.id = cv.subscriber_id
-			WHERE s.rowid = ?
+			WHERE cv.subscriber_id = ?
 			  AND COALESCE(cv.is_suspected_privacy_open, 0) = 0
 			GROUP BY cv.campaign_id
 			HAVING 1=1`+df)
-		args = append(args, params.SubscriberID)
+		args = append(args, subscriberRecordID)
 		args = append(args, dargs...)
 	}
 
@@ -206,11 +204,10 @@ func (c *Core) GetUnifiedContactTimeline(ctx context.Context, params TimelineQue
 				COALESCE(l.url, '') AS ref2
 			FROM link_clicks lc
 			LEFT JOIN links l ON l.id = lc.link_id
-			JOIN subscribers s ON s.id = lc.subscriber_id
-			WHERE s.rowid = ?
+			WHERE lc.subscriber_id = ?
 			GROUP BY lc.campaign_id, l.url
 			HAVING 1=1`+df)
-		args = append(args, params.SubscriberID)
+		args = append(args, subscriberRecordID)
 		args = append(args, dargs...)
 	}
 
@@ -269,9 +266,8 @@ func (c *Core) GetUnifiedContactTimeline(ctx context.Context, params TimelineQue
 				CAST(ce.id AS TEXT) AS ref1,
 				'' AS ref2
 			FROM channel_events ce
-			JOIN subscribers s ON s.id = ce.subscriber
-			WHERE s.rowid = ?`+df)
-		args = append(args, params.SubscriberID)
+			WHERE ce.subscriber = ?`+df)
+		args = append(args, subscriberRecordID)
 		args = append(args, dargs...)
 	}
 

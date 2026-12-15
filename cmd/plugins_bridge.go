@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase"
@@ -25,6 +28,60 @@ type pluginBridge struct {
 	pb   *pocketbase.PocketBase
 	core *core.Core
 	send func(plugins.SendInput) error
+
+	// Decoded settings per plugin id. Handlers read settings on every call
+	// (and redact on every log line), so the row isn't re-read and
+	// re-decoded each time. Invalidated on save/delete and by record hooks
+	// on listpocket_settings for writes that bypass the bridge.
+	cacheMu    sync.RWMutex
+	cache      map[string]map[string]any
+	generation atomic.Uint64
+}
+
+// bindCacheInvalidation clears cached plugin settings when a settings row
+// changes through any path (records API, admin UI, migrations).
+func (b *pluginBridge) bindCacheInvalidation() {
+	invalidate := func(e *pbcore.RecordEvent) error {
+		if typ := e.Record.GetString("type"); strings.HasPrefix(typ, pluginSettingsPrefix) {
+			b.invalidate(strings.TrimPrefix(typ, pluginSettingsPrefix))
+		}
+		return e.Next()
+	}
+	b.pb.OnRecordAfterCreateSuccess("listpocket_settings").BindFunc(invalidate)
+	b.pb.OnRecordAfterUpdateSuccess("listpocket_settings").BindFunc(invalidate)
+	b.pb.OnRecordAfterDeleteSuccess("listpocket_settings").BindFunc(invalidate)
+}
+
+func (b *pluginBridge) invalidate(id string) {
+	// Bump the generation under the lock. LoadPluginSettings compares it under
+	// the same lock before storing, so a read that started before this
+	// invalidation can't re-cache the old value after the delete.
+	b.cacheMu.Lock()
+	b.generation.Add(1)
+	delete(b.cache, id)
+	b.cacheMu.Unlock()
+}
+
+// SettingsGeneration changes whenever any plugin's settings may have changed.
+func (b *pluginBridge) SettingsGeneration() uint64 { return b.generation.Load() }
+
+// cloneSettings deep-copies decoded JSON so callers can't mutate the cache.
+func cloneSettings(v any) any {
+	switch t := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(t))
+		for k, val := range t {
+			out[k] = cloneSettings(val)
+		}
+		return out
+	case []any:
+		out := make([]any, len(t))
+		for i, val := range t {
+			out[i] = cloneSettings(val)
+		}
+		return out
+	}
+	return v
 }
 
 func (b *pluginBridge) settingsRecord(id string) (*pbcore.Record, error) {
@@ -33,18 +90,32 @@ func (b *pluginBridge) settingsRecord(id string) (*pbcore.Record, error) {
 
 // LoadPluginSettings returns stored settings, or an empty map if none are saved.
 func (b *pluginBridge) LoadPluginSettings(id string) (map[string]any, error) {
+	b.cacheMu.RLock()
+	cached, ok := b.cache[id]
+	b.cacheMu.RUnlock()
+	if ok {
+		return cloneSettings(cached).(map[string]any), nil
+	}
+
+	gen := b.generation.Load()
 	out := map[string]any{}
 	rec, err := b.settingsRecord(id)
-	if err != nil || rec == nil {
-		return out, nil
+	if err == nil && rec != nil {
+		if raw := rec.GetString("value"); raw != "" {
+			if err := json.Unmarshal([]byte(raw), &out); err != nil {
+				return nil, fmt.Errorf("plugin %s settings: %w", id, err)
+			}
+		}
 	}
-	raw := rec.GetString("value")
-	if raw == "" {
-		return out, nil
+	b.cacheMu.Lock()
+	// Skip caching if an invalidation raced with this read.
+	if b.generation.Load() == gen {
+		if b.cache == nil {
+			b.cache = map[string]map[string]any{}
+		}
+		b.cache[id] = cloneSettings(out).(map[string]any)
 	}
-	if err := json.Unmarshal([]byte(raw), &out); err != nil {
-		return nil, fmt.Errorf("plugin %s settings: %w", id, err)
-	}
+	b.cacheMu.Unlock()
 	return out, nil
 }
 
@@ -64,6 +135,7 @@ func (b *pluginBridge) SavePluginSettings(id string, values map[string]any) erro
 		rec.Set("type", pluginSettingsPrefix+id)
 	}
 	rec.Set("value", string(raw))
+	defer b.invalidate(id)
 	return b.pb.Save(rec)
 }
 
@@ -73,6 +145,7 @@ func (b *pluginBridge) DeletePluginSettings(id string) error {
 	if err != nil || rec == nil {
 		return nil
 	}
+	defer b.invalidate(id)
 	return b.pb.Delete(rec)
 }
 
@@ -105,11 +178,13 @@ func initPlugins(ko *config.Conf, pb *pocketbase.PocketBase, coreSvc *core.Core,
 	if safeMode {
 		lo.Println("plugin safe mode is on; no plugins will load")
 	}
+	bridge := &pluginBridge{pb: pb, core: coreSvc, send: newChannelSender(coreSvc, campMgr)}
+	bridge.bindCacheInvalidation()
 	mgr := plugins.New(pb, plugins.Options{
 		Dir:      filepath.Join(pb.DataDir(), "plugins"),
 		SafeMode: safeMode,
 		Log:      lo,
-		Host:     &pluginBridge{pb: pb, core: coreSvc, send: newChannelSender(coreSvc, campMgr)},
+		Host:     bridge,
 	})
 	if err := coreSvc.EnsureChannelTriggers(); err != nil {
 		lo.Printf("error creating channel cleanup triggers: %v", err)

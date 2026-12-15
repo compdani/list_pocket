@@ -120,12 +120,15 @@ func (c *Client) SendText(ctx context.Context, toE164 string, body []byte) error
 	defer resp.Body.Close()
 	rb, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	if resp.StatusCode == http.StatusTooManyRequests {
+		// Don't block the sender here: report the provider's Retry-After and
+		// let the caller back off (interruptibly).
+		rl := &RateLimitError{Body: strings.TrimSpace(string(rb))}
 		if ra := resp.Header.Get("Retry-After"); ra != "" {
 			if d, err := strconv.Atoi(strings.TrimSpace(ra)); err == nil && d > 0 && d < 3600 {
-				time.Sleep(time.Duration(d) * time.Second)
+				rl.RetryAfter = time.Duration(d) * time.Second
 			}
 		}
-		return fmt.Errorf("quo rate limited: %s", strings.TrimSpace(string(rb)))
+		return rl
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusBadRequest {
@@ -183,3 +186,11 @@ func (c *Client) GetMessageText(ctx context.Context, messageID string) (string, 
 	}
 	return strings.TrimSpace(out.Data.Text), nil
 }
+
+// RateLimitError is returned when the provider answers HTTP 429.
+type RateLimitError struct {
+	RetryAfter time.Duration
+	Body       string
+}
+
+func (e *RateLimitError) Error() string { return fmt.Sprintf("quo rate limited: %s", e.Body) }

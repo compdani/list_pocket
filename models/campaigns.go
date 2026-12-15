@@ -118,6 +118,24 @@ func (camps Campaigns) GetIDs() []int {
 
 // CompileTemplate compiles a campaign body template into its base
 // template and sets the resultant template to Campaign.Tpl.
+// CompileSubjectTemplate compiles only the subject line (when it has template
+// tags). Listings that never render the body use it instead of CompileTemplate.
+func (c *Campaign) CompileSubjectTemplate(f template.FuncMap) error {
+	if !strings.Contains(c.Subject, "{{") {
+		return nil
+	}
+	subj := c.Subject
+	for _, r := range regTplFuncs {
+		subj = r.regExp.ReplaceAllString(subj, r.replace)
+	}
+	subjTpl, err := txttpl.New(ContentTpl).Funcs(txttpl.FuncMap(f)).Parse(subj)
+	if err != nil {
+		return fmt.Errorf("error compiling subject: %v", err)
+	}
+	c.SubjectTpl = subjTpl
+	return nil
+}
+
 func (c *Campaign) CompileTemplate(f template.FuncMap) error {
 	if ChannelFor(c.Messenger).TextPipeline {
 		return c.compileTextTemplate(f)

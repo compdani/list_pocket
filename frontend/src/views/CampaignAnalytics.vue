@@ -43,7 +43,7 @@
                   :placeholder="$t('globals.terms.campaigns')"
                   :loading="isSearchLoading"
                   @focus="ensureCampaignOptions"
-                  @update:search="queryCampaigns"
+                  @update:search="onCampaignSearch"
                 />
               </v-col>
 
@@ -215,6 +215,7 @@ import { defineAsyncComponent } from 'vue';
 import dayjs from 'dayjs';
 import { mapState } from 'vuex';
 import { colors } from '../constants';
+import { debounce } from '../utils/visiblePoll.mjs';
 
 const Chart = defineAsyncComponent(() => import('../components/Chart.vue'));
 
@@ -233,6 +234,15 @@ const chartColors = [
 export default {
   components: {
     Chart,
+  },
+
+  created() {
+    // Typing in the campaign picker waits for a pause before searching.
+    this.debouncedQueryCampaigns = debounce((q) => this.queryCampaigns(q), 300);
+  },
+
+  beforeUnmount() {
+    this.debouncedQueryCampaigns.cancel();
   },
 
   data() {
@@ -436,7 +446,8 @@ export default {
       }
 
       this.isSearchLoading = true;
-      Promise.allSettled(ids.map((id) => this.$api.getCampaign(id))).then((responses) => {
+      // Only metadata is needed for the picker, not the campaign bodies.
+      Promise.allSettled(ids.map((id) => this.$api.getCampaign(id, { no_body: true }))).then((responses) => {
         const selectedCampaigns = responses
           .filter((r) => r.status === 'fulfilled')
           .map((r) => this.formatCampaignOption(r.value));
@@ -632,7 +643,14 @@ export default {
       this.$router.push({ query: { id: this.form.campaigns.map((c) => c.id), from: dayjs(this.form.from).unix(), to: dayjs(this.form.to).unix() } });
     },
 
+    onCampaignSearch(q) {
+      this.debouncedQueryCampaigns(q);
+    },
+
     queryCampaigns(q = '') {
+      this.debouncedQueryCampaigns?.cancel();
+      this.campaignQuerySeq = (this.campaignQuerySeq || 0) + 1;
+      const seq = this.campaignQuerySeq;
       this.isSearchLoading = true;
       this.$api.getCampaigns({
         query: (q || '').trim(),
@@ -640,10 +658,12 @@ export default {
         order: 'DESC',
         per_page: 20,
       }).then((data) => {
+        // A newer search superseded this one.
+        if (seq !== this.campaignQuerySeq) return;
         const options = (data.results || []).map((c) => this.formatCampaignOption(c));
         this.mergeCampaignOptions([...this.form.campaigns, ...options]);
       }).finally(() => {
-        this.isSearchLoading = false;
+        if (seq === this.campaignQuerySeq) this.isSearchLoading = false;
       });
     },
 

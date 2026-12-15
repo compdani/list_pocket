@@ -704,6 +704,34 @@ type roleCacheEntry struct {
 	userRoles []auth.Role
 	listRoles []auth.ListRole
 	at        time.Time
+
+	// Lookup indexes built once per cache fill instead of on every
+	// authenticated request.
+	userByID  map[int]auth.Role
+	userByRec map[string]auth.Role
+	listByID  map[int]auth.ListRole
+	listByRec map[string]auth.ListRole
+}
+
+func newRoleCacheEntry(userRoles []auth.Role, listRoles []auth.ListRole) *roleCacheEntry {
+	e := &roleCacheEntry{
+		userRoles: userRoles,
+		listRoles: listRoles,
+		at:        time.Now(),
+		userByID:  make(map[int]auth.Role, len(userRoles)),
+		userByRec: make(map[string]auth.Role, len(userRoles)),
+		listByID:  make(map[int]auth.ListRole, len(listRoles)),
+		listByRec: make(map[string]auth.ListRole, len(listRoles)),
+	}
+	for _, role := range userRoles {
+		e.userByID[role.ID] = role
+		e.userByRec[role.RecordID] = role
+	}
+	for _, role := range listRoles {
+		e.listByID[role.ID] = role
+		e.listByRec[role.RecordID] = role
+	}
+	return e
 }
 
 type roleCache struct {
@@ -719,19 +747,28 @@ func (c *Core) invalidateRoleCache() {
 
 // cachedRoles avoids reloading every role on each authenticated request.
 func (c *Core) cachedRoles() ([]auth.Role, []auth.ListRole, error) {
+	e, err := c.cachedRoleIndex()
+	if err != nil {
+		return nil, nil, err
+	}
+	return e.userRoles, e.listRoles, nil
+}
+
+// cachedRoleIndex returns the cached roles with their lookup maps.
+func (c *Core) cachedRoleIndex() (*roleCacheEntry, error) {
 	c.roles.mu.Lock()
 	defer c.roles.mu.Unlock()
 	if e := c.roles.entry; e != nil && time.Since(e.at) < roleCacheTTL {
-		return e.userRoles, e.listRoles, nil
+		return e, nil
 	}
 	userRoles, err := c.GetRoles()
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	listRoles, err := c.GetListRoles()
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	c.roles.entry = &roleCacheEntry{userRoles: userRoles, listRoles: listRoles, at: time.Now()}
-	return userRoles, listRoles, nil
+	c.roles.entry = newRoleCacheEntry(userRoles, listRoles)
+	return c.roles.entry, nil
 }

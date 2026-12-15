@@ -57,6 +57,8 @@ func (a *App) ImportSubscribers(re *pbcore.RequestEvent) error {
 	if err := re.Request.ParseMultipartForm(32 << 20); err != nil {
 		return apperr.BadRequest(a.i18n.Ts("import.invalidFile", "error", err.Error()))
 	}
+	// Remove spooled temp parts as soon as this handler is done with them.
+	defer re.Request.MultipartForm.RemoveAll()
 	_, file, err := re.Request.FormFile("file")
 	if err != nil {
 		return apperr.BadRequest(a.i18n.Ts("import.invalidFile", "error", err.Error()))
@@ -74,9 +76,13 @@ func (a *App) ImportSubscribers(re *pbcore.RequestEvent) error {
 	if err != nil {
 		return apperr.Internal(a.i18n.Ts("import.errorCopyingFile", "error", err.Error()))
 	}
-	defer out.Close()
-
-	if _, err = io.Copy(out, src); err != nil {
+	tmpPath := out.Name()
+	_, err = io.Copy(out, src)
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		_ = os.Remove(tmpPath)
 		return apperr.Internal(a.i18n.Ts("import.errorCopyingFile", "error", err.Error()))
 	}
 
@@ -84,12 +90,17 @@ func (a *App) ImportSubscribers(re *pbcore.RequestEvent) error {
 	opt.Filename = file.Filename
 	sess, err := a.importer.NewSession(opt)
 	if err != nil {
+		_ = os.Remove(tmpPath)
 		return apperr.Internal(a.i18n.Ts("import.errorStarting", "error", err.Error()))
 	}
 	go sess.Start()
 
+	delim := rune(opt.Delim[0])
 	if strings.HasSuffix(strings.ToLower(file.Filename), ".csv") {
-		go sess.LoadCSV(out.Name(), rune(opt.Delim[0]))
+		go func() {
+			defer os.Remove(tmpPath)
+			_ = sess.LoadCSV(tmpPath, delim)
+		}()
 	} else {
 		// Only 1 CSV from the ZIP is considered. If multiple files have
 		// to be processed, counting the net number of lines (to track progress),
@@ -97,12 +108,18 @@ func (a *App) ImportSubscribers(re *pbcore.RequestEvent) error {
 		// multiple files becomes complex. Instead, it's just easier for the
 		// end user to concat multiple CSVs (if there are multiple in the first)
 		// place and upload as one in the first place.
-		dir, files, err := sess.ExtractZIP(out.Name(), 1)
+		dir, files, err := sess.ExtractZIP(tmpPath, 1)
+		_ = os.Remove(tmpPath)
 		if err != nil {
+			// Release the Start() goroutine waiting on the session queue.
+			sess.Fail()
 			return apperr.Internal(a.i18n.Ts("import.errorProcessingZIP", "error", err.Error()))
 		}
 
-		go sess.LoadCSV(dir+"/"+files[0], rune(opt.Delim[0]))
+		go func() {
+			defer os.RemoveAll(dir)
+			_ = sess.LoadCSV(dir+"/"+files[0], delim)
+		}()
 	}
 
 	return okJSON(re, a.importer.GetStats())

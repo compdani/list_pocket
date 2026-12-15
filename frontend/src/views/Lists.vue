@@ -305,7 +305,7 @@ export default {
     },
 
     formFinished() {
-      this.getLists();
+      this.getLists(true);
     },
 
     onFormClose() {
@@ -335,7 +335,9 @@ export default {
       return out;
     },
 
-    getLists() {
+    // refreshMinimal also reloads the store's minimal lists (dropdowns on other
+    // pages). Only mutations change them, so paging/sorting/search skip it.
+    getLists(refreshMinimal = false) {
       this.$api.queryLists({
         page: this.queryParams.page,
         query: this.queryParams.query.replace(/[^\p{L}\p{N}\s]/gu, ' '),
@@ -346,9 +348,13 @@ export default {
         this.lists = resp;
       });
 
-      // Also fetch the minimal lists for the global store that appears
-      // in dropdown menus on other pages like import and campaigns.
-      this.$api.getLists({ minimal: true, per_page: 'all', status: 'active' });
+      if (refreshMinimal === true) {
+        this.$api.getLists({ minimal: true, per_page: 'all', status: 'active' });
+      }
+    },
+
+    refreshAll() {
+      this.getLists(true);
     },
 
     deleteList(list) {
@@ -356,7 +362,7 @@ export default {
         this.$t('lists.confirmDelete'),
         () => {
           this.$api.deleteList(list.id).then(() => {
-            this.getLists();
+            this.getLists(true);
 
             this.$utils.toast(this.$t('globals.messages.deleted', { name: list.name }));
           });
@@ -423,7 +429,7 @@ export default {
 
         this.$api.deleteLists(params)
           .then(() => {
-            this.getLists();
+            this.getLists(true);
             this.$utils.toast(this.$tc(
               'globals.messages.deletedCount',
               this.numSelectedLists,
@@ -508,11 +514,11 @@ export default {
   },
 
   created() {
-    events.$on('page.refresh', this.getLists);
+    events.$on('page.refresh', this.refreshAll);
   },
 
   beforeUnmount() {
-    events.$off('page.refresh', this.getLists);
+    events.$off('page.refresh', this.refreshAll);
   },
 
   mounted() {

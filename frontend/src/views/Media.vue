@@ -378,7 +378,7 @@ export default {
     this.$events.$on('page.refresh', this.getMedia);
   },
 
-  destroyed() {
+  beforeUnmount() {
     this.$events.$off('page.refresh', this.getMedia);
   },
 

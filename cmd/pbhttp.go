@@ -142,7 +142,9 @@ func hydrateAuthUser(re *pbcore.RequestEvent) error {
 		return writeAppError(re, apperr.Forbidden("invalid auth user"))
 	}
 
-	user, err := app.core.GetUser(re.Auth.Id, "", "")
+	// re.Auth was just loaded by PocketBase's token check; build the user
+	// from it instead of reading the users row a second time.
+	user, err := app.core.HydrateAuthRecord(re.Auth)
 	if err != nil || user.Status != auth.UserStatusEnabled {
 		return writeAppError(re, apperr.Forbidden("invalid auth user"))
 	}
@@ -202,7 +204,8 @@ func (a *App) hasSubRE(next func(*pbcore.RequestEvent) error) func(*pbcore.Reque
 			subUUID = strings.TrimSpace(pathParam(re, "subID"))
 		}
 
-		if _, err := a.core.GetSubscriber(0, subUUID, ""); err != nil {
+		sub, err := a.core.GetSubscriber(0, subUUID, "")
+		if err != nil {
 			if isHTTPStatus(err, http.StatusBadRequest) {
 				_, msg, _ := asHTTPError(err)
 				return renderTpl(re, http.StatusNotFound, tplMessage,
@@ -212,8 +215,21 @@ func (a *App) hasSubRE(next func(*pbcore.RequestEvent) error) func(*pbcore.Reque
 			return renderTpl(re, http.StatusInternalServerError, tplMessage,
 				makeMsgTpl(a.i18n.T("public.errorTitle"), "", a.i18n.T("public.errorProcessingRequest")))
 		}
+		// Stash the loaded subscriber so downstream handlers needn't re-query it.
+		re.Set(ctxSubscriberKey, sub)
 		return next(re)
 	})
+}
+
+const ctxSubscriberKey = "subscriber"
+
+// requestSubscriber returns the subscriber loaded by hasSubRE for this
+// request, falling back to a DB lookup when it isn't present.
+func (a *App) requestSubscriber(re *pbcore.RequestEvent, key string) (models.Subscriber, error) {
+	if sub, ok := re.Get(ctxSubscriberKey).(models.Subscriber); ok {
+		return sub, nil
+	}
+	return a.core.GetSubscriber(0, key, "")
 }
 
 func noIndexRE(next func(*pbcore.RequestEvent) error) func(*pbcore.RequestEvent) error {
@@ -252,8 +268,24 @@ func writeStream(re *pbcore.RequestEvent, status int, contentType string, reader
 		re.Response.Header().Set("Content-Type", contentType)
 	}
 	re.Response.WriteHeader(status)
-	_, err := io.Copy(re.Response, reader)
+	_, err := io.Copy(exactCountWriter{re.Response}, reader)
 	return err
+}
+
+// exactCountWriter caps the byte count a Write reports at len(b). PocketBase's
+// gzip writer returns the size of its whole flushed buffer on the write that
+// crosses its MinLength, which is more than the caller passed in. io.Copy then
+// fails with "invalid write result", and a bufio.Reader source (ServeS3Media)
+// panics with a slice out of range. Reporting more than len(b) with a nil error
+// means all of b was taken, so capping the count is correct.
+type exactCountWriter struct{ w io.Writer }
+
+func (x exactCountWriter) Write(b []byte) (int, error) {
+	n, err := x.w.Write(b)
+	if n > len(b) {
+		n = len(b)
+	}
+	return n, err
 }
 
 func flushResponse(w http.ResponseWriter) {

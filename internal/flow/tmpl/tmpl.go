@@ -8,12 +8,13 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"sync"
 
 	"github.com/expr-lang/expr"
 	"github.com/expr-lang/expr/ast"
 	"github.com/expr-lang/expr/parser"
 	"github.com/expr-lang/expr/vm"
+
+	"github.com/compdani/list_pocket/internal/lru"
 )
 
 // Expressions use expr-lang (safe: no I/O, no code execution). Workflows
@@ -26,25 +27,19 @@ import (
 
 var placeholder = regexp.MustCompile(`\{\{\s*(.+?)\s*\}\}`)
 
-var (
-	cacheMu sync.RWMutex
-	cache   = map[string]*vm.Program{}
-)
+// cache holds compiled expressions. Workflow expressions are user-authored and
+// unbounded over a process lifetime, so keep only the most recently used.
+var cache = lru.New[string, *vm.Program](4096)
 
 func compile(code string) (*vm.Program, error) {
-	cacheMu.RLock()
-	p, ok := cache[code]
-	cacheMu.RUnlock()
-	if ok {
+	if p, ok := cache.Get(code); ok {
 		return p, nil
 	}
 	p, err := expr.Compile(code, expr.AllowUndefinedVariables())
 	if err != nil {
 		return nil, err
 	}
-	cacheMu.Lock()
-	cache[code] = p
-	cacheMu.Unlock()
+	cache.Add(code, p)
 	return p, nil
 }
 

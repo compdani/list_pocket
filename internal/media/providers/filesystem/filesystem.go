@@ -59,6 +59,11 @@ func (c *Client) GetBlob(url string) ([]byte, error) {
 	return b, err
 }
 
+// GetReader opens a stored file for streaming. The caller must close it.
+func (c *Client) GetReader(url string) (io.ReadCloser, error) {
+	return os.Open(filepath.Join(getDir(c.opts.UploadPath), filepath.Base(url)))
+}
+
 // Delete accepts a filename and removes it from disk.
 func (c *Client) Delete(file string) error {
 	dir := getDir(c.opts.UploadPath)

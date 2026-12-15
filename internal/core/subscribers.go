@@ -10,6 +10,7 @@ import (
 	pbcore "ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/list_pocket/internal/apperr"
 	"github.com/compdani/list_pocket/internal/auth"
+	"github.com/compdani/list_pocket/internal/phoneutil"
 	"github.com/compdani/list_pocket/models"
 	"github.com/gofrs/uuid/v5"
 )
@@ -1239,7 +1240,7 @@ func (c *Core) getSubscribersByNormalizedPhonesSQLite(digits []string) (models.S
 	if len(digits) == 0 {
 		return nil, apperr.BadRequest(c.i18n.T("campaigns.noKnownSubsToTest"))
 	}
-	phoneExpr := `replace(replace(replace(replace(replace(replace(COALESCE(phone, ''), '+', ''), ' ', ''), '-', ''), '(', ''), ')', ''), '.', '')`
+	phoneExpr := phoneutil.SubscriberDigitsSQL
 	args := make([]any, 0, len(digits))
 	for _, d := range digits {
 		if strings.TrimSpace(d) == "" {
@@ -1384,20 +1385,7 @@ func (c *Core) getSubscriberListsSQLite(subID int, uuid string, listIDs []int, l
 	}
 	q += ` ORDER BY l.id`
 
-	rows := []struct {
-		ID                    int    `db:"id"`
-		RecordID              string `db:"record_id"`
-		UUID                  string `db:"uuid"`
-		Name                  string `db:"name"`
-		Type                  string `db:"type"`
-		Optin                 string `db:"optin"`
-		Status                string `db:"status"`
-		Tags                  string `db:"tags"`
-		Description           string `db:"description"`
-		SubscriberID          int    `db:"subscriber_id"`
-		SubscriptionStatus    string `db:"subscription_status"`
-		SubscriptionSmsStatus string `db:"subscription_sms_status"`
-	}{}
+	rows := []sqliteSubscriberListRow{}
 
 	if err := c.db.Select(&rows, q, args...); err != nil {
 		c.log.Printf("error fetching lists for opt-in: %s", dbErr(err))
@@ -1406,27 +1394,7 @@ func (c *Core) getSubscriberListsSQLite(subID int, uuid string, listIDs []int, l
 
 	out := make([]models.List, 0, len(rows))
 	for _, r := range rows {
-		tags := []string{}
-		if strings.TrimSpace(r.Tags) != "" {
-			var parsed []string
-			if err := json.Unmarshal([]byte(r.Tags), &parsed); err == nil {
-				tags = parsed
-			}
-		}
-
-		out = append(out, models.List{
-			Base:                  models.Base{ID: r.ID, RecordID: r.RecordID},
-			UUID:                  r.UUID,
-			Name:                  r.Name,
-			Type:                  r.Type,
-			Optin:                 r.Optin,
-			Status:                r.Status,
-			Tags:                  tags,
-			Description:           r.Description,
-			SubscriberID:          r.SubscriberID,
-			SubscriptionStatus:    r.SubscriptionStatus,
-			SubscriptionSmsStatus: r.SubscriptionSmsStatus,
-		})
+		out = append(out, r.toList())
 	}
 
 	return out, nil
@@ -1496,18 +1464,90 @@ func (c *Core) exportSubscribersSQLite(searchStr, query string, filters json.Raw
 }
 
 func (c *Core) loadSubscriberListsSQLite(subs models.Subscribers) error {
+	if len(subs) == 0 {
+		return nil
+	}
+
+	// One query per chunk of subscribers instead of one per subscriber.
+	const chunk = 500
+	bySub := make(map[int][]models.List, len(subs))
+	for start := 0; start < len(subs); start += chunk {
+		end := min(start+chunk, len(subs))
+		args := make([]any, 0, end-start)
+		for _, s := range subs[start:end] {
+			args = append(args, s.ID)
+		}
+		q := `
+			SELECT
+				l.rowid AS id, l.id AS record_id, l.uuid, l.name, l.type, l.optin, l.status, l.tags, l.description,
+				s.rowid AS subscriber_id,
+				sl.status AS subscription_status,
+				COALESCE(NULLIF(TRIM(sl.sms_status), ''), sl.status) AS subscription_sms_status
+			FROM subscribers s
+			JOIN subscriber_lists sl ON sl.subscriber_id = s.id
+			JOIN lists l ON l.id = sl.list_id
+			WHERE s.rowid IN (` + sqlitePlaceholders(len(args)) + `)
+			ORDER BY s.rowid, l.id`
+		var rows []sqliteSubscriberListRow
+		if err := c.db.Select(&rows, q, args...); err != nil {
+			c.log.Printf("error fetching subscriber lists: %s", dbErr(err))
+			return err
+		}
+		for _, r := range rows {
+			bySub[r.SubscriberID] = append(bySub[r.SubscriberID], r.toList())
+		}
+	}
+
 	for i := range subs {
-		lists, err := c.getSubscriberListsSQLite(subs[i].ID, "", nil, nil, "", "")
+		lists := bySub[subs[i].ID]
+		if lists == nil {
+			lists = []models.List{}
+		}
+		b, err := json.Marshal(lists)
 		if err != nil {
 			return err
 		}
-		if b, err := json.Marshal(lists); err == nil {
-			subs[i].Lists = b
-		} else {
-			return err
-		}
+		subs[i].Lists = b
 	}
 	return nil
+}
+
+type sqliteSubscriberListRow struct {
+	ID                    int    `db:"id"`
+	RecordID              string `db:"record_id"`
+	UUID                  string `db:"uuid"`
+	Name                  string `db:"name"`
+	Type                  string `db:"type"`
+	Optin                 string `db:"optin"`
+	Status                string `db:"status"`
+	Tags                  string `db:"tags"`
+	Description           string `db:"description"`
+	SubscriberID          int    `db:"subscriber_id"`
+	SubscriptionStatus    string `db:"subscription_status"`
+	SubscriptionSmsStatus string `db:"subscription_sms_status"`
+}
+
+func (r sqliteSubscriberListRow) toList() models.List {
+	tags := []string{}
+	if strings.TrimSpace(r.Tags) != "" {
+		var parsed []string
+		if err := json.Unmarshal([]byte(r.Tags), &parsed); err == nil {
+			tags = parsed
+		}
+	}
+	return models.List{
+		Base:                  models.Base{ID: r.ID, RecordID: r.RecordID},
+		UUID:                  r.UUID,
+		Name:                  r.Name,
+		Type:                  r.Type,
+		Optin:                 r.Optin,
+		Status:                r.Status,
+		Tags:                  tags,
+		Description:           r.Description,
+		SubscriberID:          r.SubscriberID,
+		SubscriptionStatus:    r.SubscriptionStatus,
+		SubscriptionSmsStatus: r.SubscriptionSmsStatus,
+	}
 }
 
 func (c *Core) findSubscriberIDsSQLite(searchStr, queryExp string, filters json.RawMessage, listIDs []int, subStatus string, offset, limit int) ([]int, error) {

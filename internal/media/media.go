@@ -33,3 +33,9 @@ type Store interface {
 	GetURL(string) string
 	GetBlob(string) ([]byte, error)
 }
+
+// Streamer is implemented by stores that can hand out a file without reading
+// it fully into memory. The caller must close the reader.
+type Streamer interface {
+	GetReader(string) (io.ReadCloser, error)
+}

@@ -296,7 +296,7 @@ func (c *Core) ListContactTasks(q ContactTaskQuery) ([]ContactTask, error) {
 	}
 	out := []ContactTask{}
 	err := c.db.Select(&out, contactTaskSelect+where+`
-ORDER BY t.status = 'done', t.due_at = '', datetime(t.due_at), t.id DESC LIMIT ?`, append(args, limit)...)
+ORDER BY t.status = 'done', t.due_at = '', t.due_at, t.id DESC LIMIT ?`, append(args, limit)...)
 	return out, err
 }
 

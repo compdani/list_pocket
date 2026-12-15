@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -141,59 +142,81 @@ func (a *App) GetAgentMentions(re *pbcore.RequestEvent) error {
 		return err
 	}
 	q := strings.ToLower(strings.TrimSpace(queryParam(re, "q")))
+	// Each kind is an independent read, so they run concurrently (bounded)
+	// and are stitched back together in agentRefOrder.
+	perType := make([][]map[string]any, len(agentRefOrder))
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, agentMentionParallelism)
+	for i, typ := range agentRefOrder {
+		wg.Go(func() {
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			perType[i] = a.agentMentionsOf(re, typ, q)
+		})
+	}
+	wg.Wait()
 	items := []map[string]any{}
-	for _, typ := range agentRefOrder {
-		src := agentRefSources[typ]
-		query := ""
-		if q != "" && src.listArgs != "" && typ != "list" {
-			query = url.Values{src.listArgs: {q}}.Encode()
-		} else if typ == "conversation" && q != "" {
-			query = url.Values{"search": {q}, "view": {"all"}}.Encode()
-		} else if typ == "conversation" {
-			query = "view=all"
-		}
-		tool := src.tool
-		if typ == "conversation" {
-			tool = "conversations"
-		}
-		raw, _ := json.Marshal(map[string]string{"query": query})
-		result, err := a.executeAssistantTool(re, tool, raw, false)
-		if err != nil {
-			continue
-		}
-		data, _ := result.(map[string]any)
-		count := 0
-		for _, row := range rowsOfToolResult(data["data"]) {
-			if count >= agentMentionsPerType {
-				break
-			}
-			id, _ := row[src.idField].(string)
-			if id == "" {
-				continue
-			}
-			label := id
-			for _, field := range src.labels {
-				if v, ok := row[field].(string); ok && v != "" && !models.IsPlaceholderEmail(v) {
-					label = v
-					break
-				}
-			}
-			if q != "" && !strings.Contains(strings.ToLower(label), q) && src.listArgs == "" {
-				continue
-			}
-			detail := ""
-			if typ == "contact" {
-				detail, _ = row["email"].(string)
-			} else if typ == "run" {
-				detail, _ = row["created"].(string)
-			} else if v, ok := row["status"].(string); ok {
-				detail = v
-			}
-			items = append(items, map[string]any{"type": typ, "id": id, "label": label, "detail": detail})
-			count++
-		}
+	for _, part := range perType {
+		items = append(items, part...)
 	}
 	return re.JSON(http.StatusOK, okResp{Data: items})
+}
+
+const agentMentionParallelism = 4
+
+// agentMentionsOf searches one kind of attachable thing.
+func (a *App) agentMentionsOf(re *pbcore.RequestEvent, typ, q string) []map[string]any {
+	items := []map[string]any{}
+	src := agentRefSources[typ]
+	query := ""
+	if q != "" && src.listArgs != "" && typ != "list" {
+		query = url.Values{src.listArgs: {q}}.Encode()
+	} else if typ == "conversation" && q != "" {
+		query = url.Values{"search": {q}, "view": {"all"}}.Encode()
+	} else if typ == "conversation" {
+		query = "view=all"
+	}
+	tool := src.tool
+	if typ == "conversation" {
+		tool = "conversations"
+	}
+	raw, _ := json.Marshal(map[string]string{"query": query})
+	result, err := a.executeAssistantTool(re, tool, raw, false)
+	if err != nil {
+		return items
+	}
+	data, _ := result.(map[string]any)
+	count := 0
+	for _, row := range rowsOfToolResult(data["data"]) {
+		if count >= agentMentionsPerType {
+			break
+		}
+		id, _ := row[src.idField].(string)
+		if id == "" {
+			continue
+		}
+		label := id
+		for _, field := range src.labels {
+			if v, ok := row[field].(string); ok && v != "" && !models.IsPlaceholderEmail(v) {
+				label = v
+				break
+			}
+		}
+		if q != "" && !strings.Contains(strings.ToLower(label), q) && src.listArgs == "" {
+			continue
+		}
+		detail := ""
+		if typ == "contact" {
+			detail, _ = row["email"].(string)
+		} else if typ == "run" {
+			detail, _ = row["created"].(string)
+		} else if v, ok := row["status"].(string); ok {
+			detail = v
+		}
+		items = append(items, map[string]any{"type": typ, "id": id, "label": label, "detail": detail})
+		count++
+	}
+	return items
 }
 
 func capText(s string, limit int) string {

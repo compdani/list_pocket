@@ -94,18 +94,22 @@ export default {
       // onChange(), which is required to set the source+HTML state in the parent for preview to work.
       // Couldn't figure out if there was an on load/on init event etc. in email-builder, so brute force it
       // with a timer.
-      let n = 10;
-      const timer = window.setInterval(() => {
-        const container = iframe.contentWindow.document.getElementById('visual-editor-container');
+      // Up to 10 attempts, 100ms apart; cleared on unmount.
+      let n = 0;
+      window.clearInterval(this.initTimer);
+      this.initTimer = window.setInterval(() => {
+        const container = iframe.contentWindow?.document.getElementById('visual-editor-container');
         if (container && container.hasChildNodes()) {
           em.resetDocument(source);
-          window.clearInterval(timer);
+          window.clearInterval(this.initTimer);
+          this.initTimer = null;
           return;
         }
 
         n += 1;
-        if (n > 10) {
-          window.clearInterval(timer);
+        if (n >= 10) {
+          window.clearInterval(this.initTimer);
+          this.initTimer = null;
         }
       }, 100);
     },
@@ -180,6 +184,8 @@ export default {
   },
 
   unmounted() {
+    window.clearInterval(this.initTimer);
+    this.initTimer = null;
     window.removeEventListener('message', this.onSidebarMount, false);
   },
 };

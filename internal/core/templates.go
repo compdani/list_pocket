@@ -57,18 +57,55 @@ func (c *Core) GetTemplates(status string, noBody bool) ([]models.Template, erro
 		return nil, apperr.Internal(c.i18n.Ts("globals.messages.errorFetching", "name", "{globals.terms.templates}", "error", "pocketbase unavailable"))
 	}
 
-	recs, err := pb.FindRecordsByFilter("templates", "", "created", 0, 0)
-	if err != nil {
+	// One projected query: no per-row rowid lookups, and without body /
+	// body_source when the caller doesn't need them (list views).
+	bodyCols := `'' AS body, '' AS body_source`
+	if !noBody {
+		bodyCols = `COALESCE(body, '') AS body, COALESCE(body_source, '') AS body_source`
+	}
+	var rows []struct {
+		ID         int    `db:"rowid"`
+		RecordID   string `db:"id"`
+		Created    string `db:"created"`
+		Updated    string `db:"updated"`
+		Name       string `db:"name"`
+		Subject    string `db:"subject"`
+		Type       string `db:"type"`
+		Body       string `db:"body"`
+		BodySource string `db:"body_source"`
+		Channel    string `db:"channel"`
+		IsDefault  bool   `db:"is_default"`
+	}
+	if err := c.db.Select(&rows, `
+		SELECT rowid, id, COALESCE(created, '') AS created, COALESCE(updated, '') AS updated,
+			COALESCE(name, '') AS name, COALESCE(subject, '') AS subject, COALESCE(type, '') AS type,
+			`+bodyCols+`, COALESCE(channel, '') AS channel, COALESCE(is_default, 0) AS is_default
+		FROM templates
+		ORDER BY created, rowid`); err != nil {
 		return nil, apperr.Internal(c.i18n.Ts("globals.messages.errorFetching", "name", "{globals.terms.templates}", "error", err.Error()))
 	}
 
-	out := make([]models.Template, 0, len(recs))
-	for _, rec := range recs {
-		tpl := c.sqliteTemplateFromRecord(rec)
-		if noBody {
-			tpl.Body = ""
+	out := make([]models.Template, 0, len(rows))
+	for _, r := range rows {
+		bodySource := null.String{}
+		if v := strings.TrimSpace(r.BodySource); v != "" {
+			bodySource = null.StringFrom(v)
 		}
-		out = append(out, tpl)
+		out = append(out, models.Template{
+			Base: models.Base{
+				ID:        r.ID,
+				RecordID:  r.RecordID,
+				CreatedAt: parseNullTime(r.Created),
+				UpdatedAt: parseNullTime(r.Updated),
+			},
+			Name:       r.Name,
+			Subject:    r.Subject,
+			Type:       r.Type,
+			Body:       r.Body,
+			BodySource: bodySource,
+			Channel:    r.Channel,
+			IsDefault:  r.IsDefault,
+		})
 	}
 
 	return out, nil

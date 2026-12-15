@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"runtime"
 	"strings"
 
 	"ganigeorgiev.com/pocketbase/pocketbase"
@@ -181,10 +182,23 @@ func makeDefaultPBSettings(ko *config.Conf) ([]byte, error) {
 func initPocketBase() *pocketbase.PocketBase {
 	// PocketBase is created here but bootstrapped later via pb.Start()/Execute(),
 	// matching the normal embedded-PocketBase lifecycle.
+	open, idle := dataPoolLimits(runtime.NumCPU())
 	return pocketbase.NewWithConfig(pocketbase.Config{
-		HideStartBanner: true,
-		DefaultDataDir:  "pb_data",
+		HideStartBanner:  true,
+		DefaultDataDir:   "pb_data",
+		DataMaxOpenConns: open,
+		DataMaxIdleConns: idle,
 	})
+}
+
+// dataPoolLimits caps PocketBase's concurrent (read) pool. Every SQLite
+// connection keeps its own page cache (cache_size=-32000, ~32 MB), so the
+// default of 120 open connections can grow memory far past what a single
+// SQLite file benefits from.
+func dataPoolLimits(cpus int) (open, idle int) {
+	open = max(8, min(32, cpus*4))
+	idle = max(4, open/2)
+	return open, idle
 }
 
 func getPBSettings(pb *pocketbase.PocketBase) (types.JSONText, bool, error) {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"ganigeorgiev.com/pocketbase/dbx"
 	pbcore "ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/list_pocket/internal/apperr"
 )
@@ -10,11 +11,20 @@ func deliveryReceipt(rec *pbcore.Record) map[string]any {
 	return map[string]any{"delivery_id": rec.Id, "status": status, "queued": status == "queued" || status == "sending", "sent": status == "sent"}
 }
 func (a *App) getFlowDelivery(re *pbcore.RequestEvent) error {
-	rec, err := a.pb.FindRecordById("flow_deliveries", pathParam(re, "id"))
-	if err != nil {
+	// Read only the receipt columns; the message payload can be large.
+	var row struct {
+		ID     string `db:"id"`
+		Status string `db:"status"`
+		Error  string `db:"error"`
+	}
+	if err := a.pb.DB().Select("id", "status", "error").From("flow_deliveries").
+		Where(dbx.HashExp{"id": pathParam(re, "id")}).One(&row); err != nil {
 		return apperr.NotFound("delivery not found")
 	}
-	receipt := deliveryReceipt(rec)
-	receipt["error"] = rec.GetString("error")
-	return okJSON(re, receipt)
+	status := row.Status
+	return okJSON(re, map[string]any{
+		"delivery_id": row.ID, "status": status,
+		"queued": status == "queued" || status == "sending", "sent": status == "sent",
+		"error": row.Error,
+	})
 }

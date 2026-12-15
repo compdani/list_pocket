@@ -157,6 +157,7 @@ import { agentGet } from '../agent/client';
 import { useStore } from 'vuex';
 import { pluginRegistry } from '../pluginHost';
 import { mergeNavItems } from '../pluginHost/registry.mjs';
+import { visiblePoll } from '../utils/visiblePoll.mjs';
 
 const props = defineProps({
   activeItem: { type: Object, default: () => ({}) },
@@ -356,12 +357,12 @@ watch(() => route.fullPath, loadCounts);
 
 onMounted(() => {
   loadCounts();
-  countsTimer = setInterval(loadCounts, COUNTS_REFRESH_MS);
+  countsTimer = visiblePoll(loadCounts, COUNTS_REFRESH_MS);
   window.addEventListener('assistant-applied', loadCounts);
 });
 
 onBeforeUnmount(() => {
-  clearInterval(countsTimer);
+  countsTimer?.();
   window.removeEventListener('assistant-applied', loadCounts);
 });
 

@@ -35,7 +35,7 @@
 
       <ol class="run-steps">
         <li v-for="step in run.nodes" :key="step.id" class="run-step" data-cy="flow-run-step">
-          <details :open="step.status === 'failed' || step.status === 'waiting'">
+          <details :open="isOpen(step.id, step.status === 'failed' || step.status === 'waiting')" @toggle="onToggle(step.id, $event)">
             <summary class="run-step-head">
               <v-icon :icon="iconFor(step)" size="16" />
               <span class="font-weight-medium">{{ labelFor(step) }}</span>
@@ -43,7 +43,7 @@
               <v-spacer />
               <v-chip size="x-small" label :color="runColors[step.status]">{{ step.status }}</v-chip>
             </summary>
-            <div class="run-step-body">
+            <div v-if="isOpen(step.id, step.status === 'failed' || step.status === 'waiting')" class="run-step-body">
               <p v-if="step.error" class="text-error text-body-2 run-error">{{ step.error }}</p>
               <p v-if="step.wake_at && step.status === 'waiting'" class="text-caption text-medium-emphasis">{{ $t('workflows.waitingUntil', { at: $utils.niceDate(step.wake_at, true) }) }}</p>
               <p v-if="step.waiting_for" class="text-caption text-medium-emphasis">{{ $t('workflows.waitingFor', { event: step.waiting_for }) }}</p>
@@ -56,14 +56,16 @@
                 <div class="text-caption text-medium-emphasis">{{ $t('workflows.field.output') }}</div>
                 <pre class="run-json">{{ pretty(step.output) }}</pre>
               </template>
-              <details v-if="step.agent_steps?.length" class="mt-2">
+              <details v-if="step.agent_steps?.length" class="mt-2" :open="isOpen(`agent:${step.id}`, false)" @toggle="onToggle(`agent:${step.id}`, $event)">
                 <summary class="text-caption">{{ $t('workflows.agentActivity', { n: step.agent_steps.length }) }}</summary>
+                <template v-if="isOpen(`agent:${step.id}`, false)">
                 <div v-for="item in step.agent_steps" :key="item.id" class="mt-2">
                   <div class="text-caption text-medium-emphasis">{{ item.seq }}. {{ item.type }}<template v-if="item.payload?.name"> · {{ item.payload.name }}</template></div>
                   <p v-if="item.payload?.content" class="text-body-2 run-text mb-1">{{ item.payload.content }}</p>
                   <pre v-if="item.type === 'tool'" class="run-json">{{ pretty({ arguments: item.payload?.arguments, result: item.payload?.result }) }}</pre>
                   <p v-if="item.error" class="text-error text-caption mb-0">{{ item.error }}</p>
                 </div>
+                </template>
               </details>
             </div>
           </details>
@@ -113,6 +115,20 @@ function iconFor(step) {
   return (NODE_TYPES[step.node_type] || NODE_TYPES.transform).icon;
 }
 
+// Collapsed <details> blocks skip rendering (and JSON.stringify) of their bodies.
+// User toggles are remembered so polling refreshes don't reset them.
+const openState = ref({});
+
+function isOpen(key, fallback) {
+  const v = openState.value[key];
+  return v === undefined ? fallback : v;
+}
+
+function onToggle(key, event) {
+  const { open } = event.target;
+  if (openState.value[key] !== open) openState.value = { ...openState.value, [key]: open };
+}
+
 function pretty(value) {
   return JSON.stringify(value, null, 2);
 }
@@ -122,9 +138,15 @@ function hasValue(value) {
   return typeof value !== 'object' || Object.keys(value).length > 0;
 }
 
+let unmounted = false;
+
 async function load() {
+  const id = route.params.id;
   try {
-    run.value = await getFlowRun(route.params.id);
+    const next = await getFlowRun(id);
+    // Navigated away (or to another run) while this request was in flight.
+    if (unmounted || id !== route.params.id) return;
+    run.value = next;
     loadError.value = '';
     clearTimeout(timer);
     // A run that's only waiting on a person changes slowly, but still shows when it moves.
@@ -132,7 +154,7 @@ async function load() {
       timer = setTimeout(load, REFRESH_MS);
     }
   } catch (err) {
-    loadError.value = err.message;
+    if (!unmounted) loadError.value = err.message;
   }
 }
 
@@ -148,11 +170,15 @@ async function cancel() {
 watch(() => route.params.id, (id) => {
   if (id) {
     run.value = null;
+    openState.value = {};
     load();
   }
 });
 onMounted(load);
-onBeforeUnmount(() => clearTimeout(timer));
+onBeforeUnmount(() => {
+  unmounted = true;
+  clearTimeout(timer);
+});
 </script>
 
 <style scoped>

@@ -350,15 +350,20 @@ func (a *App) AuthForgotPassword(re *pbcore.RequestEvent) error {
 
 	subject, body := notifs.GetTplSubject(a.i18n.T("email.forgotPassword.subject"), msg.Bytes())
 
-	// Send the email.
-	if err := a.emailMsgr.Push(models.Message{
+	// Send the email off the request path (SMTP latency would also reveal
+	// whether the address exists).
+	resetMsg := models.Message{
 		From:    a.cfg.FromEmail,
 		To:      []string{email},
 		Subject: subject,
 		Body:    body,
-	}); err != nil {
-		a.log.Printf("error sending reset email: %s", err)
 	}
+	emailMsgr := a.emailMsgr
+	a.sendMailAsync(func() {
+		if err := emailMsgr.Push(resetMsg); err != nil {
+			a.log.Printf("error sending reset email: %s", err)
+		}
+	})
 
 	// Show the success e-mail nonetheless to prevent e-mail enumeration.
 	return re.JSON(http.StatusOK, success)

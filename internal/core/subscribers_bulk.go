@@ -23,11 +23,25 @@ type BulkUpdateResult struct {
 
 // BulkUpdateSubscribersByEmail applies tag and list operations to existing subscribers matched by email.
 func (c *Core) BulkUpdateSubscribersByEmail(emails, tagsAdd, tagsRemove, listRemoveRecordIDs, listUpdateRecordIDs []string, subStatus string) (BulkUpdateResult, error) {
-	var result BulkUpdateResult
 	if len(emails) == 0 {
-		return result, apperr.BadRequest(c.i18n.T("campaigns.noKnownSubsToTest"))
+		return BulkUpdateResult{}, apperr.BadRequest(c.i18n.T("campaigns.noKnownSubsToTest"))
 	}
 	if len(emails) > bulkContactBatchSize {
+		return BulkUpdateResult{}, apperr.BadRequest(c.i18n.T("globals.messages.invalidData"))
+	}
+	subs, skipped, err := c.lookupSubscribersByEmails(emails)
+	if err != nil {
+		return BulkUpdateResult{}, err
+	}
+	return c.BulkUpdateResolvedSubscribers(subs, skipped, tagsAdd, tagsRemove, listRemoveRecordIDs, listUpdateRecordIDs, subStatus)
+}
+
+// BulkUpdateResolvedSubscribers is BulkUpdateSubscribersByEmail for callers
+// that already looked the subscribers up (via LookupSubscribersByEmailsForBulk,
+// e.g. for permission checks), so the lookup isn't repeated.
+func (c *Core) BulkUpdateResolvedSubscribers(subs models.Subscribers, skipped int, tagsAdd, tagsRemove, listRemoveRecordIDs, listUpdateRecordIDs []string, subStatus string) (BulkUpdateResult, error) {
+	var result BulkUpdateResult
+	if len(subs) > bulkContactBatchSize {
 		return result, apperr.BadRequest(c.i18n.T("globals.messages.invalidData"))
 	}
 
@@ -38,10 +52,6 @@ func (c *Core) BulkUpdateSubscribersByEmail(emails, tagsAdd, tagsRemove, listRem
 		subStatus = models.SubscriptionStatusUnconfirmed
 	}
 
-	subs, skipped, err := c.lookupSubscribersByEmails(emails)
-	if err != nil {
-		return result, err
-	}
 	result.Skipped = skipped
 	result.Matched = len(subs)
 	if result.Matched == 0 {
@@ -167,10 +177,23 @@ func (c *Core) bulkUpdateSubscriberTags(emails, tagsAdd, tagsRemove []string) (i
 		n := 0
 		err := pb.RunInTransaction(func(tx pbcore.App) error {
 			n = 0
+			args := make([]any, len(batch))
+			for j, email := range batch {
+				args[j] = email
+			}
+			// One IN query per chunk instead of a lookup per contact.
+			recs, err := tx.FindAllRecords("subscribers", dbx.In("email", args...))
+			if err != nil {
+				return err
+			}
+			byEmail := make(map[string]*pbcore.Record, len(recs))
+			for _, rec := range recs {
+				byEmail[rec.GetString("email")] = rec
+			}
 			for _, email := range batch {
-				rec, err := tx.FindFirstRecordByFilter("subscribers", "email = {:email}", dbx.Params{"email": email})
-				if err != nil {
-					return err
+				rec, ok := byEmail[email]
+				if !ok {
+					return fmt.Errorf("subscriber %q not found", email)
 				}
 				attribs := models.JSON{}
 				if err := rec.UnmarshalJSONField("attribs", &attribs); err != nil {

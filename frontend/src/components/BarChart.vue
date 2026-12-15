@@ -5,7 +5,7 @@
 </template>
 
 <script>
-import Chart from 'chart.js/auto';
+import Chart from '../utils/chartjs';
 
 const DEFAULT = {
   type: 'bar',
@@ -42,7 +42,12 @@ export default {
 
   mounted() {
     const ctx = this.$el.querySelector('.bar-chart-canvas');
-    this.chart = new Chart(ctx, { ...DEFAULT, data: this.$props.data });
+    this.chart = new Chart(ctx, { ...DEFAULT, options: { ...DEFAULT.options }, data: this.$props.data });
+  },
+
+  beforeUnmount() {
+    this.chart?.destroy();
+    this.chart = null;
   },
 };
 </script>

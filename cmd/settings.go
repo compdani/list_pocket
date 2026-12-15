@@ -356,6 +356,11 @@ func (a *App) UpdateSettingsByKey(re *pbcore.RequestEvent) error {
 // handleSettingsRestart checks for running campaigns and either triggers an
 // immediate app restart or marks the app as needing a restart.
 func (a *App) handleSettingsRestart(re *pbcore.RequestEvent) error {
+	// Saved settings may change SMTP default senders.
+	a.fromEmails.mu.Lock()
+	a.fromEmails.byMessenger = nil
+	a.fromEmails.mu.Unlock()
+
 	// If there are any active campaigns, don't do an auto reload and
 	// warn the user on the frontend.
 	if a.manager.HasRunningCampaigns() {
@@ -408,6 +413,8 @@ func (a *App) TestSMTPSettings(re *pbcore.RequestEvent) error {
 	if err != nil {
 		return apperr.BadRequest(a.i18n.Ts("globals.messages.errorCreating", "name", "SMTP", "error", err.Error()))
 	}
+	// The pool is only for this one test message; close its connections.
+	defer msgr.Close()
 
 	// Render the test email template body.
 	var b bytes.Buffer

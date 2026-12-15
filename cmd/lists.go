@@ -43,7 +43,7 @@ func (a *App) GetLists(re *pbcore.RequestEvent) error {
 	minimal, _ := strconv.ParseBool(re.Request.FormValue("minimal"))
 	if minimal {
 		status := re.Request.FormValue("status")
-		res, err := a.core.GetLists("", status, hasAllPerm, permittedIDs)
+		res, err := a.core.GetListsMinimal("", status, hasAllPerm, permittedIDs)
 		if err != nil {
 			return err
 		}

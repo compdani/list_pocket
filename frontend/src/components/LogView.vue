@@ -3,9 +3,8 @@
     <v-progress-linear v-if="loading" indeterminate />
     <div class="lines" ref="lines">
       <span
-        v-for="(l, i) in lines.filter(Boolean)"
+        v-for="(line, i) in parsedLines"
         :key="i"
-        :set="line = splitLine(l)"
         class="line"
       >
         <span class="timestamp">{{ line.timestamp }}&nbsp;</span>
@@ -30,6 +29,13 @@ export default {
     lines: {
       type: Array,
       default: () => [],
+    },
+  },
+
+  computed: {
+    // Parse once per lines change instead of filter + regex on every render.
+    parsedLines() {
+      return this.lines.filter(Boolean).map((l) => this.splitLine(l));
     },
   },
 

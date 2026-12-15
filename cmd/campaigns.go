@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/compdani/list_pocket/internal/auth"
@@ -416,7 +417,7 @@ func (a *App) PreviewCampaignArchive(re *pbcore.RequestEvent) error {
 	camp.ArchiveMeta = json.RawMessage([]byte(re.Request.FormValue("archive_meta")))
 
 	// "Compile" the campaign template with appropriate data.
-	res, err := a.compileArchiveCampaigns([]models.Campaign{camp})
+	res, err := a.compileArchiveCampaigns([]models.Campaign{camp}, true)
 	if err != nil {
 		return renderTpl(re, http.StatusInternalServerError, tplMessage,
 			makeMsgTpl(a.i18n.T("public.errorTitle"), "", a.i18n.Ts("public.errorFetchingCampaign")))
@@ -1054,11 +1055,49 @@ func (a *App) sendTestMessage(sub models.Subscriber, camp *models.Campaign) erro
 	return a.manager.PushCampaignMessage(msg)
 }
 
+// The answer is cached per messenger for a short time: transactional sends
+// call this per message, and decoding the full settings each time is wasted.
 func (a *App) defaultCampaignFromEmail(messenger string) string {
+	a.fromEmails.mu.Lock()
+	if e, ok := a.fromEmails.byMessenger[messenger]; ok && time.Now().Before(e.expires) {
+		a.fromEmails.mu.Unlock()
+		return e.email
+	}
+	a.fromEmails.mu.Unlock()
+
+	email, cacheable := a.resolveDefaultFromEmail(messenger)
+	if cacheable {
+		a.fromEmails.mu.Lock()
+		if a.fromEmails.byMessenger == nil {
+			a.fromEmails.byMessenger = map[string]fromEmailEntry{}
+		}
+		a.fromEmails.byMessenger[messenger] = fromEmailEntry{email: email, expires: time.Now().Add(fromEmailCacheTTL)}
+		a.fromEmails.mu.Unlock()
+	}
+	return email
+}
+
+const fromEmailCacheTTL = 30 * time.Second
+
+type fromEmailCache struct {
+	mu          sync.Mutex
+	byMessenger map[string]fromEmailEntry
+}
+
+type fromEmailEntry struct {
+	email   string
+	expires time.Time
+}
+
+func (a *App) resolveDefaultFromEmail(messenger string) (string, bool) {
 	settings, err := a.core.GetSettings()
 	if err != nil {
-		return a.cfg.FromEmail
+		return a.cfg.FromEmail, false
 	}
+	return pickDefaultFromEmail(settings, messenger, a.cfg.FromEmail), true
+}
+
+func pickDefaultFromEmail(settings models.Settings, messenger, fallback string) string {
 
 	enabled := make([]models.SMTPSettings, 0, len(settings.SMTP))
 	for _, item := range settings.SMTP {
@@ -1079,7 +1118,7 @@ func (a *App) defaultCampaignFromEmail(messenger string) string {
 		return enabled[0].DefaultFromEmail
 	}
 
-	return a.cfg.FromEmail
+	return fallback
 }
 
 // validateCampaignFields validates incoming campaign field values.

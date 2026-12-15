@@ -1,14 +1,19 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
+	"fmt"
 	pbcore "ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/list_pocket/internal/apperr"
+	"image"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"path/filepath"
 	"strings"
 
+	"github.com/compdani/list_pocket/internal/media"
 	"github.com/compdani/list_pocket/models"
 	"github.com/disintegration/imaging"
 )
@@ -28,6 +33,8 @@ func (a *App) UploadMedia(re *pbcore.RequestEvent) error {
 	if err := re.Request.ParseMultipartForm(32 << 20); err != nil {
 		return apperr.BadRequest(a.i18n.Ts("media.invalidFile", "error", err.Error()))
 	}
+	// Remove spooled temp parts as soon as this handler is done with them.
+	defer re.Request.MultipartForm.RemoveAll()
 	_, file, err := re.Request.FormFile("file")
 	if err != nil {
 		return apperr.BadRequest(a.i18n.Ts("media.invalidFile", "error", err.Error()))
@@ -202,6 +209,21 @@ func (a *App) ServeS3Media(re *pbcore.RequestEvent) error {
 		return apperr.BadRequest("missing media file path")
 	}
 
+	re.Response.Header().Set("Cache-Control", mediaCacheControl)
+
+	// Stream when the store supports it instead of buffering the whole object.
+	if st, ok := a.media.(media.Streamer); ok {
+		rc, err := st.GetReader(key)
+		if err != nil {
+			a.log.Printf("error fetching media from s3 %s: %v", key, err)
+			return apperr.Internal("error fetching media")
+		}
+		defer rc.Close()
+		br := bufio.NewReaderSize(rc, 512)
+		head, _ := br.Peek(512)
+		return writeStream(re, http.StatusOK, http.DetectContentType(head), br)
+	}
+
 	b, err := a.media.GetBlob(key)
 	if err != nil {
 		a.log.Printf("error fetching media from s3 %s: %v", key, err)
@@ -211,6 +233,9 @@ func (a *App) ServeS3Media(re *pbcore.RequestEvent) error {
 	return writeStream(re, http.StatusOK, http.DetectContentType(b), bytes.NewReader(b))
 }
 
+// maxImagePixels caps thumbnail decoding at 50 megapixels.
+const maxImagePixels = 50_000_000
+
 // processImage reads the image file and returns thumbnail bytes and
 // the original image's width, and height.
 func processImage(file *multipart.FileHeader) (*bytes.Reader, int, int, error) {
@@ -219,6 +244,19 @@ func processImage(file *multipart.FileHeader) (*bytes.Reader, int, int, error) {
 		return nil, 0, 0, err
 	}
 	defer src.Close()
+
+	// Check the dimensions from the header before decoding, so a small file
+	// claiming a huge canvas can't make the decoder allocate gigabytes.
+	cfg, _, err := image.DecodeConfig(src)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	if int64(cfg.Width)*int64(cfg.Height) > maxImagePixels {
+		return nil, 0, 0, fmt.Errorf("image is too large (%dx%d)", cfg.Width, cfg.Height)
+	}
+	if _, err := src.Seek(0, io.SeekStart); err != nil {
+		return nil, 0, 0, err
+	}
 
 	img, err := imaging.Decode(src)
 	if err != nil {

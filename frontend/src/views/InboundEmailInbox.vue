@@ -21,7 +21,7 @@
               density="compact"
               clearable
               hide-details
-              @update:model-value="onFilterChange"
+              @update:model-value="onSearchChange"
             />
           </v-col>
           <v-col cols="12" md="3">
@@ -246,7 +246,9 @@
 
 <script setup>
 import { decodeEmailSubject } from '../utils/emailSubject.mjs';
-import { ref, reactive, onMounted, watch } from 'vue';
+import {
+  ref, reactive, onBeforeUnmount, onMounted, watch,
+} from 'vue';
 import {
   getInboundEmailInbox,
   getInboundEmailByID,
@@ -255,6 +257,7 @@ import {
   deleteInboundSpamRule,
 } from '../api/index.js';
 import EmailBodyFrame from '../components/EmailBodyFrame.vue';
+import { debounce } from '../utils/visiblePoll.mjs';
 
 const emails = ref([]);
 const total = ref(0);
@@ -300,22 +303,43 @@ const spamRuleHeaders = [
   { title: '', key: 'actions', sortable: false, width: '48px' },
 ];
 
-async function fetchEmails() {
-  loading.value = true;
-  try {
-    const params = {
-      limit: perPage,
-      offset: (page.value - 1) * perPage,
-    };
-    if (filters.search) params.search = filters.search;
-    if (filters.spam_status !== '') params.spam_status = filters.spam_status;
+// The table's options event, the pager and mount can all ask for the same
+// page at once; identical requests share one fetch, and only the newest
+// request's response is applied.
+let inflightKey = '';
+let inflight = null;
+let fetchSeq = 0;
 
-    const resp = await getInboundEmailInbox(params);
-    emails.value = resp.results || [];
-    total.value = resp.total || 0;
-  } finally {
-    loading.value = false;
-  }
+async function fetchEmails({ force = false } = {}) {
+  const params = {
+    limit: perPage,
+    offset: (page.value - 1) * perPage,
+  };
+  if (filters.search) params.search = filters.search;
+  if (filters.spam_status !== '') params.spam_status = filters.spam_status;
+
+  const key = JSON.stringify(params);
+  if (!force && inflight && key === inflightKey) return inflight;
+
+  fetchSeq += 1;
+  const seq = fetchSeq;
+  loading.value = true;
+  inflightKey = key;
+  inflight = (async () => {
+    try {
+      const resp = await getInboundEmailInbox(params);
+      if (seq !== fetchSeq) return;
+      emails.value = resp.results || [];
+      total.value = resp.total || 0;
+    } finally {
+      if (seq === fetchSeq) {
+        loading.value = false;
+        inflight = null;
+        inflightKey = '';
+      }
+    }
+  })();
+  return inflight;
 }
 
 async function openEmail(item) {
@@ -326,7 +350,7 @@ async function openEmail(item) {
 
 async function markSpam(item, status) {
   await updateInboundEmailSpamStatus(item.id, status);
-  await fetchEmails();
+  await fetchEmails({ force: true });
 }
 
 async function fetchSpamRules() {
@@ -345,8 +369,24 @@ async function deleteSpamRule(rule) {
 }
 
 function onFilterChange() {
+  searchChanged.cancel();
   page.value = 1;
   fetchEmails();
+}
+
+// Typing in the search box waits for a pause before querying.
+const searchChanged = debounce(() => {
+  page.value = 1;
+  fetchEmails();
+}, 300);
+
+function onSearchChange(value) {
+  // Clearing the box is a deliberate action; apply it straight away.
+  if (!value) {
+    onFilterChange();
+    return;
+  }
+  searchChanged();
 }
 
 function onTableOptionsChange({ page: p }) {
@@ -367,7 +407,8 @@ watch(showSpamRules, (val) => {
   if (val) fetchSpamRules();
 });
 
-onMounted(fetchEmails);
+onMounted(() => fetchEmails());
+onBeforeUnmount(() => searchChanged.cancel());
 </script>
 
 <style scoped>

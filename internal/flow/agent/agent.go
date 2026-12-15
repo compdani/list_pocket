@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"text/template"
 	"time"
 
@@ -73,21 +74,56 @@ type Runner struct {
 	LLM      *llm.Client
 	Tools    *tools.Registry
 	Resolver *llm.Resolver
+
+	// Ctx scopes background runs (Start) to the app's lifetime: cancelling
+	// it stops them. Nil means context.Background().
+	Ctx context.Context
+	// MaxBackground caps concurrent background runs; extra runs stay queued
+	// until a slot frees. Zero means defaultMaxBackground.
+	MaxBackground int
+
+	bgOnce sync.Once
+	bgSem  chan struct{}
+	bgWG   sync.WaitGroup
 }
 
-// Start creates the flow_agent_runs record and runs the loop in the background.
+const defaultMaxBackground = 4
+
+// Start creates the flow_agent_runs record and runs the loop in the background,
+// bounded by MaxBackground and cancelled with Ctx. Wait joins these runs.
 func (r *Runner) Start(spec Spec, opts Options) (string, error) {
 	rec, err := r.create(spec, opts)
 	if err != nil {
 		return "", err
 	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), defaultRunTimeout)
+	r.bgOnce.Do(func() {
+		n := r.MaxBackground
+		if n < 1 {
+			n = defaultMaxBackground
+		}
+		r.bgSem = make(chan struct{}, n)
+	})
+	parent := r.Ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	r.bgWG.Go(func() {
+		select {
+		case r.bgSem <- struct{}{}:
+			defer func() { <-r.bgSem }()
+		case <-parent.Done():
+			// No slot: execute sees the cancelled context and settles the
+			// record so it doesn't stay queued forever.
+		}
+		ctx, cancel := context.WithTimeout(parent, defaultRunTimeout)
 		defer cancel()
 		r.execute(ctx, rec, spec, opts)
-	}()
+	})
 	return rec.Id, nil
 }
+
+// Wait blocks until every background run started with Start has finished.
+func (r *Runner) Wait() { r.bgWG.Wait() }
 
 // Run executes synchronously (CLI, tests, and later the workflow engine).
 func (r *Runner) Run(ctx context.Context, spec Spec, opts Options) (*Result, error) {

@@ -83,14 +83,18 @@ func (c *Core) SMSOptOutSubscriberByPhone(phone string) (int64, error) {
 		return 0, nil
 	}
 
-	// SQL-side digit normalization for the stored phone. Kept identical in
-	// both the equality branch and the last-10-digits branch so both see the
-	// same cleaned string.
-	const normalizePhoneSQL = `REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(phone, ''), '+', ''), ' ', ''), '-', ''), '(', ''), ')', ''), '.', '')`
-
 	// Match either:
 	//   - exact digit match
 	//   - both sides have >= 10 digits AND last 10 digits agree
+	// Both branches use the indexed expressions from phoneutil so SQLite can
+	// look them up instead of scanning subscribers.
+	match := phoneutil.SubscriberDigitsSQL + ` = ?`
+	args := []any{d}
+	if last10 := phoneutil.Last10(d); last10 != "" {
+		match += ` OR (` + phoneutil.SubscriberLast10SQL + ` = ? AND length(` + phoneutil.SubscriberDigitsSQL + `) >= 10)`
+		args = append(args, last10)
+	}
+
 	query := `
 UPDATE subscriber_lists
 SET sms_status = 'unsubscribed',
@@ -98,15 +102,10 @@ SET sms_status = 'unsubscribed',
 WHERE COALESCE(sms_status, status) != 'unsubscribed'
   AND subscriber_id IN (
   SELECT id FROM subscribers
-  WHERE ` + normalizePhoneSQL + ` = ?
-     OR (
-       LENGTH(` + normalizePhoneSQL + `) >= 10
-       AND LENGTH(?) >= 10
-       AND SUBSTR(` + normalizePhoneSQL + `, -10) = SUBSTR(?, -10)
-     )
+  WHERE ` + match + `
 )`
 
-	res, err := c.db.Exec(query, d, d, d)
+	res, err := c.db.Exec(query, args...)
 	if err != nil {
 		return 0, err
 	}
@@ -118,13 +117,8 @@ SET status = 'unsubscribed', updated = strftime('%Y-%m-%d %H:%M:%fZ', 'now')
 WHERE source = ? AND status = 'confirmed'
   AND subscriber IN (
   SELECT id FROM subscribers
-  WHERE `+normalizePhoneSQL+` = ?
-     OR (
-       LENGTH(`+normalizePhoneSQL+`) >= 10
-       AND LENGTH(?) >= 10
-       AND SUBSTR(`+normalizePhoneSQL+`, -10) = SUBSTR(?, -10)
-     )
-)`, ConsentSourceSMSCopy, d, d, d); err != nil {
+  WHERE `+match+`
+)`, append([]any{ConsentSourceSMSCopy}, args...)...); err != nil {
 		return 0, err
 	}
 	return res.RowsAffected()

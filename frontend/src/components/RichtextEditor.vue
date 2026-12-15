@@ -61,16 +61,16 @@
 
 <script>
 import { defineAsyncComponent } from 'vue';
-import { html } from 'js-beautify';
 import { mapState } from 'vuex';
 
 import TinyMce from '@tinymce/tinymce-vue';
 import 'tinymce/skins/ui/oxide/skin.css';
 
 import { colors, uris } from '../constants';
-import CodeEditor from './CodeEditor.vue';
 
 const Media = defineAsyncComponent(() => import('../views/Media.vue'));
+// Only needed once the HTML source / snippet dialogs open.
+const CodeEditor = defineAsyncComponent(() => import('./CodeEditor.vue'));
 
 let tinyMceLoader;
 const GO_TEMPLATE_PATTERN = /\{\{[\s\S]*?\}\}/g;
@@ -330,12 +330,12 @@ export default {
       this.insertHTMLSnippet = '';
     },
 
-    onFormatRichtextHTML() {
-      this.richTextSourceBody = this.beautifyHTML(this.richTextSourceBody);
+    async onFormatRichtextHTML() {
+      this.richTextSourceBody = await this.beautifyHTML(this.richTextSourceBody);
     },
 
-    onFormatRichtextHTMLSnippet() {
-      this.insertHTMLSnippet = this.beautifyHTML(this.insertHTMLSnippet);
+    async onFormatRichtextHTMLSnippet() {
+      this.insertHTMLSnippet = await this.beautifyHTML(this.insertHTMLSnippet);
     },
 
     onSaveRichTextSource() {
@@ -358,13 +358,15 @@ export default {
       this.isMediaVisible = false;
     },
 
-    beautifyHTML(str) {
+    async beautifyHTML(str) {
       // Pad all tags with linebreaks.
       let s = this.trimLines(str.replace(/(<(?!(\/)?a|span)([^>]+)>)/ig, '\n$1\n'), true);
       // Remove extra linebreaks.
       s = s.replace(/\n+/g, '\n');
 
       try {
+        // js-beautify is only fetched when someone formats HTML.
+        const { html } = await import('js-beautify');
         s = html(s).trim();
       } catch (error) {
         // eslint-disable-next-line no-console

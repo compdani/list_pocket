@@ -280,7 +280,6 @@ func (c *Core) MatchSubscriberByInboundSMS(ctx context.Context, phoneNumber stri
 		return 0, "unmatched", nil
 	}
 
-	const normalizePhoneSQL = `REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(phone, ''), '+', ''), ' ', ''), '-', ''), '(', ''), ')', ''), '.', '')`
 	listClause := ""
 	listArgs := []any{}
 	if listID != nil && *listID > 0 {
@@ -303,7 +302,7 @@ func (c *Core) MatchSubscriberByInboundSMS(ctx context.Context, phoneNumber stri
 	if err := c.db.Select(&exactRows, `
 		SELECT s.rowid AS subscriber_id
 		FROM subscribers s
-		WHERE `+normalizePhoneSQL+` = ?
+		WHERE `+phoneutil.SubscriberDigitsSQL+` = ?
 		`+listClause+`
 		ORDER BY s.rowid ASC
 		LIMIT 2
@@ -321,7 +320,7 @@ func (c *Core) MatchSubscriberByInboundSMS(ctx context.Context, phoneNumber stri
 		return 0, "unmatched", nil
 	}
 
-	fallbackArgs := []any{digits, digits}
+	fallbackArgs := []any{phoneutil.Last10(digits)}
 	fallbackArgs = append(fallbackArgs, listArgs...)
 	fallbackRows := []struct {
 		SubscriberID int `db:"subscriber_id"`
@@ -329,9 +328,8 @@ func (c *Core) MatchSubscriberByInboundSMS(ctx context.Context, phoneNumber stri
 	if err := c.db.Select(&fallbackRows, `
 		SELECT s.rowid AS subscriber_id
 		FROM subscribers s
-		WHERE LENGTH(`+normalizePhoneSQL+`) >= 10
-		  AND LENGTH(?) >= 10
-		  AND SUBSTR(`+normalizePhoneSQL+`, -10) = SUBSTR(?, -10)
+		WHERE `+phoneutil.SubscriberLast10SQL+` = ?
+		  AND length(`+phoneutil.SubscriberDigitsSQL+`) >= 10
 		`+listClause+`
 		ORDER BY s.rowid ASC
 		LIMIT 2

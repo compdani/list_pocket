@@ -173,6 +173,16 @@ func countEligibleSubscribers(db sqlx.ExtContext, campaignRecID string, missingO
 	return n, nil
 }
 
+// InsertEligiblePending adds pending ledger rows for every currently eligible
+// subscriber that has none yet. Each chunk is its own statement, so callers can
+// run it outside a long write transaction.
+func InsertEligiblePending(db sqlx.ExtContext, campaignRecID string) (int64, error) {
+	return insertEligiblePending(db, campaignRecID)
+}
+
+// insertEligiblePending walks eligible subscribers in s.id order with a keyset
+// cursor, so each chunk only looks past the previous one instead of rescanning
+// (and NOT EXISTS-probing) everything already inserted.
 func insertEligiblePending(db sqlx.ExtContext, campaignRecID string) (int64, error) {
 	ctx := context.Background()
 	now := time.Now().UTC().Format("2006-01-02 15:04:05.000Z")
@@ -181,32 +191,47 @@ func insertEligiblePending(db sqlx.ExtContext, campaignRecID string) (int64, err
 		return 0, err
 	}
 
-	q := `
+	selectChunk := inner + `
+  AND s.id > ?
+ORDER BY s.id
+LIMIT ?`
+	insert := `
 INSERT OR IGNORE INTO ` + tableName + ` (id, campaign_id, subscriber_id, message_id, status, created, updated)
 SELECT lid, ?, subscriber_id, lid || '@listpocket.local', 'pending', ?, ?
 FROM (
-  SELECT substr(lower(hex(randomblob(8))), 1, 15) AS lid, id AS subscriber_id
-  FROM (
-    ` + inner + `
-    LIMIT ?
-  )
+  SELECT substr(lower(hex(randomblob(8))), 1, 15) AS lid, CAST(value AS TEXT) AS subscriber_id
+  FROM json_each(?)
 )`
 
-	var inserted int64
+	var (
+		inserted int64
+		cursor   string
+	)
 	for {
-		args := make([]any, 0, 4+len(innerArgs))
-		args = append(args, campaignRecID, now, now)
+		args := make([]any, 0, len(innerArgs)+2)
 		args = append(args, innerArgs...)
-		args = append(args, ledgerInsertChunk)
-		res, err := db.ExecContext(ctx, q, args...)
+		args = append(args, cursor, ledgerInsertChunk)
+		var ids []string
+		if err := sqlx.SelectContext(ctx, db, &ids, selectChunk, args...); err != nil {
+			return inserted, err
+		}
+		if len(ids) == 0 {
+			break
+		}
+		idsJSON, err := json.Marshal(ids)
+		if err != nil {
+			return inserted, err
+		}
+		res, err := db.ExecContext(ctx, insert, campaignRecID, now, now, string(idsJSON))
 		if err != nil {
 			return inserted, err
 		}
 		n, _ := res.RowsAffected()
 		inserted += n
-		if n == 0 {
+		if len(ids) < ledgerInsertChunk {
 			break
 		}
+		cursor = ids[len(ids)-1]
 	}
 	return inserted, nil
 }
@@ -462,6 +487,24 @@ func MarkSent(db sqlx.ExecerContext, campaignRecID, subscriberRecID string) erro
 UPDATE `+tableName+`
 SET status = 'sent', updated = (strftime('%Y-%m-%d %H:%M:%fZ', 'now'))
 WHERE campaign_id = ? AND subscriber_id = ? AND status = 'inflight'`, campaignRecID, subscriberRecID)
+	return err
+}
+
+// MarkSentBatch is MarkSent for many subscribers of one campaign in a single
+// statement (one write transaction). Like MarkSent it only touches inflight rows.
+func MarkSentBatch(db sqlx.ExecerContext, campaignRecID string, subscriberRecIDs []string) error {
+	if len(subscriberRecIDs) == 0 {
+		return nil
+	}
+	ids, err := json.Marshal(subscriberRecIDs)
+	if err != nil {
+		return err
+	}
+	_, err = db.ExecContext(context.Background(), `
+UPDATE `+tableName+`
+SET status = 'sent', updated = (strftime('%Y-%m-%d %H:%M:%fZ', 'now'))
+WHERE campaign_id = ? AND status = 'inflight'
+  AND subscriber_id IN (SELECT value FROM json_each(?))`, campaignRecID, string(ids))
 	return err
 }
 

@@ -12,7 +12,9 @@ import (
 	"time"
 
 	pbcore "ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/hook"
 	"github.com/compdani/list_pocket/internal/auth"
+	"github.com/compdani/list_pocket/internal/lru"
 	pbmcp "github.com/compdani/pocketbase-mcp"
 	pbadapter "github.com/compdani/pocketbase-mcp/adapters/pocketbase"
 )
@@ -85,34 +87,66 @@ func (a *App) moduleLogger() *slog.Logger {
 // lp_active_user blocks disabled List Pocket users whose PocketBase token has
 // not yet expired; lp_super_admin is List Pocket's super admin role (active
 // users only), never PocketBase's built-in "superuser".
+//
+// Policy checks run on every MCP tool call, so each principal's answer is
+// cached briefly. Any users record change purges the cache, and the TTL bounds
+// staleness for writes that bypass PocketBase hooks (raw SQL).
 func (a *App) mcpPolicies() map[string]pbmcp.PolicyFunc {
-	loadUser := func(p pbmcp.Principal) *pbcore.Record {
+	type verdict struct {
+		active, super bool
+		expires       time.Time
+	}
+	cache := lru.New[string, verdict](mcpPolicyCacheSize)
+	if a.pb != nil {
+		purge := func(e *pbcore.RecordEvent) error {
+			cache.Purge()
+			return e.Next()
+		}
+		// Fixed ids so a remount (settings reload) replaces these handlers.
+		a.pb.OnRecordAfterCreateSuccess("users").Bind(&hook.Handler[*pbcore.RecordEvent]{Id: "lp_mcp_policy_create", Func: purge})
+		a.pb.OnRecordAfterUpdateSuccess("users").Bind(&hook.Handler[*pbcore.RecordEvent]{Id: "lp_mcp_policy_update", Func: purge})
+		a.pb.OnRecordAfterDeleteSuccess("users").Bind(&hook.Handler[*pbcore.RecordEvent]{Id: "lp_mcp_policy_delete", Func: purge})
+	}
+
+	check := func(p pbmcp.Principal) verdict {
 		if a.pb == nil || p.ID == "" || p.IsSuperuser {
-			return nil
+			return verdict{}
 		}
 		collection := p.CollectionName
 		if collection == "" {
 			collection = "users"
 		}
+		key := collection + "/" + p.ID
+		if v, ok := cache.Get(key); ok && time.Now().Before(v.expires) {
+			return v
+		}
+		v := verdict{expires: time.Now().Add(mcpPolicyCacheTTL)}
 		record, err := a.pb.FindRecordById(collection, p.ID)
 		if err != nil || record == nil {
-			return nil
+			// Lookup errors aren't cached; the next call retries.
+			return verdict{}
 		}
-		if record.GetString("status") != auth.UserStatusEnabled {
-			return nil
+		if record.GetString("status") == auth.UserStatusEnabled {
+			v.active = true
+			v.super = auth.ExtractRoleIDFromRecord(record) == auth.SuperAdminRoleID
 		}
-		return record
+		cache.Add(key, v)
+		return v
 	}
 	return map[string]pbmcp.PolicyFunc{
 		"lp_active_user": func(p pbmcp.Principal) bool {
-			return loadUser(p) != nil
+			return check(p).active
 		},
 		"lp_super_admin": func(p pbmcp.Principal) bool {
-			record := loadUser(p)
-			return record != nil && auth.ExtractRoleIDFromRecord(record) == auth.SuperAdminRoleID
+			return check(p).super
 		},
 	}
 }
+
+const (
+	mcpPolicyCacheSize = 1024
+	mcpPolicyCacheTTL  = 10 * time.Second
+)
 
 // mcpAllowedOrigins limits browser calls to the app's own origin. Without a
 // configured root URL the module's default (any origin) applies; the endpoint

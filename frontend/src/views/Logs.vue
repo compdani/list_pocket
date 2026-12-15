@@ -17,6 +17,7 @@
 <script>
 import { mapState } from 'vuex';
 import LogView from '../components/LogView.vue';
+import { visiblePoll } from '../utils/visiblePoll.mjs';
 
 export default {
   components: {
@@ -46,11 +47,11 @@ export default {
     this.getLogs();
 
     // Update the logs every 10 seconds.
-    this.pollId = setInterval(() => this.getLogs(), 10000);
+    this.pollId = visiblePoll(() => this.getLogs(), 10000);
   },
 
   beforeUnmount() {
-    clearInterval(this.pollId);
+    this.pollId?.();
   },
 };
 </script>

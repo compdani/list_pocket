@@ -14,7 +14,10 @@ import (
 type pipe struct {
 	camp         *models.Campaign
 	rate         *ratecounter.RateCounter
-	wg           sync.WaitGroup // workers in the current batch
+	wg           sync.WaitGroup // messages admitted and not yet settled
+	inflight     atomic.Int64   // mirrors wg's counter for afterBatch's low-water wait
+	settled      chan struct{}  // pinged (non-blocking) whenever a message settles
+	sentBatch    sentBatcher
 	done         chan struct{}
 	stop         chan struct{}
 	stopOnce     sync.Once
@@ -74,11 +77,12 @@ func (m *Manager) newPipe(c *models.Campaign) (*pipe, error) {
 
 	// Add the campaign to the active map.
 	p := &pipe{
-		camp: c,
-		rate: ratecounter.NewRateCounter(time.Minute),
-		done: make(chan struct{}),
-		stop: make(chan struct{}),
-		m:    m,
+		camp:    c,
+		rate:    ratecounter.NewRateCounter(time.Minute),
+		done:    make(chan struct{}),
+		stop:    make(chan struct{}),
+		settled: make(chan struct{}, 1),
+		m:       m,
 	}
 
 	// No worker can be added after the producer exits.
@@ -135,10 +139,13 @@ func (p *pipe) NextSubscribers() (bool, error) {
 	p.attempted = true
 	p.batchHasMore = batching.Enabled && hasMore
 
-	// Push messages.
+	// Push messages. Rendering runs on a small pool ahead of the push loop
+	// (bounded look-ahead) while messages are still admitted in claim order.
 	q := p.m.campaignQueue(p.camp.Messenger)
+	r := p.renderAhead(subs)
+	defer r.close()
 	pushed := 0
-	for _, s := range subs {
+	for i, s := range subs {
 		if p.stopped.Load() {
 			return false, nil
 		}
@@ -148,7 +155,7 @@ func (p *pipe) NextSubscribers() (bool, error) {
 			return false, nil
 		default:
 		}
-		msg, err := p.newMessage(s)
+		msg, err := r.get(i)
 		if err != nil {
 			p.m.log.Printf("error rendering message (%s) (%s): %v", p.camp.Name, s.Email, err)
 			// The ledger row for this subscriber was just transitioned to 'inflight'
@@ -168,14 +175,13 @@ func (p *pipe) NextSubscribers() (bool, error) {
 		// the queue is drained.
 		select {
 		case q <- msg:
+			r.pushed(i)
 		case <-p.stop:
-			p.wg.Done()
+			// Unpushed rendered messages are released by r.close; their claims
+			// are reset by cleanup after this producer exits.
 			return false, nil
 		case <-p.m.stop:
 			p.Stop(false)
-			// newMessage owns a counter before it reaches a worker. Cleanup resets
-			// all claimed but undispatched ledger rows after this producer exits.
-			p.wg.Done()
 			return false, nil
 		}
 		pushed++
@@ -246,6 +252,24 @@ const maxStalledAttempts = 3
 // Wait for ledger updates before evaluating progress. Only this campaign waits,
 // leaving the manager free to dispatch other campaigns during delivery or backoff.
 func (p *pipe) afterBatch(more, fetchFailed bool) {
+	// Pipelining: when the claim says more rows are pending and this batch
+	// already delivered something, fetch the next batch once the tail is
+	// down to a few messages instead of stalling every worker behind the
+	// slowest recipient. Each message still settles its ledger row before it
+	// leaves the wait group, and a batch that shows no progress, a failed
+	// fetch, a final batch or a stop falls back to waiting for everything.
+	if more && !fetchFailed && p.attempted && !p.camp.Batching().Enabled && p.waitLowWater() && p.progress.Load() {
+		p.stalls = 0
+		select {
+		case p.m.nextPipes <- p:
+			return
+		case <-p.stop:
+		case <-p.m.stop:
+			p.Stop(false)
+		}
+		p.finishProducing()
+		return
+	}
 	p.wg.Wait()
 	select {
 	case <-p.m.stop:
@@ -317,9 +341,41 @@ func (p *pipe) newMessage(s models.Subscriber) (CampaignMessage, error) {
 	}
 
 	msg.pipe = p
+	p.inflight.Add(1)
 	p.wg.Add(1)
 
 	return msg, nil
+}
+
+// msgDone settles one admitted message (see newMessage).
+func (p *pipe) msgDone() {
+	p.inflight.Add(-1)
+	p.wg.Done()
+	select {
+	case p.settled <- struct{}{}:
+	default:
+	}
+}
+
+// pipelineLowWater is how many of a batch's messages may still be in flight
+// when the next batch is fetched.
+func (p *pipe) pipelineLowWater() int64 {
+	return int64(max(2*p.m.cfg.Concurrency, 1))
+}
+
+// waitLowWater waits until at most pipelineLowWater messages are in flight.
+// It returns false if the pipe or manager stopped first.
+func (p *pipe) waitLowWater() bool {
+	for p.inflight.Load() > p.pipelineLowWater() {
+		select {
+		case <-p.settled:
+		case <-p.stop:
+			return false
+		case <-p.m.stop:
+			return false
+		}
+	}
+	return !p.stopped.Load()
 }
 
 // cleanup finishes the campaign and updates the campaign status in the DB

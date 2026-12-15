@@ -311,7 +311,7 @@ export default {
     this.$events.$on('page.refresh', this.getBounces);
   },
 
-  destroyed() {
+  beforeUnmount() {
     this.$events.$off('page.refresh', this.getBounces);
   },
 

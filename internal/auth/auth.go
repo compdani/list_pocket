@@ -322,7 +322,10 @@ func (o *Auth) LoadCachedUsersFromPocketBase() (bool, error) {
 			Status:   rec.GetString("status"),
 		}
 
-		if o.cb != nil && o.cb.GetUserByUsername != nil {
+		// The legacy numeric ID lives on the auth record itself; only fall
+		// back to the per-user lookup for records that predate the field.
+		u.ID = rec.GetInt("legacy_user_id")
+		if u.ID <= 0 && o.cb != nil && o.cb.GetUserByUsername != nil {
 			if dbUser, err := o.cb.GetUserByUsername(u.Username); err == nil {
 				u.ID = dbUser.ID
 			}
@@ -576,14 +579,10 @@ func (o *Auth) IssueClientAuth(u User) (ClientAuth, error) {
 	if u.Status != UserStatusEnabled {
 		return ClientAuth{}, ErrPermDenied
 	}
-	if err := o.SyncUser(u); err != nil {
+	// The sync returns the saved auth record, so it isn't looked up again.
+	rec, err := o.pbAuth.UpsertUser(u, "")
+	if err != nil || rec == nil {
 		o.log.Printf("error syncing auth user: %v", err)
-		return ClientAuth{}, apperr.Internal("error creating auth token")
-	}
-
-	rec, err := o.pbAuth.FindByUsername(u.Username)
-	if err != nil {
-		o.log.Printf("error fetching auth user record: %v", err)
 		return ClientAuth{}, apperr.Internal("error creating auth token")
 	}
 

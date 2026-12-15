@@ -246,19 +246,14 @@ func (a *App) AddBoardCards(re *pbcore.RequestEvent) error {
 	if err != nil {
 		return apperr.BadRequest(a.i18n.Ts("globals.messages.errorInvalidIDs", "error", err.Error()))
 	}
-	changed := 0
-	for _, subID := range recordIDs {
-		out, err := a.moveContactOnBoard(core.BoardCardMove{
-			Board: pathParam(re, "board"), Subscriber: subID, Stage: strings.TrimSpace(in.Stage), Actor: userDisplayName(user),
-		})
-		if err != nil {
-			return err
-		}
-		if out.Changed {
-			changed++
-		}
+	moves, err := a.core.MoveBoardCards(pathParam(re, "board"), strings.TrimSpace(in.Stage), recordIDs, userDisplayName(user))
+	if err != nil {
+		return err
 	}
-	return okJSON(re, map[string]any{"changed": changed})
+	for _, m := range moves {
+		a.emitBoardMove(m)
+	}
+	return okJSON(re, map[string]any{"changed": len(moves)})
 }
 
 // GetContactBoards lists the boards a contact is on.

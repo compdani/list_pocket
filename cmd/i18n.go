@@ -32,12 +32,12 @@ func (a *App) GetI18nLang(re *pbcore.RequestEvent) error {
 		return apperr.BadRequest("Invalid language code.")
 	}
 
-	i, ok, err := getI18nLang(lang, a.fs)
-	if err != nil && !ok {
+	pack, ok := a.langs.pack(lang, a.fs)
+	if !ok {
 		return apperr.BadRequest("Unknown language.")
 	}
 
-	return okJSON(re, json.RawMessage(i.JSON()))
+	return writeCachedBlob(re, "application/json", pack.etag, pack.body)
 }
 
 // getI18nLangList returns the list of available i18n languages.
@@ -82,6 +82,11 @@ func getI18nLang(lang string, fsys iofs.FS) (*i18n.I18n, bool, error) {
 	i, err := i18n.New(b)
 	if err != nil {
 		return nil, false, fmt.Errorf("error unmarshalling i18n language: %s: %v", lang, err)
+	}
+
+	// The default pack is already loaded; don't read and merge it twice.
+	if lang == def {
+		return i, true, nil
 	}
 
 	b, err = assets.ReadFile(fsys, fmt.Sprintf("/i18n/%s.json", lang))

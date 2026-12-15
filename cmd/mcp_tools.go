@@ -257,7 +257,7 @@ func (a *App) mcpCallerUser(record *pbcore.Record) (auth.User, error) {
 	if a.core == nil {
 		return auth.User{}, errors.New("mcp: app not ready")
 	}
-	user, err := a.core.GetUser(record.Id, "", "")
+	user, err := a.core.HydrateAuthRecord(record)
 	if err != nil || user.Status != auth.UserStatusEnabled {
 		return auth.User{}, pbmcp.Denied("Sign in again to use this tool.")
 	}

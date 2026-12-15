@@ -19,6 +19,7 @@
 import { getCurrentInstance, onBeforeUnmount, onMounted, ref } from 'vue';
 import { getFlowApprovals } from '../api';
 import ApprovalCard from '../components/flow/ApprovalCard.vue';
+import { visiblePoll } from '../utils/visiblePoll.mjs';
 
 const REFRESH_MS = 15000;
 
@@ -42,7 +43,7 @@ async function load({ quiet = false } = {}) {
 
 onMounted(() => {
   load();
-  timer = setInterval(() => load({ quiet: true }), REFRESH_MS);
+  timer = visiblePoll(() => load({ quiet: true }), REFRESH_MS);
 });
-onBeforeUnmount(() => clearInterval(timer));
+onBeforeUnmount(() => timer?.());
 </script>

@@ -281,10 +281,12 @@ export default {
       try {
         const data = await this.fetchTimelinePage(0);
         this.events = Array.isArray(data.events) ? data.events : [];
-        await this.hydrateAttachmentLinks(this.events);
         this.total = data.total || 0;
         this.offset = this.events.length;
         this.hasMore = Boolean(data.hasMore);
+        // Render the timeline now; attachment links fill in as they arrive
+        // (through the reactive events, so the list updates in place).
+        void this.hydrateAttachmentLinks(this.events);
       } finally {
         this.isLoading = false;
       }
@@ -298,11 +300,12 @@ export default {
       try {
         const data = await this.fetchTimelinePage(this.offset);
         const next = Array.isArray(data.events) ? data.events : [];
-        await this.hydrateAttachmentLinks(next);
+        const start = this.events.length;
         this.events = [...this.events, ...next];
         this.offset = this.events.length;
         this.total = data.total || this.total;
         this.hasMore = Boolean(data.hasMore);
+        void this.hydrateAttachmentLinks(this.events.slice(start));
       } finally {
         this.isLoadingMore = false;
       }

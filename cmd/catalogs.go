@@ -83,13 +83,11 @@ func (a *App) deletePicture(re *pbcore.RequestEvent) error {
 func (a *App) tagCatalog(collection string, create bool) func(*pbcore.RequestEvent) error {
 	return func(re *pbcore.RequestEvent) error {
 		if !create {
-			records, err := a.pb.FindAllRecords(collection)
-			if err != nil {
+			// Only the tag column is needed; skip loading full records.
+			// collection is one of the fixed catalog names from route setup.
+			tags := []string{}
+			if err := a.pb.DB().NewQuery("SELECT COALESCE(tag, '') FROM {{" + collection + "}}").Column(&tags); err != nil {
 				return err
-			}
-			tags := make([]string, 0, len(records))
-			for _, rec := range records {
-				tags = append(tags, rec.GetString("tag"))
 			}
 			sort.Strings(tags)
 			return okJSON(re, tags)

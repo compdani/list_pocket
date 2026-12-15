@@ -186,6 +186,7 @@ import ContactTasks from '../components/ContactTasks.vue';
 import ConversationThread from '../components/ConversationThread.vue';
 import { channelIcon, conversationName, shortStamp } from '../utils/crm.mjs';
 import { pluginChannels } from '../utils/channels';
+import { visiblePoll } from '../utils/visiblePoll.mjs';
 
 const PAGE_SIZE = 50;
 const REFRESH_MS = 30000;
@@ -337,11 +338,11 @@ watch(search, () => {
 
 onMounted(() => {
   fetchList();
-  timer = setInterval(refreshList, REFRESH_MS);
+  timer = visiblePoll(refreshList, REFRESH_MS);
 });
 
 onBeforeUnmount(() => {
-  clearInterval(timer);
+  timer?.();
   clearTimeout(searchTimer);
 });
 </script>

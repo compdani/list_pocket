@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"ganigeorgiev.com/pocketbase/pocketbase/apis"
 	pbcore "ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/Masterminds/sprig/v3"
 	listpocket "github.com/compdani/list_pocket"
@@ -49,8 +48,10 @@ func registerServeRoutes(se *pbcore.ServeEvent, app *App) error {
 
 	registerDocsRoutes(se, ko)
 
-	se.Router.GET("/public/static/{path...}", apis.Static(mustSubFS(app.fs, "/public/static"), false))
-	se.Router.GET("/admin/static/{path...}", apis.Static(mustSubFS(app.fs, "/admin/static"), false))
+	gz := compressMiddleware()
+	// Vite emits content-hashed names under /admin/static.
+	se.Router.GET("/public/static/{path...}", cachedStatic(mustSubFS(app.fs, "/public/static"), false)).Bind(gz)
+	se.Router.GET("/admin/static/{path...}", cachedStatic(mustSubFS(app.fs, "/admin/static"), true)).Bind(gz)
 	se.Router.GET("/admin/plugin-assets/{plugin}/{version}/{path...}", app.plugins.ServeAsset)
 
 	var (
@@ -61,18 +62,25 @@ func registerServeRoutes(se *pbcore.ServeEvent, app *App) error {
 	switch {
 	case uploadProvider == "filesystem" && uploadFsURI != "":
 		staticPath := ko.String("upload.filesystem.upload_path")
+		// Built once; the file server sets Last-Modified for revalidation.
+		files := http.StripPrefix(uploadFsURI, http.FileServer(http.Dir(staticPath)))
 		se.Router.GET(path.Join(uploadFsURI, "{filepath...}"), func(e *pbcore.RequestEvent) error {
-			http.StripPrefix(uploadFsURI, http.FileServer(http.Dir(staticPath))).ServeHTTP(e.Response, e.Request)
+			e.Response.Header().Set("Cache-Control", mediaCacheControl)
+			files.ServeHTTP(e.Response, e.Request)
 			return nil
-		})
+		}).Bind(gz)
 	case uploadProvider == "s3" && strings.HasPrefix(publicURL, "/"):
-		se.Router.GET(path.Join(publicURL, "{filepath}"), asHandler(app.ServeS3Media))
+		se.Router.GET(path.Join(publicURL, "{filepath}"), asHandler(app.ServeS3Media)).Bind(gz)
 	}
 
 	registerHandlers(se.Router, app)
 
 	return app.mountMCP(se)
 }
+
+// mediaCacheControl lets browsers reuse uploaded media for a day before
+// revalidating.
+const mediaCacheControl = "public, max-age=86400"
 
 // parsePublicTemplates parses public HTML templates used by public RequestEvent handlers.
 func parsePublicTemplates(i *i18n.I18n, urlCfg *UrlConfig, fsys stdfs.FS) *template.Template {

@@ -14,6 +14,9 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf8"
+
+	"github.com/compdani/list_pocket/internal/lru"
+	"golang.org/x/sync/singleflight"
 )
 
 const (
@@ -48,9 +51,14 @@ type Fetcher struct {
 	// AllowPrivate disables the private-address guard (tests only).
 	AllowPrivate bool
 
-	robotsMu sync.Mutex
-	robots   map[string]robotsEntry
+	// robots caches per-origin rules (bounded); robotsFlight collapses
+	// concurrent misses for the same origin into one robots.txt fetch.
+	robots       *lru.Cache[string, robotsEntry]
+	robotsFlight singleflight.Group
+	robotsInit   sync.Once
 }
+
+const robotsCacheSize = 2048
 
 type robotsEntry struct {
 	rules   []string // disallowed path prefixes for our agent
@@ -58,7 +66,7 @@ type robotsEntry struct {
 }
 
 func NewFetcher(blocklist func() *Blocklist) *Fetcher {
-	f := &Fetcher{Blocklist: blocklist, MaxBytes: defaultMaxBytes, robots: map[string]robotsEntry{}}
+	f := &Fetcher{Blocklist: blocklist, MaxBytes: defaultMaxBytes, robots: lru.New[string, robotsEntry](robotsCacheSize)}
 	f.Client = f.newClient()
 	return f
 }
@@ -191,20 +199,22 @@ func (f *Fetcher) Fetch(ctx context.Context, rawURL string, maxChars int) (*Fetc
 // Unreachable or missing robots.txt allows the fetch.
 func (f *Fetcher) robotsAllowed(ctx context.Context, u *url.URL) bool {
 	origin := u.Scheme + "://" + u.Host
-	f.robotsMu.Lock()
-	entry, ok := f.robots[origin]
-	f.robotsMu.Unlock()
+	entry, ok := f.robotsCache().Get(origin)
 
 	if !ok || time.Since(entry.fetched) > time.Hour {
-		rules, definitive := f.loadRobots(ctx, origin)
-		entry = robotsEntry{rules: rules, fetched: time.Now()}
-		// Only cache real answers (a robots.txt or a clean 4xx); network
-		// failures are retried on the next fetch.
-		if definitive {
-			f.robotsMu.Lock()
-			f.robots[origin] = entry
-			f.robotsMu.Unlock()
-		}
+		v, _, _ := f.robotsFlight.Do(origin, func() (any, error) {
+			// The fetch is shared by every caller waiting on this origin, so
+			// don't let one caller's cancellation fail it for the others.
+			rules, definitive := f.loadRobots(context.WithoutCancel(ctx), origin)
+			e := robotsEntry{rules: rules, fetched: time.Now()}
+			// Only cache real answers (a robots.txt or a clean 4xx); network
+			// failures are retried on the next fetch.
+			if definitive {
+				f.robotsCache().Add(origin, e)
+			}
+			return e, nil
+		})
+		entry = v.(robotsEntry)
 	}
 
 	path := u.EscapedPath()
@@ -217,6 +227,16 @@ func (f *Fetcher) robotsAllowed(ctx context.Context, u *url.URL) bool {
 		}
 	}
 	return true
+}
+
+// robotsCache tolerates Fetchers built as struct literals.
+func (f *Fetcher) robotsCache() *lru.Cache[string, robotsEntry] {
+	f.robotsInit.Do(func() {
+		if f.robots == nil {
+			f.robots = lru.New[string, robotsEntry](robotsCacheSize)
+		}
+	})
+	return f.robots
 }
 
 // loadRobots returns the rules and whether the answer is definitive.

@@ -205,7 +205,10 @@
 import { mapState } from 'vuex';
 import CampaignPreview from '../components/CampaignPreview.vue';
 import EmptyPlaceholder from '../components/EmptyPlaceholder.vue';
-import TemplateForm from './TemplateForm.vue';
+import { defineAsyncComponent } from 'vue';
+
+// The editor form (and its code editor / AI dialog) loads when first opened.
+const TemplateForm = defineAsyncComponent(() => import('./TemplateForm.vue'));
 
 export default {
   name: 'TemplatesPage',

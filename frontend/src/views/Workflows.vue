@@ -90,6 +90,7 @@ import { assistantContext } from '../assistant/context';
 import { RUN_STATUS_COLORS } from '../utils/flowGraph.mjs';
 import { FLOW_TEMPLATES } from '../utils/flowTemplates.mjs';
 import { shortStamp } from '../utils/crm.mjs';
+import { visiblePoll } from '../utils/visiblePoll.mjs';
 
 const REFRESH_MS = 15000;
 
@@ -169,12 +170,12 @@ function askAssistant() {
 
 onMounted(() => {
   load();
-  timer = setInterval(() => load({ quiet: true }), REFRESH_MS);
+  timer = visiblePoll(() => load({ quiet: true }), REFRESH_MS);
   window.addEventListener('assistant-applied', load);
 });
 
 onBeforeUnmount(() => {
-  clearInterval(timer);
+  timer?.();
   window.removeEventListener('assistant-applied', load);
 });
 </script>

@@ -38,7 +38,7 @@
 
 <script setup>
 import {
-  computed, getCurrentInstance, onBeforeUnmount, onMounted, ref, watch,
+  computed, defineAsyncComponent, getCurrentInstance, onBeforeUnmount, onMounted, ref, watch,
 } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { pb } from '../api';
@@ -61,8 +61,9 @@ import { CONTEXT_ICONS } from '../agent/parts.mjs';
 import '../assistant/lp-agent-page';
 import ContextPicker from '../components/agent/ContextPicker.vue';
 import ContextPreviewModal from '../components/agent/ContextPreviewModal.vue';
-import ReviewModal from '../components/agent/ReviewModal.vue';
 import { shortStamp } from '../utils/crm.mjs';
+
+const ReviewModal = defineAsyncComponent(() => import('../components/agent/ReviewModal.vue'));
 
 const MODEL_KEY = 'listpocket_agent_model';
 const CHAT_MOUNT = '/api/mcp/chat/v1';

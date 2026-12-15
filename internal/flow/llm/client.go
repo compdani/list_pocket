@@ -69,7 +69,7 @@ type Client struct {
 }
 
 func NewClient() *Client {
-	return &Client{HTTP: &http.Client{}}
+	return &Client{HTTP: &http.Client{Transport: sharedTransport}}
 }
 
 // Complete sends one chat completion. onDelta, if set, receives streamed text
@@ -371,3 +371,12 @@ func truncate(s string, n int) string {
 	}
 	return s[:n] + "…"
 }
+
+// sharedTransport is reused by every client so connections to the same LLM
+// provider are pooled (the default keeps only 2 idle connections per host).
+var sharedTransport = func() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.MaxIdleConns = 256
+	t.MaxIdleConnsPerHost = 32
+	return t
+}()

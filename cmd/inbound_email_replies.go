@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase"
 	pbcore "ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/filesystem"
@@ -719,7 +720,7 @@ func (a *App) GetInboundEmailAttachments(re *pbcore.RequestEvent) error {
 		return apperr.Internal("attachment collection not found")
 	}
 
-	records, err := pb.FindRecordsByFilter(collection.Id, fmt.Sprintf(`inbound_email_reply_id = "%s"`, strings.ReplaceAll(replyID, `"`, ``)), "-created", 0, 200)
+	records, err := pb.FindRecordsByFilter(collection.Id, "inbound_email_reply_id = {:replyId}", "-created", 200, 0, dbx.Params{"replyId": replyID})
 	if err != nil {
 		return apperr.Internal("failed to list attachments")
 	}

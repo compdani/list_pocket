@@ -29,6 +29,39 @@ type Store struct {
 	OAuth *OAuth
 
 	mu sync.Mutex // serializes refreshes: refresh tokens rotate
+
+	// cached holds the last credentials read or written, so Token doesn't
+	// hit the database for every LLM call while the access token is fresh.
+	// Save and Clear update it; it is re-read after cacheMaxAge to pick up
+	// changes made outside this Store.
+	cmu      sync.Mutex
+	cached   *Credentials
+	cachedAt time.Time
+}
+
+const cacheMaxAge = 5 * time.Minute
+
+// remember caches c; nil forgets.
+func (s *Store) remember(c *Credentials) {
+	s.cmu.Lock()
+	defer s.cmu.Unlock()
+	if c == nil {
+		s.cached = nil
+		return
+	}
+	cp := *c
+	s.cached, s.cachedAt = &cp, time.Now()
+}
+
+// fresh returns the cached credentials when they're recent enough to trust.
+func (s *Store) fresh() *Credentials {
+	s.cmu.Lock()
+	defer s.cmu.Unlock()
+	if s.cached == nil || time.Since(s.cachedAt) > cacheMaxAge {
+		return nil
+	}
+	cp := *s.cached
+	return &cp
 }
 
 func (s *Store) record() (*core.Record, error) {
@@ -55,6 +88,15 @@ func (s *Store) Load() (*Credentials, error) {
 
 // Save replaces the stored credentials (one account per install).
 func (s *Store) Save(c *Credentials) error {
+	if err := s.save(c); err != nil {
+		s.remember(nil)
+		return err
+	}
+	s.remember(c)
+	return nil
+}
+
+func (s *Store) save(c *Credentials) error {
 	rec, err := s.record()
 	if err != nil {
 		col, err := s.App.FindCollectionByNameOrId(collection)
@@ -83,6 +125,7 @@ func (s *Store) Save(c *Credentials) error {
 
 // Clear forgets the account locally.
 func (s *Store) Clear() error {
+	s.remember(nil)
 	rec, err := s.record()
 	if err != nil {
 		return nil
@@ -95,9 +138,13 @@ func (s *Store) Clear() error {
 func (s *Store) Token(ctx context.Context) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	c, err := s.Load()
-	if err != nil {
-		return "", err
+	c := s.fresh()
+	if c == nil {
+		var err error
+		if c, err = s.Load(); err != nil {
+			return "", err
+		}
+		s.remember(c)
 	}
 	if !c.HasPlan() {
 		return "", ErrPlanNotGranted

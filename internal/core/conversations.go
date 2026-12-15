@@ -68,6 +68,89 @@ FROM (
 )`
 }
 
+// conversationThreadSQL is conversationMessagesSQL narrowed to a single
+// conversation key. The predicates are pushed into each UNION ALL branch so the
+// per-table subscriber / address indexes are used instead of materializing every
+// message and filtering on the computed conv_key.
+func conversationThreadSQL(key string) (string, []any) {
+	cols := `
+SELECT
+  CASE WHEN subscriber != '' THEN subscriber ELSE channel || ':' || address END AS conv_key,
+  id, subscriber, channel, direction, kind, status, address, subject, body, occurred_at, has_attachments
+FROM (`
+	emailSelect := `
+  SELECT
+    e.id AS id,
+    COALESCE(NULLIF(e.subscriber_id, ''), m.id, '') AS subscriber,
+    '` + models.ChannelEmail + `' AS channel,
+    'inbound' AS direction,
+    'message' AS kind,
+    '' AS status,
+    lower(e.from_address) AS address,
+    e.subject AS subject,
+    e.body_snippet AS body,
+    e.received_at AS occurred_at,
+    e.has_attachments AS has_attachments
+  FROM inbound_email_replies e
+  LEFT JOIN subscribers m ON m.email = lower(e.from_address)
+  WHERE COALESCE(e.spam_status, '') = ''`
+	smsSelect := `
+  SELECT
+    sms.id, COALESCE(sms.subscriber_id, ''), '` + models.ChannelSMS + `', 'inbound', 'message', '',
+    sms.from_number, '', sms.message_body, sms.received_at, 0
+  FROM inbound_sms_events sms`
+	ceSelect := `
+  SELECT
+    CAST(ce.id AS TEXT), ce.subscriber, ce.channel, ce.direction, ce.kind, ce.status,
+    ce.address, COALESCE(json_extract(CASE WHEN json_valid(ce.payload) THEN ce.payload END, '$.subject'), ''),
+    ce.body, ce.occurred_at, 0
+  FROM channel_events ce
+  WHERE ce.address != ''`
+
+	var (
+		branches []string
+		args     []any
+	)
+	if !strings.Contains(key, ":") {
+		// A contact: messages linked to it, plus unlinked email from its address.
+		branches = append(branches,
+			emailSelect+` AND e.subscriber_id = ?`,
+			emailSelect+` AND COALESCE(e.subscriber_id, '') = '' AND lower(e.from_address) = (SELECT email FROM subscribers WHERE id = ?)`,
+			smsSelect+` WHERE sms.subscriber_id = ?`,
+			ceSelect+` AND ce.subscriber = ?`,
+		)
+		args = append(args, key, key, key, key)
+		return cols + strings.Join(branches, "\n  UNION ALL") + "\n)", args
+	}
+
+	// channel:address for a sender that isn't a contact. Channel names may
+	// themselves contain ':' (messenger channels), so try every split point.
+	type split struct{ channel, address string }
+	var splits []split
+	for i := 0; i < len(key); i++ {
+		if key[i] == ':' {
+			splits = append(splits, split{key[:i], key[i+1:]})
+		}
+	}
+	for _, sp := range splits {
+		switch sp.channel {
+		case models.ChannelEmail:
+			branches = append(branches, emailSelect+` AND COALESCE(e.subscriber_id, '') = '' AND m.id IS NULL AND lower(e.from_address) = ?`)
+			args = append(args, sp.address)
+		case models.ChannelSMS:
+			branches = append(branches, smsSelect+` WHERE COALESCE(sms.subscriber_id, '') = '' AND sms.from_number = ?`)
+			args = append(args, sp.address)
+		}
+	}
+	pairs := make([]string, 0, len(splits))
+	for _, sp := range splits {
+		pairs = append(pairs, `(ce.channel = ? AND ce.address = ?)`)
+		args = append(args, sp.channel, sp.address)
+	}
+	branches = append(branches, ceSelect+` AND ce.campaign = '' AND ce.subscriber = '' AND (`+strings.Join(pairs, " OR ")+`)`)
+	return cols + strings.Join(branches, "\n  UNION ALL") + "\n)", args
+}
+
 // Conversation is one row of the conversation list.
 type Conversation struct {
 	Key            string   `db:"conv_key" json:"key"`
@@ -177,12 +260,22 @@ LEFT JOIN users u ON u.id = p.owner`
 		where = " WHERE " + strings.Join(conds, " AND ")
 	}
 
-	if err := c.db.Get(&out.Total, base+`SELECT COUNT(*)`+from+where, args...); err != nil {
+	// Total (for the current filter) and Unread (whole inbox) in one pass.
+	match := "1"
+	if len(conds) > 0 {
+		match = strings.Join(conds, " AND ")
+	}
+	var counts struct {
+		Total  int `db:"total"`
+		Unread int `db:"unread"`
+	}
+	if err := c.db.Get(&counts, base+`
+SELECT
+  COALESCE(SUM(CASE WHEN `+match+` THEN 1 ELSE 0 END), 0) AS total,
+  COALESCE(SUM(CASE WHEN `+unreadExpr+` AND NOT `+closedExpr+` THEN 1 ELSE 0 END), 0) AS unread`+from, args...); err != nil {
 		return out, apperr.Internal(c.i18n.Ts("globals.messages.errorFetching", "name", "conversations", "error", dbErr(err)))
 	}
-	if err := c.db.Get(&out.Unread, base+`SELECT COUNT(*)`+from+` WHERE `+unreadExpr+` AND NOT `+closedExpr); err != nil {
-		return out, apperr.Internal(c.i18n.Ts("globals.messages.errorFetching", "name", "conversations", "error", dbErr(err)))
-	}
+	out.Total, out.Unread = counts.Total, counts.Unread
 	if out.Total == 0 {
 		return out, nil
 	}
@@ -242,11 +335,13 @@ func (c *Core) GetConversationThread(key string) (ConversationThread, error) {
 		return out, apperr.BadRequest("a conversation key is required")
 	}
 	isContact := !strings.Contains(key, ":")
+	threadSQL, args := conversationThreadSQL(key)
+	args = append(args, key, maxThreadMessages)
 	if err := c.db.Select(&out.Messages, `
 SELECT * FROM (
-  SELECT * FROM (`+conversationMessagesSQL(isContact)+`) WHERE conv_key = ?
+  SELECT * FROM (`+threadSQL+`) WHERE conv_key = ?
   ORDER BY datetime(occurred_at) DESC, id DESC LIMIT ?
-) ORDER BY datetime(occurred_at) ASC, id ASC`, key, maxThreadMessages); err != nil {
+) ORDER BY datetime(occurred_at) ASC, id ASC`, args...); err != nil {
 		return out, apperr.Internal(c.i18n.Ts("globals.messages.errorFetching", "name", "conversation", "error", dbErr(err)))
 	}
 	if len(out.Messages) == 0 {

@@ -274,6 +274,7 @@ export default {
       status: { status: '' },
       logs: [],
       pollID: null,
+      pollGen: 0,
     };
   },
 
@@ -365,28 +366,33 @@ export default {
     },
 
     pollStatus() {
-      // Clear any running status polls.
-      clearInterval(this.pollID);
+      // Restart the poll chain; a superseded chain stops at its next step.
+      clearTimeout(this.pollID);
+      this.pollGen = this.pollGen + 1;
+      const gen = this.pollGen;
 
-      // Poll for the status as long as the import is running.
-      this.pollID = setInterval(() => {
+      // Poll for the status as long as the import is running. Each poll is
+      // scheduled after the previous one finishes, so slow responses never
+      // stack up.
+      const tick = () => {
         this.$api.getImportStatus().then((data) => {
+          if (gen !== this.pollGen) return;
           this.isProcessing = false;
           this.isLoading = false;
           this.status = data;
           this.getLogs();
 
-          if (!this.isRunning()) {
-            clearInterval(this.pollID);
+          if (this.isRunning()) {
+            this.pollID = setTimeout(tick, 1000);
           }
         }, () => {
+          if (gen !== this.pollGen) return;
           this.isProcessing = false;
           this.isLoading = false;
           this.status = { status: 'none' };
-          clearInterval(this.pollID);
         });
-        return true;
-      }, 250);
+      };
+      this.pollID = setTimeout(tick, 250);
     },
 
     getLogs() {
@@ -534,7 +540,9 @@ export default {
   },
 
   beforeUnmount() {
-    clearInterval(this.pollID);
+    clearTimeout(this.pollID);
+    // Invalidate any in-flight poll so it doesn't schedule another.
+    this.pollGen = this.pollGen + 1;
   },
 };
 </script>

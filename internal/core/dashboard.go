@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/compdani/list_pocket/internal/apperr"
@@ -12,8 +13,47 @@ import (
 )
 
 // GetDashboardCharts returns chart data points to render on the dashboard.
+//
+// Charts aggregate 30 days of views and clicks, so a result is reused for
+// dashboardChartsTTL per time zone and concurrent loads share one query.
 func (c *Core) GetDashboardCharts(timeZone string) (types.JSONText, error) {
-	return c.getDashboardChartsSQLite(timeZone)
+	key := strings.TrimSpace(timeZone)
+	c.charts.mu.Lock()
+	if e, ok := c.charts.byTZ[key]; ok && time.Now().Before(e.expires) {
+		c.charts.mu.Unlock()
+		return append(types.JSONText(nil), e.data...), nil
+	}
+	c.charts.mu.Unlock()
+
+	v, err, _ := c.stats.sf.Do("dashboard-charts:"+key, func() (any, error) {
+		data, err := c.getDashboardChartsSQLite(timeZone)
+		if err != nil {
+			return nil, err
+		}
+		c.charts.mu.Lock()
+		if c.charts.byTZ == nil || len(c.charts.byTZ) > 64 {
+			c.charts.byTZ = map[string]dashboardChartsEntry{}
+		}
+		c.charts.byTZ[key] = dashboardChartsEntry{data: data, expires: time.Now().Add(dashboardChartsTTL)}
+		c.charts.mu.Unlock()
+		return data, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return append(types.JSONText(nil), v.(types.JSONText)...), nil
+}
+
+const dashboardChartsTTL = time.Minute
+
+type dashboardChartsCache struct {
+	mu   sync.Mutex
+	byTZ map[string]dashboardChartsEntry
+}
+
+type dashboardChartsEntry struct {
+	data    types.JSONText
+	expires time.Time
 }
 
 // GetDashboardCounts returns stats counts to show on the dashboard.

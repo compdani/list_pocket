@@ -33,6 +33,12 @@ type AppUpdate struct {
 
 var reSemver = regexp.MustCompile(`-(.*)`)
 
+// The update check is best-effort: never hang on, or buffer an unbounded
+// body from, the remote endpoint.
+var updateHTTPClient = &http.Client{Timeout: 15 * time.Second}
+
+const maxUpdatePayload = 1 << 20
+
 // checkUpdates is a blocking function that checks for updates to the app
 // at the given intervals. On detecting a new update (new semver), it
 // sets the global update status that renders a prompt on the UI.
@@ -41,23 +47,23 @@ func (a *App) checkUpdates(curVersion string, interval time.Duration) {
 	curVersion = reSemver.ReplaceAllString(curVersion, "")
 
 	fnCheck := func() {
-		resp, err := http.Get(updateCheckURL)
+		resp, err := updateHTTPClient.Get(updateCheckURL)
 		if err != nil {
 			a.log.Printf("error checking for remote update: %v", err)
 			return
 		}
+		defer resp.Body.Close()
 
 		if resp.StatusCode != 200 {
 			a.log.Printf("non 200 response on remote update check: %d", resp.StatusCode)
 			return
 		}
 
-		b, err := io.ReadAll(resp.Body)
+		b, err := io.ReadAll(io.LimitReader(resp.Body, maxUpdatePayload))
 		if err != nil {
 			a.log.Printf("error reading remote update payload: %v", err)
 			return
 		}
-		resp.Body.Close()
 
 		var out AppUpdate
 		if err := json.Unmarshal(b, &out); err != nil {

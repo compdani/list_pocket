@@ -56,7 +56,10 @@ func (c *Core) GetInboundEmailInbox(ctx context.Context, params InboxQueryParams
 		args = append(args, params.SpamStatus)
 	default:
 		// Default: exclude spam (show clean inbox only).
-		conds = append(conds, `(e.spam_status IS NULL OR e.spam_status = '')`)
+		// spam_status is a PocketBase select column (TEXT NOT NULL DEFAULT ''),
+		// so a plain equality lets idx_inbound_email_spam_status serve both the
+		// filter and the received_at ordering.
+		conds = append(conds, `e.spam_status = ''`)
 	}
 	if params.StartDate != nil {
 		conds = append(conds, `e.received_at >= ?`)

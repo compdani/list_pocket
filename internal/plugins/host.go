@@ -24,7 +24,16 @@ const (
 	redacted      = "[redacted]"
 )
 
-var fetchClient = &http.Client{}
+// fetchClient keeps more idle connections per host than the default (2), since
+// plugins tend to call the same provider API repeatedly.
+var fetchClient = &http.Client{Transport: newPooledTransport()}
+
+func newPooledTransport() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.MaxIdleConns = 256
+	t.MaxIdleConnsPerHost = 32
+	return t
+}
 
 func (v *vm) throw(err error) {
 	panic(v.rt.NewGoError(err))
@@ -261,10 +270,28 @@ func (v *vm) hostFetch(url string, opts map[string]any) goja.Value {
 	_ = out.Set("status", resp.StatusCode)
 	_ = out.Set("ok", resp.StatusCode >= 200 && resp.StatusCode < 300)
 	_ = out.Set("headers", headers)
-	_ = out.Set("body", string(data))
-	_ = out.Set("bodyBase64", base64.StdEncoding.EncodeToString(data))
+	// body/bodyBase64 are built on first read: a fetch of up to 10 MB would
+	// otherwise always allocate both the string and the base64 copy.
+	v.lazyProp(out, "body", func() any { return string(data) })
+	v.lazyProp(out, "bodyBase64", func() any { return base64.StdEncoding.EncodeToString(data) })
 	_ = out.Set("json", v.jsonParser(data))
 	return out
+}
+
+// lazyProp defines an enumerable getter that computes its value once, on
+// first access. VMs are single-goroutine, so no locking is needed.
+func (v *vm) lazyProp(obj *goja.Object, name string, compute func() any) {
+	var (
+		done bool
+		val  goja.Value
+	)
+	getter := v.rt.ToValue(func(goja.FunctionCall) goja.Value {
+		if !done {
+			val, done = v.rt.ToValue(compute()), true
+		}
+		return val
+	})
+	_ = obj.DefineAccessorProperty(name, getter, nil, goja.FLAG_TRUE, goja.FLAG_TRUE)
 }
 
 func (v *vm) jsonParser(data []byte) func() goja.Value {
@@ -310,19 +337,50 @@ func (p *Plugin) settings() (map[string]any, error) {
 	return values, nil
 }
 
-// redact removes configured secret values from text bound for the logs.
+// settingsGenerationer is implemented by hosts that cache settings and can
+// report when any plugin's settings changed.
+type settingsGenerationer interface {
+	SettingsGeneration() uint64
+}
+
+type secretCache struct {
+	gen     uint64
+	secrets []string
+}
+
+// redact removes configured secret values from text bound for the logs. The
+// secret strings are cached until the host reports a settings change.
 func (p *Plugin) redact(s string) string {
+	for _, secret := range p.secretValues() {
+		s = strings.ReplaceAll(s, secret, redacted)
+	}
+	return s
+}
+
+func (p *Plugin) secretValues() []string {
+	gh, cacheable := p.mgr.host.(settingsGenerationer)
+	var gen uint64
+	if cacheable {
+		gen = gh.SettingsGeneration()
+		if c := p.secrets.Load(); c != nil && c.gen == gen {
+			return c.secrets
+		}
+	}
 	values, err := p.mgr.host.LoadPluginSettings(p.Manifest.ID)
 	if err != nil {
-		return s
+		return nil
 	}
+	var secrets []string
 	for _, f := range p.Manifest.Settings {
 		if f.Type != "secret" {
 			continue
 		}
 		if secret, ok := values[f.Key].(string); ok && secret != "" {
-			s = strings.ReplaceAll(s, secret, redacted)
+			secrets = append(secrets, secret)
 		}
 	}
-	return s
+	if cacheable {
+		p.secrets.Store(&secretCache{gen: gen, secrets: secrets})
+	}
+	return secrets
 }

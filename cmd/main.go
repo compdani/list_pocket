@@ -61,18 +61,24 @@ type App struct {
 	flows      *flowEngine
 	chatgpt    *chatgptService
 
-	whatsappTemplates whatsAppTemplateCache
-	captcha           *captcha.Captcha
-	i18n              *i18n.I18n
-	pg                *paginator.Paginator
-	events            *events.Events
-	aiBuilder         *aiBuilderService
-	log               *log.Logger
-	bufLog            *buflog.BufLog
-	pb                *pocketbase.PocketBase
-	mcp               *pbadapter.Server
-	tpl               *template.Template
-	renderer          *tplRenderer
+	whatsappTemplates  whatsAppTemplateCache
+	langs              langCache
+	tracking           trackingQueue
+	bgMail             *bgMailer
+	campTpls           campaignTplCache
+	fromEmails         fromEmailCache
+	assistantToolCache assistantToolCache
+	captcha            *captcha.Captcha
+	i18n               *i18n.I18n
+	pg                 *paginator.Paginator
+	events             *events.Events
+	aiBuilder          *aiBuilderService
+	log                *log.Logger
+	bufLog             *buflog.BufLog
+	pb                 *pocketbase.PocketBase
+	mcp                *pbadapter.Server
+	tpl                *template.Template
+	renderer           *tplRenderer
 
 	about         about
 	fnOptinNotify func(models.Subscriber, []int) (int, error)
@@ -313,7 +319,8 @@ func wireApp(chReload chan os.Signal) *App {
 	urlCfg := initUrlConfig(ko)
 	i18n := initI18n(ko.MustString("app.lang"), fs)
 	mediaStore := initMediaStore(ko)
-	fbOptinNotify := makeOptinNotifyHook(ko.Bool("privacy.unsubscribe_header"), urlCfg, db, i18n)
+	bgMail := &bgMailer{}
+	fbOptinNotify := makeOptinNotifyHook(ko.Bool("privacy.unsubscribe_header"), urlCfg, db, i18n, bgMail.send)
 	coreSvc := initCore(fbOptinNotify, db, i18n, ko)
 	authn := initAuth(coreSvc, pb, ko)
 	msgrs := append(initSMTPMessengers(), initPostbackMessengers(ko)...)
@@ -436,6 +443,7 @@ func wireApp(chReload chan os.Signal) *App {
 		}),
 
 		fnOptinNotify: fbOptinNotify,
+		bgMail:        bgMail,
 		about:         initAbout(db),
 		chReload:      chReload,
 
@@ -476,6 +484,11 @@ func shutdownApp(app *App) {
 				app.flows.queue.Wait()
 			}
 		}
+		if app.bounce != nil {
+			app.bounce.Stop()
+		}
+		app.waitTracking()
+		app.waitBackgroundMail()
 		if app.manager != nil {
 			app.manager.Close()
 		}

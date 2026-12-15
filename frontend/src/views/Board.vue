@@ -196,7 +196,9 @@ function onDragStart(card, event) {
 
 function onDragEnd() {
   dragging.value = null;
-  over.value = { stage: '', index: 0 };
+  if (over.value.stage !== '' || over.value.index !== 0) {
+    over.value = { stage: '', index: 0 };
+  }
 }
 
 // The index doesn't count the dragged card, which is how the server counts positions.
@@ -208,7 +210,11 @@ function onDragOver(stage, event) {
       const rect = el.getBoundingClientRect();
       return rect.top + rect.height / 2;
     });
-  over.value = { stage: stage.key, index: dropIndex(midpoints, event.clientY) };
+  const index = dropIndex(midpoints, event.clientY);
+  // dragover fires continuously; only touch reactive state when the slot moves.
+  if (over.value.stage !== stage.key || over.value.index !== index) {
+    over.value = { stage: stage.key, index };
+  }
 }
 
 function onDragLeave(stage, event) {
@@ -227,11 +233,19 @@ function onDrop(stage) {
 }
 
 // Shows where the card will land, given a slot among all the cards drawn in this stage.
-function showMarker(stage, slot) {
-  if (!dragging.value || over.value.stage !== stage.key) return false;
+// Computed once per drag position rather than once per drawn card.
+const markerSlot = computed(() => {
+  if (!dragging.value || !over.value.stage) return null;
+  const stage = (board.value?.stages || []).find((s) => s.key === over.value.stage);
+  if (!stage) return null;
   const inStage = stage.cards.findIndex((c) => c.subscriber === dragging.value.subscriber);
   const target = inStage !== -1 && over.value.index >= inStage ? over.value.index + 1 : over.value.index;
-  return slot === target;
+  return { stage: stage.key, slot: target };
+});
+
+function showMarker(stage, slot) {
+  const marker = markerSlot.value;
+  return marker !== null && marker.stage === stage.key && marker.slot === slot;
 }
 
 watch(() => route.params.board, (key) => {

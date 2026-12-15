@@ -176,7 +176,7 @@ func (c *Core) queryBouncesSQLite(campRecordID, subRecordID, source, orderBy, or
 	}
 
 	q := `
-		SELECT COUNT(*) OVER() AS total,
+		SELECT 0 AS total,
 			b.id,
 			b.type,
 			b.source,
@@ -193,28 +193,40 @@ func (c *Core) queryBouncesSQLite(campRecordID, subRecordID, source, orderBy, or
 		FROM bounces b
 		LEFT JOIN subscribers s ON s.id = b.subscriber_id
 		LEFT JOIN campaigns c ON c.id = b.campaign_id
-		WHERE 1=1
-	`
+		WHERE 1=1`
 
+	// Every filter is on bounces itself, so the total is counted without the
+	// joins and separately from the page query: a COUNT(*) OVER() window would
+	// materialize every match before LIMIT/OFFSET could stop on the index.
+	where := ""
 	args := []any{}
 	if len(onlyIDs) > 0 && strings.TrimSpace(onlyIDs[0]) != "" {
-		q += ` AND b.id = ?`
+		where += ` AND b.id = ?`
 		args = append(args, onlyIDs[0])
 	}
 	if campRecordID != "" {
-		q += ` AND b.campaign_id = ?`
+		where += ` AND b.campaign_id = ?`
 		args = append(args, campRecordID)
 	}
 	if subRecordID != "" {
-		q += ` AND b.subscriber_id = ?`
+		where += ` AND b.subscriber_id = ?`
 		args = append(args, subRecordID)
 	}
 	if source != "" {
-		q += ` AND b.source = ?`
+		where += ` AND b.source = ?`
 		args = append(args, source)
 	}
 
-	q += ` ORDER BY ` + sortCol + ` ` + strings.ToUpper(order)
+	total := -1
+	if limit > 0 {
+		total = 0
+		if err := c.db.Get(&total, `SELECT COUNT(*) FROM bounces b WHERE 1=1`+where, args...); err != nil {
+			c.log.Printf("error counting bounces: %v", err)
+			return nil, 0, apperr.Internal(c.i18n.Ts("globals.messages.errorFetching", "name", "{globals.terms.bounce}", "error", dbErr(err)))
+		}
+	}
+
+	q += where + ` ORDER BY ` + sortCol + ` ` + strings.ToUpper(order)
 	if limit > 0 {
 		q += ` LIMIT ? OFFSET ?`
 		args = append(args, limit, offset)
@@ -227,10 +239,11 @@ func (c *Core) queryBouncesSQLite(campRecordID, subRecordID, source, orderBy, or
 	}
 
 	out := make([]models.Bounce, 0, len(rows))
-	total := 0
 	for _, row := range rows {
 		out = append(out, sqliteBounceRowToModel(row))
-		total = row.Total
+	}
+	if total < 0 {
+		total = len(out)
 	}
 	return out, total, nil
 }

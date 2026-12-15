@@ -43,6 +43,7 @@ type Queue struct {
 	id       string
 	handlers map[string]Handler
 	wake     chan struct{}
+	rescan   chan struct{} // tells the idle poller the next due time may have moved
 	wg       sync.WaitGroup
 }
 
@@ -59,6 +60,7 @@ func New(app core.App) *Queue {
 		id:       "w-" + hex.EncodeToString(b),
 		handlers: map[string]Handler{},
 		wake:     make(chan struct{}, 1),
+		rescan:   make(chan struct{}, 1),
 	}
 }
 
@@ -116,13 +118,28 @@ func (q *Queue) EnqueueWithApp(app core.App, kind, target string, payload map[st
 	return nil
 }
 
-// Notify wakes an idle worker.
+// Notify wakes an idle worker and lets the idle poller recompute when the
+// next delayed job becomes due.
 func (q *Queue) Notify() {
 	select {
 	case q.wake <- struct{}{}:
 	default:
 	}
+	select {
+	case q.rescan <- struct{}{}:
+	default:
+	}
 }
+
+// maxIdlePolls bounds how long the poller sleeps with no known due job: a
+// safety net for jobs written without Notify (e.g. by another process).
+const maxIdlePolls = 30
+
+// nextDueQuery is when the earliest job becomes claimable: its available_at,
+// or its lease expiry if it is locked past that.
+const nextDueQuery = `SELECT COALESCE(MIN(CASE
+		WHEN locked_until IS NOT NULL AND locked_until != '' AND locked_until > available_at THEN locked_until
+		ELSE available_at END), '') FROM flow_jobs`
 
 // The idle probe and atomic claim must agree on target leases.
 const claimCandidate = `SELECT j.id FROM flow_jobs j
@@ -133,20 +150,57 @@ const claimCandidate = `SELECT j.id FROM flow_jobs j
 			ORDER BY j.available_at LIMIT 1`
 
 // A single reader checks for scheduled or recovered jobs. Enqueue still
-// wakes workers immediately; only the atomic UPDATE grants a lease.
+// wakes workers immediately; only the atomic UPDATE grants a lease. When
+// nothing is due the poller sleeps until the next job's due time (or a
+// Notify) instead of probing SQLite every Poll interval.
 func (q *Queue) poll(ctx context.Context) {
-	ticker := time.NewTicker(q.Poll)
-	defer ticker.Stop()
+	timer := time.NewTimer(0)
+	defer timer.Stop()
+	<-timer.C
 	for ctx.Err() == nil {
-		var id string
-		if err := q.App.ConcurrentDB().NewQuery(claimCandidate).Bind(dbx.Params{"now": dbTime(time.Now())}).Row(&id); err == nil {
-			q.Notify()
-		}
+		wait := q.idleWait()
+		timer.Reset(wait)
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case <-timer.C:
+		case <-q.rescan:
+			if !timer.Stop() {
+				<-timer.C
+			}
 		}
+	}
+}
+
+// idleWait wakes a worker if a job is claimable now and returns how long the
+// poller may sleep before it should look again.
+func (q *Queue) idleWait() time.Duration {
+	db := q.App.ConcurrentDB()
+	now := time.Now()
+	var id string
+	if err := db.NewQuery(claimCandidate).Bind(dbx.Params{"now": dbTime(now)}).Row(&id); err == nil {
+		q.wakeWorker()
+		return q.Poll
+	}
+	maxIdle := q.Poll * maxIdlePolls
+	var next string
+	if err := db.NewQuery(nextDueQuery).Row(&next); err != nil || next == "" {
+		return maxIdle
+	}
+	due, err := types.ParseDateTime(next)
+	if err != nil || due.IsZero() {
+		return q.Poll
+	}
+	// A due job that isn't claimable is waiting on its target's lease; keep
+	// the regular cadence for it.
+	return min(max(due.Time().Sub(now), q.Poll), maxIdle)
+}
+
+// wakeWorker wakes an idle worker without signalling the poller itself.
+func (q *Queue) wakeWorker() {
+	select {
+	case q.wake <- struct{}{}:
+	default:
 	}
 }
 
@@ -162,9 +216,6 @@ func (q *Queue) Start(ctx context.Context) {
 // Wait blocks until workers stop (after ctx cancellation).
 func (q *Queue) Wait() { q.wg.Wait() }
 
-// jobYield is the pause between consecutive jobs on one worker.
-const jobYield = 25 * time.Millisecond
-
 func (q *Queue) loop(ctx context.Context, worker string) {
 	defer q.wg.Done()
 	for {
@@ -179,13 +230,8 @@ func (q *Queue) loop(ctx context.Context, worker string) {
 				break
 			}
 			// Pass the wakeup on so a burst uses all available workers.
-			q.Notify()
+			q.wakeWorker()
 			q.run(ctx, job)
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(jobYield):
-			}
 		}
 	}
 }
@@ -277,6 +323,11 @@ func (q *Queue) run(ctx context.Context, job Job) {
 	if retryErr != nil {
 		q.App.Logger().Error("job retry persistence failed; lease retained", "job", job.ID, "error", retryErr)
 		return
+	}
+	// The retry's due time may be earlier than the poller's current sleep.
+	select {
+	case q.rescan <- struct{}{}:
+	default:
 	}
 	q.App.Logger().Warn("job failed; will retry", "kind", job.Kind, "target", job.Target, "attempt", attempts, "error", err)
 }

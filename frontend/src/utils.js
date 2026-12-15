@@ -220,7 +220,10 @@ export default class Utils {
     }
 
     if (obj.constructor === Object) {
-      return Object.keys(obj).reduce((result, key) => {
+      // Built in place: spreading the accumulator per key made this
+      // quadratic in the number of keys on large API responses.
+      const result = {};
+      Object.keys(obj).forEach((key) => {
         const keyPath = `${keys || ''}.${key}`;
         let k = key;
 
@@ -229,11 +232,9 @@ export default class Utils {
           k = this.camelString(key);
         }
 
-        return {
-          ...result,
-          [k]: this.camelKeys(obj[key], testFunc, keyPath),
-        };
-      }, {});
+        result[k] = this.camelKeys(obj[key], testFunc, keyPath);
+      });
+      return result;
     }
 
     return obj;

@@ -275,10 +275,16 @@ const router = createRouter({
 router.beforeEach(async (to) => {
   const authenticated = isAuthenticated();
   if (authenticated) {
-    // Plugin routes don't exist until here, so resolve deep links to them again.
-    const justLoaded = await ensurePluginsLoaded();
-    if (justLoaded && to.matched.length === 0) {
-      return to.fullPath;
+    if (to.matched.length === 0) {
+      // Possibly a deep link to a plugin route, which only exists once plugins
+      // load: wait for them, then resolve the link again.
+      await ensurePluginsLoaded();
+      if (router.resolve(to.fullPath).matched.length > 0) {
+        return to.fullPath;
+      }
+    } else {
+      // Known route: don't hold the first render on the plugin shim download.
+      ensurePluginsLoaded().catch(() => {});
     }
   }
   if (to.matched.length === 0) {

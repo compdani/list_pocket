@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"github.com/dop251/goja"
@@ -47,6 +48,8 @@ type Plugin struct {
 	// slots holds one token per allowed VM. A nil token creates a VM on demand,
 	// which is also how a discarded VM gets replaced.
 	slots chan *vm
+	// secrets caches the secret setting values used by redact.
+	secrets atomic.Pointer[secretCache]
 }
 
 func newPlugin(mgr *Manager, man *Manifest, dir string) (*Plugin, error) {

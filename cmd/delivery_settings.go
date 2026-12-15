@@ -44,13 +44,44 @@ func deliverySMS(pb *pocketbase.PocketBase) models.TextMessagingSettings {
 	return deliverySettings(pb, models.ListPocketSettingsTypeTextMessaging, readTextMessagingSettings)
 }
 
+func deliveryWhatsApp(pb *pocketbase.PocketBase) models.WhatsAppSettings {
+	return deliverySettings(pb, models.ListPocketSettingsTypeWhatsApp, readWhatsAppSettings)
+}
+
+const appSettingsStoreKey = "delivery:app"
+
+// cachedAppSettings returns the decoded app settings for read-mostly hot
+// paths (e.g. the admin server config). The snapshot is shared, so callers
+// must not mutate it. Errors are returned and never cached.
+func cachedAppSettings(pb *pocketbase.PocketBase, load func() (models.Settings, error)) (models.Settings, error) {
+	if pb == nil {
+		return load()
+	}
+	entry := pb.Store().GetOrSet(appSettingsStoreKey, func() any { return &deliverySnapshot[models.Settings]{} }).(*deliverySnapshot[models.Settings])
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	if time.Now().Before(entry.expires) {
+		return entry.value, nil
+	}
+	value, err := load()
+	if err != nil {
+		return value, err
+	}
+	entry.value = value
+	entry.expires = time.Now().Add(5 * time.Second)
+	return value, nil
+}
+
 func bindDeliverySettings(pb *pocketbase.PocketBase) {
 	invalidate := func(e *pbcore.RecordEvent) error {
 		pb.Store().Remove("delivery:" + models.ListPocketSettingsTypeTextMessaging)
 		pb.Store().Remove("delivery:" + models.ListPocketSettingsTypeWhatsApp)
+		pb.Store().Remove(appSettingsStoreKey)
 		return e.Next()
 	}
-	pb.OnRecordAfterCreateSuccess("listpocket_settings").BindFunc(invalidate)
-	pb.OnRecordAfterUpdateSuccess("listpocket_settings").BindFunc(invalidate)
-	pb.OnRecordAfterDeleteSuccess("listpocket_settings").BindFunc(invalidate)
+	for _, col := range []string{"listpocket_settings", "listmonk_settings"} {
+		pb.OnRecordAfterCreateSuccess(col).BindFunc(invalidate)
+		pb.OnRecordAfterUpdateSuccess(col).BindFunc(invalidate)
+		pb.OnRecordAfterDeleteSuccess(col).BindFunc(invalidate)
+	}
 }

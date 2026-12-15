@@ -110,29 +110,27 @@ func (c *Client) GetURL(name string) string {
 
 // GetBlob reads a file from S3 and returns the raw bytes.
 func (c *Client) GetBlob(uurl string) ([]byte, error) {
+	file, err := c.GetReader(uurl)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+
+	return io.ReadAll(file)
+}
+
+// GetReader opens a file in S3 for streaming. The caller must close it.
+func (c *Client) GetReader(uurl string) (io.ReadCloser, error) {
 	if p, err := url.Parse(uurl); err != nil {
 		uurl = filepath.Base(uurl)
 	} else {
 		uurl = filepath.Base(p.Path)
 	}
 
-	// Download the file from S3.
-	file, err := c.s3.FileDownload(simples3.DownloadInput{
+	return c.s3.FileDownload(simples3.DownloadInput{
 		Bucket:    c.opts.Bucket,
 		ObjectKey: c.makeBucketPath(filepath.Base(uurl)),
 	})
-	if err != nil {
-		return nil, err
-	}
-
-	// Read it into a byte blob.
-	b, err := io.ReadAll(file)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-
-	return b, nil
 }
 
 // Delete accepts the filename of the object and deletes from S3.

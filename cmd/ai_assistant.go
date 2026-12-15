@@ -15,11 +15,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	pbcore "ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/list_pocket/internal/auth"
 	"github.com/compdani/list_pocket/internal/flow"
 	"github.com/compdani/list_pocket/internal/flow/llm"
+	"github.com/compdani/list_pocket/internal/plugins"
 )
 
 type assistantTool struct {
@@ -42,7 +44,26 @@ func stringProp(description string) any {
 	return map[string]any{"type": "string", "description": description}
 }
 
+// assistantTools returns the assistant's tool definitions. They only depend
+// on how the App is wired (method values and fixed schemas), so they're built
+// once and each caller gets its own copy of the slice.
 func (a *App) assistantTools() []assistantTool {
+	c := &a.assistantToolCache
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.tools == nil || c.plugins != a.plugins {
+		c.tools, c.plugins = a.buildAssistantTools(), a.plugins
+	}
+	return slices.Clone(c.tools)
+}
+
+type assistantToolCache struct {
+	mu      sync.Mutex
+	tools   []assistantTool
+	plugins *plugins.Manager
+}
+
+func (a *App) buildAssistantTools() []assistantTool {
 	query := map[string]any{"id": stringProp("Record ID, if reading a single record"), "query": stringProp("URL query string, e.g. page=1&per_page=20. No SQL. Analytics require id, from, to and tz=UTC.")}
 	tools := []assistantTool{
 		{name: "campaigns", description: "Read campaigns or one campaign, including audience exclusions and content", handler: a.GetCampaigns, perms: []string{"campaigns:get_all", "campaigns:get"}},

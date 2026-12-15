@@ -277,7 +277,7 @@ export default {
     this.$events.$on('page.refresh', this.getUsers);
   },
 
-  destroyed() {
+  beforeUnmount() {
     this.$events.$off('page.refresh', this.getUsers);
   },
 

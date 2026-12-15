@@ -121,13 +121,12 @@ func (p *Postback) Push(m models.Message) error {
 	if len(m.Attachments) > 0 {
 		files := make([]attachment, 0, len(m.Attachments))
 		for _, f := range m.Attachments {
-			a := attachment{
+			// Only marshaled to JSON below; no need to copy the bytes.
+			files = append(files, attachment{
 				Name:    f.Name,
 				Header:  f.Header,
-				Content: make([]byte, len(f.Content)),
-			}
-			copy(a.Content, f.Content)
-			files = append(files, a)
+				Content: f.Content,
+			})
 		}
 		pb.Attachments = files
 	}

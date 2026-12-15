@@ -328,7 +328,7 @@ func (c *Core) MatchSubscriberByInboundEmail(ctx context.Context, emailAddress s
 	if err := c.db.Select(&rows, `
 		SELECT rowid AS subscriber_id
 		FROM subscribers
-		WHERE LOWER(email) = ?
+		WHERE lower(email) = ?
 		ORDER BY rowid ASC
 		LIMIT 2
 	`, emailAddress); err != nil {

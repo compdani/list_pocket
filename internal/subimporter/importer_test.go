@@ -7,6 +7,7 @@ import (
 	"log"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/compdani/list_pocket/models"
 	_ "modernc.org/sqlite"
@@ -135,7 +136,14 @@ CREATE TABLE subscribers (
 		opt: SessionOpt{Tags: []string{"VIP", "new"}},
 	}
 
-	if err := s.applyImportTags(tx, "user@example.com"); err != nil {
+	stmts := &importStmts{}
+	if stmts.tagsSelect, err = tx.Prepare(sqliteSelectAttribsByEmail); err != nil {
+		t.Fatal(err)
+	}
+	if stmts.tagsUpdate, err = tx.Prepare(sqliteUpdateAttribsByEmail); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.applyImportTags(stmts, "user@example.com"); err != nil {
 		t.Fatalf("applyImportTags() error = %v", err)
 	}
 
@@ -161,5 +169,46 @@ CREATE TABLE subscribers (
 	wantTags := []string{"existing", "VIP", "new"}
 	if !reflect.DeepEqual(tags, wantTags) {
 		t.Fatalf("merged tags=%v, want %v", tags, wantTags)
+	}
+}
+
+func TestSessionLoadFailureReleasesStart(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	im := New(Options{PostCB: func(string, any) error { return nil }}, db, nil)
+
+	sess, err := im.NewSession(SessionOpt{Filename: "missing.csv", Mode: ModeSubscribe})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		sess.Start()
+		close(done)
+	}()
+	// Read logs while the session writes them (exercised under -race).
+	go func() {
+		for i := 0; i < 100; i++ {
+			_ = im.GetLogs()
+		}
+	}()
+	if err := sess.LoadCSV(t.TempDir()+"/missing.csv", ','); err == nil {
+		t.Fatal("expected an error for a missing file")
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Start() did not return after LoadCSV failed")
+	}
+	if got := im.GetStats().Status; got != StatusFailed {
+		t.Fatalf("status = %q, want %q", got, StatusFailed)
+	}
+	// A second stop must not panic on a closed queue.
+	sess.Stop()
+	if !im.isDone() {
+		t.Fatal("importer should be done")
 	}
 }

@@ -1,5 +1,7 @@
 import * as Vue from 'vue';
-import * as Vuetify from 'vuetify';
+import {
+  useDate, useDefaults, useDisplay, useGoTo, useLayout, useLocale, useRtl, useTheme,
+} from 'vuetify';
 import {
   defineAsyncComponent, h, markRaw, reactive,
 } from 'vue';
@@ -9,6 +11,12 @@ import PluginBoundary from './PluginBoundary.vue';
 
 // The shims in static/plugin-shims re-export these, which is how a plugin's bare
 // `import { h } from 'vue'` reaches the host's single copy of Vue.
+// Only the composables the vuetify shim re-exports (VUETIFY_EXPORTS in
+// scripts/build-plugin-shims.mjs) are exposed, so the whole Vuetify namespace,
+// every component included, stays out of the main bundle.
+const Vuetify = {
+  useDate, useDefaults, useDisplay, useGoTo, useLayout, useLocale, useRtl, useTheme,
+};
 globalThis.__LP_HOST__ = { Vue, Vuetify };
 
 const SHIM_BASE = '/admin/static/plugin-shims';

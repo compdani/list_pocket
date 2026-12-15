@@ -3,6 +3,7 @@ package bounce
 import (
 	"errors"
 	"log"
+	"sync"
 	"time"
 
 	"github.com/compdani/list_pocket/internal/bounce/mailbox"
@@ -51,7 +52,13 @@ type Manager struct {
 	Brevo        *webhooks.Brevo
 	opt          Opt
 	log          *log.Logger
+
+	stop     chan struct{}
+	stopOnce sync.Once
 }
+
+// recordTimeout bounds how long a webhook waits for room in a full queue.
+const recordTimeout = 5 * time.Second
 
 // New returns a new instance of the bounce manager.
 func New(opt Opt, lo *log.Logger) (*Manager, error) {
@@ -59,6 +66,7 @@ func New(opt Opt, lo *log.Logger) (*Manager, error) {
 		opt:   opt,
 		queue: make(chan models.Bounce, 1000),
 		log:   lo,
+		stop:  make(chan struct{}),
 	}
 
 	// Is there a mailbox?
@@ -103,37 +111,80 @@ func New(opt Opt, lo *log.Logger) (*Manager, error) {
 }
 
 // Run is a blocking function that listens for bounce events from webhooks and or mailboxes
-// and executes them on the DB.
+// and executes them on the DB. It returns after Stop, once queued events are recorded.
 func (m *Manager) Run() {
 	if m.opt.MailboxEnabled {
 		go m.runMailboxScanner()
 	}
 
-	for b := range m.queue {
-		if b.CreatedAt.IsZero() {
-			b.CreatedAt = time.Now()
-		}
-
-		if err := m.opt.RecordBounceCB(b); err != nil {
-			continue
+	for {
+		select {
+		case b := <-m.queue:
+			m.record(b)
+		case <-m.stop:
+			for {
+				select {
+				case b := <-m.queue:
+					m.record(b)
+				default:
+					return
+				}
+			}
 		}
 	}
 }
 
-// runMailboxScanner runs a blocking loop that scans the mailbox at given intervals.
+func (m *Manager) record(b models.Bounce) {
+	if b.CreatedAt.IsZero() {
+		b.CreatedAt = time.Now()
+	}
+	_ = m.opt.RecordBounceCB(b)
+}
+
+// Stop ends Run and the mailbox scanner (between scans). A settings reload
+// builds a new Manager, so the old one must not keep scanning.
+func (m *Manager) Stop() {
+	m.stopOnce.Do(func() { close(m.stop) })
+}
+
+// runMailboxScanner scans the mailbox now and then at every interval until Stop.
 func (m *Manager) runMailboxScanner() {
+	interval := m.opt.Mailbox.ScanInterval
+	if interval <= 0 {
+		interval = 15 * time.Minute
+	}
+	t := time.NewTicker(interval)
+	defer t.Stop()
 	for {
 		m.log.Printf("scanning bounce mailbox %s", m.opt.Mailbox.Host)
 		if err := m.mailbox.Scan(1000, m.queue); err != nil {
 			m.log.Printf("error scanning bounce mailbox: %v", err)
 		}
 
-		time.Sleep(m.opt.Mailbox.ScanInterval)
+		select {
+		case <-m.stop:
+			return
+		case <-t.C:
+		}
 	}
 }
 
 // Record records a new bounce event given the subscriber's email or UUID.
+// A full queue is waited on for at most recordTimeout.
 func (m *Manager) Record(b models.Bounce) error {
-	m.queue <- b
-	return nil
+	select {
+	case m.queue <- b:
+		return nil
+	default:
+	}
+	t := time.NewTimer(recordTimeout)
+	defer t.Stop()
+	select {
+	case m.queue <- b:
+		return nil
+	case <-m.stop:
+		return errors.New("bounce processing is stopped")
+	case <-t.C:
+		return errors.New("bounce queue is full")
+	}
 }

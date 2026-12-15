@@ -116,8 +116,8 @@ func (v *vm) requestObject(e *core.RequestEvent, body []byte) *goja.Object {
 	_ = req.Set("path", r.PathValue("path"))
 	_ = req.Set("query", query)
 	_ = req.Set("headers", headers)
-	_ = req.Set("body", string(body))
-	_ = req.Set("bodyBase64", base64.StdEncoding.EncodeToString(body))
+	v.lazyProp(req, "body", func() any { return string(body) })
+	v.lazyProp(req, "bodyBase64", func() any { return base64.StdEncoding.EncodeToString(body) })
 	_ = req.Set("json", v.jsonParser(body))
 	_ = req.Set("verifyHmacSha256", func(secret, signature string, opts map[string]any) bool {
 		return verifySignature(body, secret, signature, opts)

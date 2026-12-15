@@ -21,6 +21,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/compdani/list_pocket/internal/i18n"
 	"github.com/compdani/list_pocket/internal/utils"
@@ -71,6 +72,14 @@ VALUES (?, ?, ?, ?, ?, ?, ?, 'blocklisted', (strftime('%Y-%m-%d %H:%M:%fZ')), (s
 ON CONFLICT (email) DO UPDATE SET
 	status='blocklisted',
 	updated=(strftime('%Y-%m-%d %H:%M:%fZ'));
+`
+
+	sqliteSelectAttribsByEmail = `SELECT attribs FROM subscribers WHERE email = ?`
+
+	sqliteUpdateAttribsByEmail = `
+UPDATE subscribers
+SET attribs = ?, updated = (strftime('%Y-%m-%d %H:%M:%fZ'))
+WHERE email = ?;
 `
 
 	sqliteMarkSubscriptionsUnsubscribed = `
@@ -129,7 +138,43 @@ type Session struct {
 	subQueue chan SubReq
 	log      *log.Logger
 
+	// closeOnce guards subQueue so every exit path (stop, EOF, error) can
+	// close it and Start() always returns. failed is set by a loader that gave
+	// up so Start() discards the open batch instead of reporting success.
+	closeOnce sync.Once
+	failed    atomic.Bool
+
 	opt SessionOpt
+}
+
+// logBuffer is a mutex-guarded log sink: the session goroutines write to it
+// while HTTP handlers read it through GetLogs().
+type logBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+// maxLogBytes bounds the retained import log; older output is dropped.
+const maxLogBytes = 1 << 20
+
+func (l *logBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.buf.Len()+len(p) > maxLogBytes {
+		// Keep the newest half of the buffer.
+		keep := l.buf.Bytes()[l.buf.Len()-min(l.buf.Len(), maxLogBytes/2):]
+		tail := append([]byte(nil), keep...)
+		l.buf.Reset()
+		l.buf.Write(tail)
+	}
+	return l.buf.Write(p)
+}
+
+// Bytes returns a copy of the buffered log.
+func (l *logBuffer) Bytes() []byte {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]byte(nil), l.buf.Bytes()...)
 }
 
 // SessionOpt represents the options for an importer session.
@@ -152,7 +197,7 @@ type Status struct {
 	Total    int    `json:"total"`
 	Imported int    `json:"imported"`
 	Status   string `json:"status"`
-	logBuf   *bytes.Buffer
+	logBuf   *logBuffer
 }
 
 // SubReq is a wrapper over the Subscriber model.
@@ -195,7 +240,7 @@ func New(opt Options, db *sql.DB, i *i18n.I18n) *Importer {
 		i18n:            i,
 		domainBlocklist: make(map[string]struct{}, len(opt.DomainBlocklist)),
 		domainAllowlist: make(map[string]struct{}, len(opt.DomainAllowlist)),
-		status:          Status{Status: StatusNone, logBuf: bytes.NewBuffer(nil)},
+		status:          Status{Status: StatusNone, logBuf: &logBuffer{}},
 		stop:            make(chan bool, 1),
 	}
 
@@ -229,15 +274,16 @@ func (im *Importer) NewSession(opt SessionOpt) (*Session, error) {
 	}
 	opt.Tags = normalizeImportTags(opt.Tags)
 
+	logBuf := &logBuffer{}
 	im.Lock()
 	im.status = Status{Status: StatusImporting,
 		Name:   opt.Filename,
-		logBuf: bytes.NewBuffer(nil)}
+		logBuf: logBuf}
 	im.Unlock()
 
 	s := &Session{
 		im:       im,
-		log:      log.New(im.status.logBuf, "", log.Ldate|log.Ltime|log.Lmicroseconds|log.Lshortfile),
+		log:      log.New(logBuf, "", log.Ldate|log.Ltime|log.Lmicroseconds|log.Lshortfile),
 		subQueue: make(chan SubReq, commitBatchSize),
 		opt:      opt,
 	}
@@ -262,13 +308,14 @@ func (im *Importer) GetStats() Status {
 // GetLogs returns the log entries of the last import session.
 func (im *Importer) GetLogs() []byte {
 	im.RLock()
-	defer im.RUnlock()
+	buf := im.status.logBuf
+	im.RUnlock()
 
-	if im.status.logBuf == nil {
+	if buf == nil {
 		return []byte{}
 	}
 
-	return im.status.logBuf.Bytes()
+	return buf.Bytes()
 }
 
 // setStatus sets the Importer's status.
@@ -288,14 +335,13 @@ func (im *Importer) getStatus() string {
 
 // isDone returns true if the importer is working (importing|stopping).
 func (im *Importer) isDone() bool {
-	s := true
+	// Read the field directly: calling getStatus() here would take a second,
+	// recursive RLock, which deadlocks if a writer is waiting in between.
 	im.RLock()
-	if im.getStatus() == StatusImporting || im.getStatus() == StatusStopping {
-		s = false
-	}
+	st := im.status.Status
 	im.RUnlock()
 
-	return s
+	return st != StatusImporting && st != StatusStopping
 }
 
 // incrementImportCount sets the Importer's "imported" counter.
@@ -357,6 +403,7 @@ func (s *Session) Start() {
 	s.log.Printf("import session config: mode=%q sub_status=%q list_ids=%v list_record_ids=%v tags=%v list_ids_json=%s overwrite_userinfo=%v overwrite_subscription_status=%v",
 		s.opt.Mode, s.opt.SubStatus, listIDs, listRecordIDs, s.opt.Tags, listIDsJSON, s.opt.OverwriteUserInfo, s.opt.OverwriteSubStatus)
 
+	var stmts *importStmts
 	for sub := range s.subQueue {
 		if cur == 0 {
 			// New transaction batch.
@@ -365,7 +412,12 @@ func (s *Session) Start() {
 				s.log.Printf("error creating DB transaction: %v", err)
 				continue
 			}
-
+			// Statements prepared on the tx are closed by Commit/Rollback.
+			if stmts, err = prepareImportStmts(tx, s.opt.Mode, len(s.opt.Tags) > 0); err != nil {
+				s.log.Printf("error preparing import statements: %v", err)
+				tx.Rollback()
+				break
+			}
 		}
 
 		uu, err := uuid.NewV4()
@@ -376,18 +428,17 @@ func (s *Session) Start() {
 		}
 
 		if s.opt.Mode == ModeSubscribe {
-			if _, err = tx.Exec(sqliteUpsertSubscriber, uu, sub.Email, sub.Phone, sub.FirstName, sub.LastName, sub.Name, sub.Attribs, s.opt.OverwriteUserInfo, s.opt.OverwriteUserInfo, s.opt.OverwriteUserInfo, s.opt.OverwriteUserInfo, s.opt.OverwriteUserInfo); err == nil {
-				if err = s.applyImportTags(tx, sub.Email); err != nil {
+			if _, err = stmts.upsert.Exec(uu, sub.Email, sub.Phone, sub.FirstName, sub.LastName, sub.Name, sub.Attribs, s.opt.OverwriteUserInfo, s.opt.OverwriteUserInfo, s.opt.OverwriteUserInfo, s.opt.OverwriteUserInfo, s.opt.OverwriteUserInfo); err == nil {
+				if err = s.applyImportTags(stmts, sub.Email); err != nil {
 					s.log.Printf("error merging import tags: %v", err)
 				}
 			}
 			if err == nil {
-				s.log.Printf("sqlite subscribe import: email=%q resolved_list_record_ids=%v list_ids_json=%s", sub.Email, listRecordIDs, listIDsJSON)
-				_, err = tx.Exec(sqliteUpsertSubscriberLists, s.opt.SubStatus, s.opt.SubStatus, listIDsJSON, sub.Email, s.opt.OverwriteSubStatus, s.opt.OverwriteSubStatus)
+				_, err = stmts.lists.Exec(s.opt.SubStatus, s.opt.SubStatus, listIDsJSON, sub.Email, s.opt.OverwriteSubStatus, s.opt.OverwriteSubStatus)
 			}
 		} else if s.opt.Mode == ModeBlocklist {
-			if _, err = tx.Exec(sqliteUpsertBlocklistedSubscriber, uu, sub.Email, sub.Phone, sub.FirstName, sub.LastName, sub.Name, sub.Attribs); err == nil {
-				_, err = tx.Exec(sqliteMarkSubscriptionsUnsubscribed, sub.Email)
+			if _, err = stmts.block.Exec(uu, sub.Email, sub.Phone, sub.FirstName, sub.LastName, sub.Name, sub.Attribs); err == nil {
+				_, err = stmts.unsub.Exec(sub.Email)
 			}
 		}
 		if err != nil {
@@ -410,6 +461,17 @@ func (s *Session) Start() {
 
 			cur = 0
 		}
+	}
+
+	// A loader gave up (bad file, ZIP error): drop the open batch and keep the
+	// failed status instead of reporting a finished import.
+	if s.failed.Load() {
+		if cur > 0 && tx != nil {
+			tx.Rollback()
+		}
+		s.im.setStatus(StatusFailed)
+		s.log.Printf("import failed")
+		return
 	}
 
 	// Queue's closed and there's nothing left to commit.
@@ -442,9 +504,47 @@ func (s *Session) Start() {
 	s.im.sendNotif(StatusFinished)
 }
 
-// Stop stops an active import session.
+// Stop stops an active import session. It is safe to call more than once.
 func (s *Session) Stop() {
-	close(s.subQueue)
+	s.closeOnce.Do(func() { close(s.subQueue) })
+}
+
+// Fail marks the session as failed and closes its queue so Start() returns.
+func (s *Session) Fail() {
+	s.failed.Store(true)
+	s.im.setStatus(StatusFailed)
+	s.Stop()
+}
+
+// importStmts are the statements one import transaction runs per row.
+type importStmts struct {
+	upsert, lists, block, unsub *sql.Stmt
+	tagsSelect, tagsUpdate      *sql.Stmt
+}
+
+func prepareImportStmts(tx *sql.Tx, mode string, withTags bool) (*importStmts, error) {
+	var (
+		st  importStmts
+		err error
+	)
+	prep := func(dst **sql.Stmt, q string) {
+		if err == nil {
+			*dst, err = tx.Prepare(q)
+		}
+	}
+	switch mode {
+	case ModeSubscribe:
+		prep(&st.upsert, sqliteUpsertSubscriber)
+		prep(&st.lists, sqliteUpsertSubscriberLists)
+		if withTags {
+			prep(&st.tagsSelect, sqliteSelectAttribsByEmail)
+			prep(&st.tagsUpdate, sqliteUpdateAttribsByEmail)
+		}
+	case ModeBlocklist:
+		prep(&st.block, sqliteUpsertBlocklistedSubscriber)
+		prep(&st.unsub, sqliteMarkSubscriptionsUnsubscribed)
+	}
+	return &st, err
 }
 
 // ExtractZIP takes a ZIP file's path and extracts all .csv files in it to
@@ -474,6 +574,11 @@ func (s *Session) ExtractZIP(srcPath string, maxCSVs int) (string, []string, err
 		s.log.Printf("error creating temporary directory for extracting ZIP: %v", err)
 		return "", nil, err
 	}
+	defer func() {
+		if failed {
+			_ = os.RemoveAll(dir)
+		}
+	}()
 
 	files := make([]string, 0, len(z.File))
 	for _, f := range z.File {
@@ -492,22 +597,7 @@ func (s *Session) ExtractZIP(srcPath string, maxCSVs int) (string, []string, err
 		}
 
 		s.log.Printf("extracting '%s'", fName)
-		src, err := f.Open()
-		if err != nil {
-			s.log.Printf("error opening '%s' from ZIP: '%v'", fName, err)
-			return "", nil, err
-		}
-		defer src.Close()
-
-		out, err := os.OpenFile(dir+"/"+fName, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, f.Mode())
-		if err != nil {
-			s.log.Printf("error creating '%s/%s': '%v'", dir, fName, err)
-			return "", nil, err
-		}
-		defer out.Close()
-
-		if _, err := io.Copy(out, src); err != nil {
-			s.log.Printf("error extracting to '%s/%s': '%v'", dir, fName, err)
+		if err := s.extractZIPFile(f, dir, fName); err != nil {
 			return "", nil, err
 		}
 		s.log.Printf("extracted '%s'", fName)
@@ -528,25 +618,55 @@ func (s *Session) ExtractZIP(srcPath string, maxCSVs int) (string, []string, err
 	return dir, files, nil
 }
 
+// extractZIPFile copies one ZIP entry to dir, closing both handles before the
+// next entry is processed.
+func (s *Session) extractZIPFile(f *zip.File, dir, fName string) error {
+	src, err := f.Open()
+	if err != nil {
+		s.log.Printf("error opening '%s' from ZIP: '%v'", fName, err)
+		return err
+	}
+	defer src.Close()
+
+	out, err := os.OpenFile(dir+"/"+fName, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, f.Mode())
+	if err != nil {
+		s.log.Printf("error creating '%s/%s': '%v'", dir, fName, err)
+		return err
+	}
+	if _, err := io.Copy(out, src); err != nil {
+		out.Close()
+		s.log.Printf("error extracting to '%s/%s': '%v'", dir, fName, err)
+		return err
+	}
+	return out.Close()
+}
+
 // LoadCSV loads a CSV file and validates and imports the subscriber entries in it.
 func (s *Session) LoadCSV(srcPath string, delim rune) error {
 	if s.im.isDone() {
+		// Still release Start(), which is ranging over the queue.
+		s.failed.Store(true)
+		s.Stop()
 		return ErrIsImporting
 	}
 
 	// Default status is "failed" in case the function
 	// returns at one of the many possible errors.
+	// Every return closes the queue so Start() never blocks forever.
 	failed := true
 	defer func() {
 		if failed {
-			s.im.setStatus(StatusFailed)
+			s.Fail()
+			return
 		}
+		s.Stop()
 	}()
 
 	f, err := os.Open(srcPath)
 	if err != nil {
 		return err
 	}
+	defer f.Close()
 
 	// Count the total number of lines in the file. This doesn't distinguish
 	// between "blank" and non "blank" lines, and is only used to derive
@@ -570,6 +690,8 @@ func (s *Session) LoadCSV(srcPath string, delim rune) error {
 	_, _ = f.Seek(0, 0)
 	rd := csv.NewReader(f)
 	rd.Comma = delim
+	// Row values are copied into the map below, so the record slice can be reused.
+	rd.ReuseRecord = true
 
 	// Read the header.
 	csvHdr, err := rd.Read()
@@ -596,7 +718,6 @@ func (s *Session) LoadCSV(srcPath string, delim rune) error {
 		select {
 		case <-s.im.stop:
 			failed = false
-			close(s.subQueue)
 			s.log.Println("stop request received")
 			return nil
 		default:
@@ -660,7 +781,6 @@ func (s *Session) LoadCSV(srcPath string, delim rune) error {
 		s.subQueue <- sub
 	}
 
-	close(s.subQueue)
 	failed = false
 
 	return nil
@@ -807,13 +927,13 @@ func mergeImportTags(attribs models.JSON, tags []string) models.JSON {
 	return attribs
 }
 
-func (s *Session) applyImportTags(tx *sql.Tx, email string) error {
-	if len(s.opt.Tags) == 0 {
+func (s *Session) applyImportTags(stmts *importStmts, email string) error {
+	if len(s.opt.Tags) == 0 || stmts.tagsSelect == nil {
 		return nil
 	}
 
 	var rawAttribs sql.NullString
-	if err := tx.QueryRow(`SELECT attribs FROM subscribers WHERE email = ?`, email).Scan(&rawAttribs); err != nil {
+	if err := stmts.tagsSelect.QueryRow(email).Scan(&rawAttribs); err != nil {
 		return err
 	}
 
@@ -828,11 +948,7 @@ func (s *Session) applyImportTags(tx *sql.Tx, email string) error {
 	// Import tags are additive only: merge new tags into existing tags,
 	// but never remove existing tags through importer operations.
 	mergedAttribs := mergeImportTags(attribs, s.opt.Tags)
-	_, err := tx.Exec(`
-UPDATE subscribers
-SET attribs = ?, updated = (strftime('%Y-%m-%d %H:%M:%fZ'))
-WHERE email = ?;
-`, mergedAttribs, email)
+	_, err := stmts.tagsUpdate.Exec(mergedAttribs, email)
 
 	return err
 }

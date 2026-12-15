@@ -532,9 +532,11 @@ func (c *Core) GetCampaignForPreview(recordID string, tplID string) (models.Camp
 	return c.getCampaignForPreviewSQLite(recordID, tplID)
 }
 
-// GetArchivedCampaigns retrieves campaigns with a template body.
-func (c *Core) GetArchivedCampaigns(offset, limit int) (models.Campaigns, int, error) {
-	return c.getArchivedCampaignsSQLite(offset, limit)
+// GetArchivedCampaigns retrieves archived campaigns. With full set, bodies,
+// template bodies and stats are loaded for rendering; otherwise only the
+// listing fields (subject, dates, slug, archive meta) are.
+func (c *Core) GetArchivedCampaigns(offset, limit int, full bool) (models.Campaigns, int, error) {
+	return c.getArchivedCampaignsSQLite(offset, limit, full)
 }
 
 // CreateCampaign creates a new campaign.
@@ -724,6 +726,24 @@ func (c *Core) RecoverCampaign(recordID string) (CampaignRecoverResult, error) {
 		return CampaignRecoverResult{}, err
 	}
 
+	errUpdating := func(err error) error {
+		c.log.Printf("error recovering campaign ledger (%s): %v", recordID, err)
+		return apperr.Internal(c.i18n.Ts("globals.messages.errorUpdating", "name", "{globals.terms.campaign}", "error", dbErr(err)))
+	}
+
+	// The read-only stats and the chunked pending inserts run outside the write
+	// transaction (like BackfillIfEmpty) so a large recovery doesn't hold the
+	// SQLite writer for its whole duration. The campaign is still paused or
+	// finished here, so nothing claims the new pending rows yet.
+	stats, err := campaignledger.RecoveryStats(c.db, recordID)
+	if err != nil {
+		return CampaignRecoverResult{}, errUpdating(err)
+	}
+	inserted, err := campaignledger.InsertEligiblePending(c.db, recordID)
+	if err != nil {
+		return CampaignRecoverResult{}, errUpdating(err)
+	}
+
 	ctx := context.Background()
 	tx, err := c.db.BeginTxx(ctx, nil)
 	if err != nil {
@@ -731,10 +751,12 @@ func (c *Core) RecoverCampaign(recordID string) (CampaignRecoverResult, error) {
 	}
 	defer tx.Rollback()
 
-	stats, err := campaignledger.RecoverMissing(tx, cm.ID, recordID)
+	reset, err := campaignledger.ResetInflight(tx, recordID)
 	if err != nil {
-		c.log.Printf("error recovering campaign ledger (%s): %v", recordID, err)
-		return CampaignRecoverResult{}, apperr.Internal(c.i18n.Ts("globals.messages.errorUpdating", "name", "{globals.terms.campaign}", "error", dbErr(err)))
+		return CampaignRecoverResult{}, errUpdating(err)
+	}
+	if err := campaignledger.FinalizeCampaignStats(tx, cm.ID, recordID); err != nil {
+		return CampaignRecoverResult{}, errUpdating(err)
 	}
 
 	if _, err := tx.ExecContext(ctx, `
@@ -751,6 +773,14 @@ WHERE id = ?`, recordID); err != nil {
 	if err := tx.Commit(); err != nil {
 		return CampaignRecoverResult{}, apperr.Internal(c.i18n.Ts("globals.messages.errorUpdating", "name", "{globals.terms.campaign}", "error", dbErr(err)))
 	}
+
+	if after, err := campaignledger.RecoveryStats(c.db, recordID); err == nil {
+		stats = after
+	} else {
+		c.log.Printf("error re-reading campaign recovery stats (%s): %v", recordID, err)
+	}
+	stats.Inserted = inserted
+	stats.ResetInflight = reset
 
 	updated, err := c.GetCampaign(recordID, "", "")
 	if err != nil {
@@ -786,46 +816,52 @@ func (c *Core) DeleteCampaign(recordID string) error {
 		return apperr.BadRequest(c.i18n.Ts("globals.messages.notFound", "name", "{globals.terms.campaign}"))
 	}
 
-	if _, err := c.db.Exec(`DELETE FROM campaign_lists WHERE campaign_id = ?`, recordID); err != nil {
-		c.log.Printf("error deleting campaign: %v", err)
-		return apperr.Internal(c.i18n.Ts("globals.messages.errorDeleting", "name", "{globals.terms.campaign}", "error", dbErr(err)))
-	}
-	if _, err := c.db.Exec(`DELETE FROM campaign_media WHERE campaign_id = ?`, recordID); err != nil {
-		c.log.Printf("error deleting campaign: %v", err)
-		return apperr.Internal(c.i18n.Ts("globals.messages.errorDeleting", "name", "{globals.terms.campaign}", "error", dbErr(err)))
-	}
-	if _, err := c.db.Exec(`DELETE FROM campaign_views WHERE campaign_id = ?`, recordID); err != nil {
-		c.log.Printf("error deleting campaign: %v", err)
-		return apperr.Internal(c.i18n.Ts("globals.messages.errorDeleting", "name", "{globals.terms.campaign}", "error", dbErr(err)))
-	}
-	if _, err := c.db.Exec(`DELETE FROM link_clicks WHERE campaign_id = ?`, recordID); err != nil {
-		c.log.Printf("error deleting campaign: %v", err)
-		return apperr.Internal(c.i18n.Ts("globals.messages.errorDeleting", "name", "{globals.terms.campaign}", "error", dbErr(err)))
-	}
-	if _, err := c.db.Exec(`DELETE FROM bounces WHERE campaign_id = ?`, recordID); err != nil {
-		c.log.Printf("error deleting campaign: %v", err)
-		return apperr.Internal(c.i18n.Ts("globals.messages.errorDeleting", "name", "{globals.terms.campaign}", "error", dbErr(err)))
-	}
-	if _, err := c.db.Exec(`DELETE FROM campaign_unsubscribes WHERE campaign_id = ?`, recordID); err != nil {
-		c.log.Printf("error deleting campaign: %v", err)
-		return apperr.Internal(c.i18n.Ts("globals.messages.errorDeleting", "name", "{globals.terms.campaign}", "error", dbErr(err)))
-	}
-	if _, err := c.db.Exec(`DELETE FROM campaign_send_ledger WHERE campaign_id = ?`, recordID); err != nil {
+	deleteErr := func(err error) error {
 		c.log.Printf("error deleting campaign: %v", err)
 		return apperr.Internal(c.i18n.Ts("globals.messages.errorDeleting", "name", "{globals.terms.campaign}", "error", dbErr(err)))
 	}
 
-	res, err := c.db.Exec(`DELETE FROM campaigns WHERE id = ?`, recordID)
+	// The tables that grow with audience size are trimmed first in short
+	// chunked transactions so a large campaign doesn't hold the writer lock
+	// for one huge delete. Whatever is left (including rows written in the
+	// meantime) goes with the campaign in a single transaction below.
+	for _, table := range campaignBulkChildTables {
+		if _, err := c.deleteInChunks(table, `campaign_id = ?`, recordID); err != nil {
+			return deleteErr(err)
+		}
+	}
+
+	tx, err := c.db.Beginx()
 	if err != nil {
-		c.log.Printf("error deleting campaign: %v", err)
-		return apperr.Internal(c.i18n.Ts("globals.messages.errorDeleting", "name", "{globals.terms.campaign}", "error", dbErr(err)))
+		return deleteErr(err)
+	}
+	defer tx.Rollback()
+	for _, table := range campaignChildTables {
+		if _, err := tx.Exec(`DELETE FROM `+table+` WHERE campaign_id = ?`, recordID); err != nil {
+			return deleteErr(err)
+		}
+	}
+	res, err := tx.Exec(`DELETE FROM campaigns WHERE id = ?`, recordID)
+	if err != nil {
+		return deleteErr(err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return apperr.BadRequest(c.i18n.Ts("globals.messages.notFound", "name", "{globals.terms.campaign}"))
 	}
+	if err := tx.Commit(); err != nil {
+		return deleteErr(err)
+	}
 
 	return nil
 }
+
+// campaignChildTables are the tables keyed by campaign_id that DeleteCampaign
+// clears; campaignBulkChildTables is the subset that can hold one row per
+// recipient and is pre-trimmed in chunks.
+var (
+	campaignChildTables     = []string{"campaign_lists", "campaign_media", "campaign_views", "link_clicks", "bounces", "campaign_unsubscribes", "campaign_send_ledger"}
+	campaignBulkChildTables = []string{"campaign_views", "link_clicks", "bounces", "campaign_send_ledger"}
+)
 
 // DeleteCampaigns deletes multiple campaigns by IDs or by query.
 func (c *Core) DeleteCampaigns(recordIDs []string, query string, hasAllPerm bool, permittedLists []int) error {
@@ -1095,11 +1131,8 @@ func (c *Core) getCampaignForPreviewSQLite(recordID string, tplID string) (model
 				WHERE cl.campaign_id = c.id
 			), '[]') AS lists,
 			'[]' AS media,
-			(SELECT `+sqliteUniqueCampaignViewsExpr("cv", "COALESCE(cv.is_suspected_privacy_open, 0) = 0")+` FROM campaign_views cv WHERE cv.campaign_id = c.id) AS views,
-			(SELECT `+sqliteUniqueCampaignViewsExpr("cv", "")+` FROM campaign_views cv WHERE cv.campaign_id = c.id) AS raw_views,
-			(SELECT `+sqliteUniqueCampaignViewsExpr("cv", "COALESCE(cv.is_suspected_privacy_open, 0) = 1")+` FROM campaign_views cv WHERE cv.campaign_id = c.id) AS suspected_views,
-			(SELECT COUNT(*) FROM link_clicks lc WHERE lc.campaign_id = c.id) AS clicks,
-			(SELECT COUNT(*) FROM bounces b WHERE b.campaign_id = c.id) AS bounces,
+			-- Previews only render content; live stats aren't needed.
+			0 AS views, 0 AS raw_views, 0 AS suspected_views, 0 AS clicks, 0 AS bounces,
 			0 AS total
 		FROM campaigns c
 		LEFT JOIN templates tpl ON tpl.id = c.template_id
@@ -1117,13 +1150,10 @@ func (c *Core) getCampaignForPreviewSQLite(recordID string, tplID string) (model
 	return sqliteCampaignRowToModel(row), nil
 }
 
-func (c *Core) getArchivedCampaignsSQLite(offset, limit int) (models.Campaigns, int, error) {
+func (c *Core) getArchivedCampaignsSQLite(offset, limit int, full bool) (models.Campaigns, int, error) {
 	rows := []sqliteCampaignRow{}
-	if err := c.db.Select(&rows, `
-		SELECT 0 AS total, c.rowid AS id, c.id AS record_id, c.created AS created_at, c.updated AS updated_at, c.uuid, c.type, c.name,
-			c.subject, c.from_email, c.body, c.body_source, c.altbody, c.send_at, c.status, c.content_type,
-			c.tags, c.include_tags, c.exclude_tags, c.headers, c.attribs, tpl.id AS template_id, c.messenger, c.archive, c.archive_slug,
-			atpl.id AS archive_template_id, c.archive_meta, c.started_at, c.to_send, c.sent,
+	content := `c.body, c.body_source, c.altbody,`
+	templateCols := `
 			COALESCE(
 				t.body,
 				CASE
@@ -1139,7 +1169,18 @@ func (c *Core) getArchivedCampaignsSQLite(offset, limit int) (models.Campaigns, 
 					ELSE (SELECT type FROM templates WHERE is_default = 1 AND type = 'campaign' LIMIT 1)
 				END,
 				''
-			) AS template_type,
+			) AS template_type,`
+	if !full {
+		content = `'' AS body, '' AS body_source, '' AS altbody,`
+		templateCols = `
+			'' AS template_body,
+			'' AS template_type,`
+	}
+	if err := c.db.Select(&rows, `
+		SELECT 0 AS total, c.rowid AS id, c.id AS record_id, c.created AS created_at, c.updated AS updated_at, c.uuid, c.type, c.name,
+			c.subject, c.from_email, `+content+` c.send_at, c.status, c.content_type,
+			c.tags, c.include_tags, c.exclude_tags, c.headers, c.attribs, tpl.id AS template_id, c.messenger, c.archive, c.archive_slug,
+			atpl.id AS archive_template_id, c.archive_meta, c.started_at, c.to_send, c.sent,`+templateCols+`
 			'[]' AS lists,
 			'[]' AS media,
 			0 AS views,
@@ -1160,9 +1201,11 @@ func (c *Core) getArchivedCampaignsSQLite(offset, limit int) (models.Campaigns, 
 	}
 
 	out := sqliteCampaignRowsToModels(rows)
-	if err := c.attachCampaignStats(out); err != nil {
-		c.log.Printf("error fetching campaign stats: %v", err)
-		return nil, 0, apperr.Internal(c.i18n.Ts("globals.messages.errorFetching", "name", "{globals.terms.campaign}", "error", dbErr(err)))
+	if full {
+		if err := c.attachCampaignStats(out); err != nil {
+			c.log.Printf("error fetching campaign stats: %v", err)
+			return nil, 0, apperr.Internal(c.i18n.Ts("globals.messages.errorFetching", "name", "{globals.terms.campaign}", "error", dbErr(err)))
+		}
 	}
 	total := 0
 	if err := c.db.Get(&total, `
@@ -1603,6 +1646,21 @@ func (c *Core) GetCampaignAnalyticsLinks(campRecordIDs []string, typ, fromDate, 
 
 // RegisterCampaignView registers a subscriber's view on a campaign.
 func (c *Core) RegisterCampaignView(campUUID, subUUID string, event models.OpenEvent) error {
+	w, err := c.PrepareCampaignView(campUUID, subUUID, event)
+	if err != nil || w == nil {
+		return err
+	}
+	if err := c.ExecPendingWrites([]PendingWrite{*w}); err != nil {
+		c.log.Printf("error registering campaign view: %s", err)
+		return apperr.Internal(c.i18n.Ts("globals.messages.errorUpdating", "name", "{globals.terms.campaign}", "error", dbErr(err)))
+	}
+	return nil
+}
+
+// PrepareCampaignView resolves an open-pixel hit into the campaign_views
+// insert it needs (nil when the campaign is unknown) without writing, so
+// callers can commit many views in one transaction.
+func (c *Core) PrepareCampaignView(campUUID, subUUID string, event models.OpenEvent) (*PendingWrite, error) {
 	event = normalizeOpenEvent(event)
 
 	var row struct {
@@ -1631,10 +1689,10 @@ func (c *Core) RegisterCampaignView(campUUID, subUUID string, event models.OpenE
 		LIMIT 1
 	`, subUUID, subUUID, subUUID, campUUID, campUUID); err != nil {
 		if err == sql.ErrNoRows {
-			return nil
+			return nil, nil
 		}
 		c.log.Printf("error resolving campaign view target: %s", err)
-		return apperr.Internal(c.i18n.Ts("globals.messages.errorUpdating", "name", "{globals.terms.campaign}", "error", dbErr(err)))
+		return nil, apperr.Internal(c.i18n.Ts("globals.messages.errorUpdating", "name", "{globals.terms.campaign}", "error", dbErr(err)))
 	}
 
 	startedAt := time.Time{}
@@ -1657,14 +1715,11 @@ func (c *Core) RegisterCampaignView(campUUID, subUUID string, event models.OpenE
 		meta = "{}"
 	}
 
-	if _, err := c.db.Exec(`
-		INSERT INTO campaign_views (campaign_id, subscriber_id, meta, is_suspected_privacy_open, created)
-		VALUES (?, ?, ?, ?, ?)
-	`, row.CampaignID, row.SubscriberID, meta, suspected, sqliteTimestampValue(event.OpenedAt)); err != nil {
-		c.log.Printf("error registering campaign view: %s", err)
-		return apperr.Internal(c.i18n.Ts("globals.messages.errorUpdating", "name", "{globals.terms.campaign}", "error", dbErr(err)))
-	}
-	return nil
+	return &PendingWrite{
+		Query: `INSERT INTO campaign_views (campaign_id, subscriber_id, meta, is_suspected_privacy_open, created)
+		VALUES (?, ?, ?, ?, ?)`,
+		Args: []any{row.CampaignID, row.SubscriberID, meta, suspected, sqliteTimestampValue(event.OpenedAt)},
+	}, nil
 }
 
 // GetLinkURL returns the original URL for a link record id or legacy link UUID without recording a click.
@@ -1976,7 +2031,7 @@ func (c *Core) getCampaignAnalyticsLinksSQLite(campRecordIDs []string, fromDate,
 
 // DeleteCampaignViews deletes campaign views older than a given date.
 func (c *Core) DeleteCampaignViews(before time.Time) error {
-	if _, err := c.db.Exec(`DELETE FROM campaign_views WHERE created < ?`, before.UTC().Format("2006-01-02 15:04:05")); err != nil {
+	if _, err := c.deleteInChunks("campaign_views", `created < ?`, before.UTC().Format("2006-01-02 15:04:05")); err != nil {
 		c.log.Printf("error deleting campaign views: %s", err)
 		return apperr.Internal(c.i18n.Ts("public.errorProcessingRequest"))
 	}
@@ -1986,7 +2041,7 @@ func (c *Core) DeleteCampaignViews(before time.Time) error {
 
 // DeleteCampaignLinkClicks deletes campaign views older than a given date.
 func (c *Core) DeleteCampaignLinkClicks(before time.Time) error {
-	if _, err := c.db.Exec(`DELETE FROM link_clicks WHERE created < ?`, before.UTC().Format("2006-01-02 15:04:05")); err != nil {
+	if _, err := c.deleteInChunks("link_clicks", `created < ?`, before.UTC().Format("2006-01-02 15:04:05")); err != nil {
 		c.log.Printf("error deleting campaign link clicks: %s", err)
 		return apperr.Internal(c.i18n.Ts("public.errorProcessingRequest"))
 	}

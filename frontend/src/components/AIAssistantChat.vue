@@ -90,10 +90,10 @@ import {
 import { applyEditorPatch, revision } from '../assistant/patches.mjs';
 // Defines <lp-agent-panel>. The module host feeds it through the chat binding.
 import '../assistant/lp-agent-panel';
-import ReviewModal from './agent/ReviewModal.vue';
 import { shortStamp } from '../utils/crm.mjs';
 
 const Media = defineAsyncComponent(() => import('../views/Media.vue'));
+const ReviewModal = defineAsyncComponent(() => import('./agent/ReviewModal.vue'));
 
 const MODEL_KEY = 'listpocket_agent_model';
 const CHAT_MOUNT = '/api/mcp/chat/v1';

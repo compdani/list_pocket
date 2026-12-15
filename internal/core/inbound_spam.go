@@ -620,44 +620,58 @@ func (c *Core) DeleteSpamInboundEmails(ctx context.Context) (int, error) {
 
 	cutoff := time.Now().UTC().Add(-7 * 24 * time.Hour).Format(time.RFC3339Nano)
 
-	// Find spam email record IDs to delete.
-	type idRow struct {
-		RecordID string `db:"record_id"`
-	}
-	rows := []idRow{}
-	if err := c.db.Select(&rows, `
-		SELECT id AS record_id
-		FROM inbound_email_replies
-		WHERE spam_status IN ('spam', 'confirmed_spam')
-		  AND received_at < ?
-	`, cutoff); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return 0, nil
-		}
-		return 0, err
-	}
-
+	// Work through the expired spam in small id-ordered pages: each page loads
+	// its emails and attachments with one IN query apiece instead of a lookup
+	// per row, and the cursor skips rows whose delete failed.
+	const page = 200
 	deleted := 0
-	for _, r := range rows {
+	after := ""
+	for {
+		var pageIDs []string
+		if err := c.db.Select(&pageIDs, `
+			SELECT id
+			FROM inbound_email_replies
+			WHERE spam_status IN ('spam', 'confirmed_spam')
+			  AND received_at < ?
+			  AND id > ?
+			ORDER BY id
+			LIMIT ?
+		`, cutoff, after, page); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return deleted, nil
+			}
+			return deleted, err
+		}
+		if len(pageIDs) == 0 {
+			return deleted, nil
+		}
+		emails, err := pb.FindRecordsByIds("inbound_email_replies", pageIDs)
+		if err != nil {
+			return deleted, err
+		}
+		ids := make([]any, len(pageIDs))
+		for i, id := range pageIDs {
+			ids[i] = id
+		}
 		// Delete attachment records first (PocketBase cascades file deletion).
-		attachmentRecords, err := pb.FindAllRecords("inbound_email_attachments",
-			dbx.HashExp{"inbound_email_reply_id": r.RecordID})
+		attachments, err := pb.FindAllRecords("inbound_email_attachments", dbx.In("inbound_email_reply_id", ids...))
 		if err == nil {
-			for _, a := range attachmentRecords {
+			for _, a := range attachments {
 				_ = pb.Delete(a)
 			}
 		}
-		emailRec, err := pb.FindRecordById("inbound_email_replies", r.RecordID)
-		if err != nil {
-			continue
+		for _, emailRec := range emails {
+			if err := pb.Delete(emailRec); err != nil {
+				c.log.Printf("spam gc: failed to delete email record_id=%q: %v", emailRec.Id, err)
+				continue
+			}
+			deleted++
 		}
-		if err := pb.Delete(emailRec); err != nil {
-			c.log.Printf("spam gc: failed to delete email record_id=%q: %v", r.RecordID, err)
-			continue
+		if len(pageIDs) < page {
+			return deleted, nil
 		}
-		deleted++
+		after = pageIDs[len(pageIDs)-1]
 	}
-	return deleted, nil
 }
 
 // toFloat converts an arbitrary value to float64, returning 0 on failure.

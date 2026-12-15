@@ -676,7 +676,9 @@ export const getCampaigns = async (params) => http.get('/api/campaigns', {
 // A channel's options go back to the server unchanged, so their keys stay as sent.
 const keepChannelFields = (keyPath) => !keyPath.startsWith('.attribs.channel_fields');
 
-export const getCampaign = async (idOrRecordId) => http.get(`/api/campaigns/${idOrRecordId}`, {
+// params: e.g. { no_body: true } to skip the (possibly large) HTML body.
+export const getCampaign = async (idOrRecordId, params = undefined) => http.get(`/api/campaigns/${idOrRecordId}`, {
+  params,
   loading: models.campaigns,
   camelCase: (keyPath) => !keyPath.startsWith('.headers') && keepChannelFields(keyPath),
 });

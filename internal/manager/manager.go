@@ -14,6 +14,7 @@ import (
 
 	"github.com/Masterminds/sprig/v3"
 	"github.com/compdani/list_pocket/internal/i18n"
+	"github.com/compdani/list_pocket/internal/lru"
 	"github.com/compdani/list_pocket/internal/notifs"
 	"github.com/compdani/list_pocket/models"
 	"golang.org/x/text/cases"
@@ -90,10 +91,10 @@ type Manager struct {
 	tplsMut sync.RWMutex
 
 	// Links generated using Track() are cached here so as to not query
-	// the database for the link UUID for every message sent. This has to
-	// be locked as it may be used externally when previewing campaigns.
-	links    map[string]string
-	linksMut sync.RWMutex
+	// the database for the link UUID for every message sent. Bounded so a
+	// long-running process doesn't keep every URL ever tracked; a miss just
+	// re-resolves the UUID via CreateLink.
+	links *lru.Cache[string, string]
 
 	nextPipes chan *pipe
 	// fetchRetryDelay is the initial per-campaign backoff for stalled batches.
@@ -178,6 +179,9 @@ type Config struct {
 
 var pushTimeout = time.Second * 3
 
+// linkCacheSize bounds Manager.links.
+const linkCacheSize = 10000
+
 // New returns a new instance of Mailer.
 func New(cfg Config, store Store, i *i18n.I18n, l *log.Logger) *Manager {
 	if cfg.BatchSize < 1 {
@@ -201,7 +205,7 @@ func New(cfg Config, store Store, i *i18n.I18n, l *log.Logger) *Manager {
 		messengers:      make(map[string]Messenger),
 		pipes:           make(map[int]*pipe),
 		tpls:            make(map[int]*models.Template),
-		links:           make(map[string]string),
+		links:           lru.New[string, string](linkCacheSize),
 		stop:            make(chan struct{}),
 		nextPipes:       make(chan *pipe, 1000),
 		fetchRetryDelay: 5 * time.Second,
@@ -252,7 +256,7 @@ func (m *Manager) PushMessage(msg models.Message) error {
 	if m.closed {
 		return errors.New("manager is closed")
 	}
-	t := time.NewTicker(pushTimeout)
+	t := time.NewTimer(pushTimeout)
 	defer t.Stop()
 
 	select {
@@ -270,18 +274,27 @@ func (m *Manager) PushMessage(msg models.Message) error {
 // PushCampaignMessage pushes a campaign messages into a queue to be sent out by the workers.
 // It times out if the queue is busy.
 func (m *Manager) PushCampaignMessage(msg CampaignMessage) error {
+	// Reject early on a closed manager without doing any store I/O.
+	m.lifecycle.RLock()
+	closed := m.closed
+	m.lifecycle.RUnlock()
+	if closed {
+		return errors.New("manager is closed")
+	}
+
+	// Load any media/attachments before taking the lifecycle lock for the
+	// send, so store I/O never delays Close.
+	if err := m.attachMedia(msg.Campaign); err != nil {
+		return err
+	}
+
 	m.lifecycle.RLock()
 	defer m.lifecycle.RUnlock()
 	if m.closed {
 		return errors.New("manager is closed")
 	}
-	t := time.NewTicker(pushTimeout)
+	t := time.NewTimer(pushTimeout)
 	defer t.Stop()
-
-	// Load any media/attachments.
-	if err := m.attachMedia(msg.Campaign); err != nil {
-		return err
-	}
 
 	select {
 	case <-m.stop:
@@ -653,7 +666,7 @@ func (m *Manager) worker(campQ <-chan CampaignMessage, msgQ <-chan models.Messag
 					m.log.Printf("error rolling back campaign ledger inflight on stopped pipe (campaign %d): %v", msg.Campaign.ID, rbErr)
 				}
 				// Reduce the message counter on the pipe.
-				msg.pipe.wg.Done()
+				msg.pipe.msgDone()
 				continue
 			}
 
@@ -664,7 +677,7 @@ func (m *Manager) worker(campQ <-chan CampaignMessage, msgQ <-chan models.Messag
 					if err := m.store.RollbackCampaignLedgerInflight(msg.Campaign.ID, msg.Subscriber.RecordID); err != nil {
 						m.log.Printf("rollback interrupted campaign delivery: %v", err)
 					}
-					msg.pipe.wg.Done()
+					msg.pipe.msgDone()
 				}
 				continue
 			}
@@ -747,11 +760,17 @@ func (m *Manager) worker(campQ <-chan CampaignMessage, msgQ <-chan models.Messag
 						}
 					}
 				} else if msg.pipe != nil {
-					msg.pipe.rolledBack.Store(true)
 					if rbErr := m.store.RollbackCampaignLedgerInflight(msg.Campaign.ID, msg.Subscriber.RecordID); rbErr != nil {
 						msg.pipe.Stop(true)
 						m.log.Printf("error rolling back campaign ledger inflight (campaign %d): %v", msg.Campaign.ID, rbErr)
 					}
+					// Set only after the row is back to 'pending'. With pipelining,
+					// the next batch's NextSubscribers can reset this flag and claim
+					// while this message is still in flight. Setting it before the
+					// rollback let that claim miss the row (still 'inflight') and
+					// also lose the flag, so the campaign could finish with the row
+					// stranded in 'pending'.
+					msg.pipe.rolledBack.Store(true)
 				}
 			}
 
@@ -770,7 +789,7 @@ func (m *Manager) worker(campQ <-chan CampaignMessage, msgQ <-chan models.Messag
 					}
 					msg.pipe.rate.Incr(1)
 					msg.pipe.sent.Add(1)
-					if err := m.store.MarkCampaignLedgerSent(msg.Campaign.ID, msg.Subscriber.RecordID); err != nil {
+					if err := msg.pipe.markSent(msg.Subscriber.RecordID); err != nil {
 						m.log.Printf("error marking campaign ledger sent (campaign %d, subscriber %s): %v", msg.Campaign.ID, msg.Subscriber.RecordID, err)
 						msg.pipe.Stop(true)
 					} else {
@@ -778,7 +797,7 @@ func (m *Manager) worker(campQ <-chan CampaignMessage, msgQ <-chan models.Messag
 					}
 				}
 				// Cleanup and the next batch must see the final ledger outcome.
-				msg.pipe.wg.Done()
+				msg.pipe.msgDone()
 			}
 
 		// Arbitrary message.
@@ -848,12 +867,9 @@ func (m *Manager) trackLink(url, campUUID, subUUID string) string {
 
 	url = strings.ReplaceAll(url, "&amp;", "&")
 
-	m.linksMut.RLock()
-	if uu, ok := m.links[url]; ok {
-		m.linksMut.RUnlock()
+	if uu, ok := m.links.Get(url); ok {
 		return fmt.Sprintf(m.cfg.LinkTrackURL, uu, campUUID, subUUID)
 	}
-	m.linksMut.RUnlock()
 
 	// Register link.
 	uu, err := m.store.CreateLink(url)
@@ -864,9 +880,7 @@ func (m *Manager) trackLink(url, campUUID, subUUID string) string {
 		return url
 	}
 
-	m.linksMut.Lock()
-	m.links[url] = uu
-	m.linksMut.Unlock()
+	m.links.Add(url, uu)
 
 	return fmt.Sprintf(m.cfg.LinkTrackURL, uu, campUUID, subUUID)
 }
@@ -878,12 +892,9 @@ func (m *Manager) trackTxLink(url, msgUUID string) string {
 
 	url = strings.ReplaceAll(url, "&amp;", "&")
 
-	m.linksMut.RLock()
-	if uu, ok := m.links[url]; ok {
-		m.linksMut.RUnlock()
+	if uu, ok := m.links.Get(url); ok {
 		return fmt.Sprintf(m.cfg.TxLinkTrackURL, uu, msgUUID)
 	}
-	m.linksMut.RUnlock()
 
 	uu, err := m.store.CreateLink(url)
 	if err != nil {
@@ -891,9 +902,7 @@ func (m *Manager) trackTxLink(url, msgUUID string) string {
 		return url
 	}
 
-	m.linksMut.Lock()
-	m.links[url] = uu
-	m.linksMut.Unlock()
+	m.links.Add(url, uu)
 
 	return fmt.Sprintf(m.cfg.TxLinkTrackURL, uu, msgUUID)
 }
@@ -968,15 +977,23 @@ func (m *Manager) makeGnericFuncMap() template.FuncMap {
 // attachMedia loads any media/attachments from the media store and attaches
 // the byte blobs to the campaign.
 func (m *Manager) attachMedia(c *models.Campaign) error {
-	// Load any media/attachments.
+	// Idempotent: a campaign whose attachments are already loaded (e.g. a
+	// test send of a running campaign) isn't fetched again.
+	if c == nil || len(c.Attachments) > 0 || len(c.MediaIDs) == 0 {
+		return nil
+	}
+	// Load any media/attachments; assign only a complete set so a failed load
+	// is retried rather than leaving a partial one that looks loaded.
+	loaded := make([]models.Attachment, 0, len(c.MediaIDs))
 	for _, mid := range []int64(c.MediaIDs) {
 		a, err := m.store.GetAttachment(int(mid))
 		if err != nil {
 			return fmt.Errorf("error fetching attachment %d on campaign %s: %v", mid, c.Name, err)
 		}
 
-		c.Attachments = append(c.Attachments, a)
+		loaded = append(loaded, a)
 	}
+	c.Attachments = loaded
 
 	return nil
 }

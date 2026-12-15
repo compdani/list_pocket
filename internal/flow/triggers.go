@@ -153,6 +153,9 @@ func (e *Engine) startFromTrigger(t indexed, env map[string]any, defaultInput an
 
 // resolveWaits completes wait nodes waiting for this event whose match holds.
 func (e *Engine) resolveWaits(name string, payload any) int {
+	if !e.mayHaveWaiters(name) {
+		return 0
+	}
 	waiting, err := e.App.FindRecordsByFilter("flow_node_runs", "status = 'waiting' && waiting_for = {:e}", "created", 0, 0, dbx.Params{"e": name})
 	if err != nil {
 		return 0

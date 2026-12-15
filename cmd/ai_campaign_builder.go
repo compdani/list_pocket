@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -93,8 +94,35 @@ type aiBuilderService struct {
 
 	jobs    map[string]*aiBuilderJob
 	cancels map[string]context.CancelFunc
+	// signals holds one channel per watched job; it is closed (and dropped)
+	// whenever the job changes, waking every SSE stream watching it.
+	signals map[string]chan struct{}
 	queue   chan string
 	mu      sync.RWMutex
+}
+
+// notifyLocked wakes watchers of a job. s.mu must be held for writing.
+func (s *aiBuilderService) notifyLocked(id string) {
+	if ch, ok := s.signals[id]; ok {
+		close(ch)
+		delete(s.signals, id)
+	}
+}
+
+// Watch returns a channel closed on the job's next change. Take it before
+// reading the job so no update between the read and the wait is missed.
+func (s *aiBuilderService) Watch(id string) <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.signals == nil {
+		s.signals = map[string]chan struct{}{}
+	}
+	ch, ok := s.signals[id]
+	if !ok {
+		ch = make(chan struct{})
+		s.signals[id] = ch
+	}
+	return ch
 }
 
 type loggerLike interface {
@@ -107,6 +135,15 @@ func (s *aiBuilderService) logf(format string, v ...any) {
 	}
 }
 
+const (
+	// aiBuilderWorkers generations run at once; each mostly waits on the provider.
+	aiBuilderWorkers = 4
+	// Finished jobs are kept this long so clients can fetch the result...
+	aiBuilderJobTTL = 30 * time.Minute
+	// ...and at most this many jobs are kept in memory overall.
+	aiBuilderMaxJobs = 256
+)
+
 func newAIBuilderService(provider aiBuilderProvider, log loggerLike) *aiBuilderService {
 	s := &aiBuilderService{
 		log:      log,
@@ -115,8 +152,39 @@ func newAIBuilderService(provider aiBuilderProvider, log loggerLike) *aiBuilderS
 		cancels:  map[string]context.CancelFunc{},
 		queue:    make(chan string, 128),
 	}
-	go s.worker()
+	for i := 0; i < aiBuilderWorkers; i++ {
+		go s.worker()
+	}
 	return s
+}
+
+func aiBuilderJobDone(status string) bool {
+	return status == aiBuilderStatusSuccess || status == aiBuilderStatusFailed || status == aiBuilderStatusCanceled
+}
+
+// evictJobsLocked drops finished jobs past their TTL and, if still over the
+// cap, the oldest finished ones. Queued/running jobs are never evicted.
+// s.mu must be held.
+func (s *aiBuilderService) evictJobsLocked(now time.Time) {
+	var finished []*aiBuilderJob
+	for id, job := range s.jobs {
+		if !aiBuilderJobDone(job.Status) {
+			continue
+		}
+		if now.Sub(job.UpdatedAt) > aiBuilderJobTTL {
+			delete(s.jobs, id)
+			s.notifyLocked(id)
+			continue
+		}
+		finished = append(finished, job)
+	}
+	if over := len(s.jobs) - aiBuilderMaxJobs; over > 0 && len(finished) > 0 {
+		sort.Slice(finished, func(i, j int) bool { return finished[i].UpdatedAt.Before(finished[j].UpdatedAt) })
+		for i := 0; i < over && i < len(finished); i++ {
+			delete(s.jobs, finished[i].ID)
+			s.notifyLocked(finished[i].ID)
+		}
+	}
 }
 
 func (s *aiBuilderService) Submit(req aiBuilderGenerateReq) (*aiBuilderJob, error) {
@@ -141,6 +209,7 @@ func (s *aiBuilderService) Submit(req aiBuilderGenerateReq) (*aiBuilderJob, erro
 	}
 
 	s.mu.Lock()
+	s.evictJobsLocked(now)
 	s.jobs[job.ID] = job
 	s.mu.Unlock()
 
@@ -158,8 +227,14 @@ func (s *aiBuilderService) Submit(req aiBuilderGenerateReq) (*aiBuilderJob, erro
 
 	select {
 	case s.queue <- job.ID:
+		s.mu.RLock()
+		defer s.mu.RUnlock()
 		return cloneAIBuilderJob(job), nil
 	default:
+		s.mu.Lock()
+		delete(s.jobs, job.ID)
+		s.notifyLocked(job.ID)
+		s.mu.Unlock()
 		return nil, errors.New("AI generation queue is full, please try again")
 	}
 }
@@ -191,6 +266,7 @@ func (s *aiBuilderService) Cancel(id string) (*aiBuilderJob, error) {
 		job.Progress = 100
 		job.Error = "generation cancelled"
 		job.UpdatedAt = time.Now().UTC()
+		s.notifyLocked(id)
 		s.logf("ai builder job canceled while queued id=%s", id)
 		return cloneAIBuilderJob(job), nil
 	case aiBuilderStatusRunning:
@@ -201,6 +277,7 @@ func (s *aiBuilderService) Cancel(id string) (*aiBuilderJob, error) {
 		job.Progress = 100
 		job.Error = "generation cancelled"
 		job.UpdatedAt = time.Now().UTC()
+		s.notifyLocked(id)
 		s.logf("ai builder job cancel signal sent id=%s", id)
 		return cloneAIBuilderJob(job), nil
 	default:
@@ -228,8 +305,11 @@ func (s *aiBuilderService) runJob(jobID string) {
 	job.Status = aiBuilderStatusRunning
 	job.Progress = 30
 	job.UpdatedAt = time.Now().UTC()
-	rawReq := make([]byte, len(job.RequestRaw))
-	copy(rawReq, job.RequestRaw)
+	s.notifyLocked(jobID)
+	// The request (with any base64 attachments) is only needed once; drop
+	// it from the job so it isn't retained for the job's lifetime.
+	rawReq := job.RequestRaw
+	job.RequestRaw = nil
 	s.mu.Unlock()
 
 	var req aiBuilderGenerateReq
@@ -279,6 +359,7 @@ func (s *aiBuilderService) runJob(jobID string) {
 	job.Result = res
 	job.Error = ""
 	job.UpdatedAt = time.Now().UTC()
+	s.notifyLocked(jobID)
 	s.logf("ai builder job succeeded id=%s elapsed_ms=%d subject_len=%d preheader_len=%d body_len=%d",
 		jobID,
 		time.Since(start).Milliseconds(),
@@ -304,6 +385,7 @@ func (s *aiBuilderService) failJob(jobID string, err error) {
 	job.Progress = 100
 	job.Error = err.Error()
 	job.UpdatedAt = time.Now().UTC()
+	s.notifyLocked(jobID)
 }
 
 func cloneAIBuilderJob(in *aiBuilderJob) *aiBuilderJob {
@@ -371,11 +453,21 @@ func validateAIBuilderStatusAttachments(req *aiBuilderGenerateReq) error {
 		if raw == "" {
 			return fmt.Errorf("status attachment %d: empty data", i+1)
 		}
-		decoded, err := base64.StdEncoding.DecodeString(raw)
-		if err != nil {
+		// Size from the encoded length first, then validate by streaming the
+		// decode to io.Discard instead of allocating the decoded bytes.
+		n := base64DecodedLen(raw)
+		if n > aiBuilderMaxStatusAttachmentBytes {
+			return fmt.Errorf("status attachment %d exceeds max size (%d MiB)", i+1, aiBuilderMaxStatusAttachmentBytes>>20)
+		}
+		if total+n > aiBuilderMaxStatusAttachmentsTotal {
+			return fmt.Errorf("status attachments exceed combined max size (%d MiB)", aiBuilderMaxStatusAttachmentsTotal>>20)
+		}
+		if len(raw)%4 != 0 {
 			return fmt.Errorf("status attachment %d: invalid base64", i+1)
 		}
-		n := len(decoded)
+		if _, err := io.Copy(io.Discard, base64.NewDecoder(base64.StdEncoding, strings.NewReader(raw))); err != nil {
+			return fmt.Errorf("status attachment %d: invalid base64", i+1)
+		}
 		if n > aiBuilderMaxStatusAttachmentBytes {
 			return fmt.Errorf("status attachment %d exceeds max size (%d MiB)", i+1, aiBuilderMaxStatusAttachmentBytes>>20)
 		}
@@ -390,6 +482,17 @@ func validateAIBuilderStatusAttachments(req *aiBuilderGenerateReq) error {
 		a.MimeType = mime
 	}
 	return nil
+}
+
+// base64DecodedLen is the exact decoded size of padded standard base64.
+func base64DecodedLen(s string) int {
+	n := len(s) / 4 * 3
+	if strings.HasSuffix(s, "==") {
+		n -= 2
+	} else if strings.HasSuffix(s, "=") {
+		n--
+	}
+	return n
 }
 
 func normalizeAIBuilderStatusMIME(filename, declared string) string {
@@ -857,10 +960,11 @@ func (a *App) StreamAICampaignBuilderJob(re *pbcore.RequestEvent) error {
 	res.WriteHeader(http.StatusOK)
 	flushResponse(res)
 
-	lastSig := ""
-	lastHeartbeat := time.Now()
-	ticker := time.NewTicker(500 * time.Millisecond)
-	defer ticker.Stop()
+	// Push updates as the job changes instead of polling: the first snapshot
+	// goes out immediately, then each change signal triggers a re-read. The
+	// ticker only sends keep-alives for proxies that close idle streams.
+	heartbeat := time.NewTicker(15 * time.Second)
+	defer heartbeat.Stop()
 
 	sendJob := func(job *aiBuilderJob) error {
 		payload, err := json.Marshal(job)
@@ -874,42 +978,45 @@ func (a *App) StreamAICampaignBuilderJob(re *pbcore.RequestEvent) error {
 		return nil
 	}
 
+	lastSig := ""
 	for {
-		select {
-		case <-req.Context().Done():
+		changed := a.aiBuilder.Watch(jobID)
+		job, ok := a.aiBuilder.Get(jobID)
+		if !ok {
 			return nil
-		case <-ticker.C:
-			job, ok := a.aiBuilder.Get(jobID)
-			if !ok {
+		}
+
+		sig := fmt.Sprintf("%s|%d|%s", job.Status, job.Progress, strings.TrimSpace(job.Error))
+		if job.Status == aiBuilderStatusSuccess {
+			sig = sig + fmt.Sprintf("|%d", len(job.Result.Body))
+		}
+		if sig != lastSig {
+			lastSig = sig
+			if err := sendJob(job); err != nil {
 				return nil
 			}
+		}
 
-			sig := fmt.Sprintf("%s|%d|%s", job.Status, job.Progress, strings.TrimSpace(job.Error))
-			if job.Status == aiBuilderStatusSuccess {
-				sig = sig + fmt.Sprintf("|%d", len(job.Result.Body))
+		if aiBuilderJobDone(job.Status) {
+			if _, err := fmt.Fprint(res, "event: done\ndata: {}\n\n"); err != nil {
+				return nil
 			}
-			if sig != lastSig {
-				lastSig = sig
-				if err := sendJob(job); err != nil {
-					return nil
-				}
-			}
+			flushResponse(res)
+			return nil
+		}
 
-			// Keep connection alive for proxies that close idle streams.
-			if time.Since(lastHeartbeat) >= 15*time.Second {
+	wait:
+		for {
+			select {
+			case <-req.Context().Done():
+				return nil
+			case <-changed:
+				break wait
+			case <-heartbeat.C:
 				if _, err := fmt.Fprint(res, ": keep-alive\n\n"); err != nil {
 					return nil
 				}
 				flushResponse(res)
-				lastHeartbeat = time.Now()
-			}
-
-			if job.Status == aiBuilderStatusSuccess || job.Status == aiBuilderStatusFailed || job.Status == aiBuilderStatusCanceled {
-				if _, err := fmt.Fprint(res, "event: done\ndata: {}\n\n"); err != nil {
-					return nil
-				}
-				flushResponse(res)
-				return nil
 			}
 		}
 	}

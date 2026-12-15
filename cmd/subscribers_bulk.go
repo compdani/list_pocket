@@ -62,7 +62,7 @@ func (a *App) BulkUpdateSubscribers(re *pbcore.RequestEvent) error {
 		return err
 	}
 
-	subs, _, err := a.core.LookupSubscribersByEmailsForBulk(emails)
+	subs, skipped, err := a.core.LookupSubscribersByEmailsForBulk(emails)
 	if err != nil {
 		return err
 	}
@@ -76,8 +76,10 @@ func (a *App) BulkUpdateSubscribers(re *pbcore.RequestEvent) error {
 		}
 	}
 
-	result, err := a.core.BulkUpdateSubscribersByEmail(
-		emails,
+	// Reuse the subscribers resolved for the permission check.
+	result, err := a.core.BulkUpdateResolvedSubscribers(
+		subs,
+		skipped,
 		req.TagsAdd,
 		req.TagsRemove,
 		listRemove,
@@ -94,9 +96,7 @@ func (a *App) BulkUpdateSubscribers(re *pbcore.RequestEvent) error {
 	}
 
 	if resultMatchedOrChanged(result) {
-		if err := a.core.RefreshMatViews(true); err != nil {
-			lo.Printf("error refreshing slow query cache: %v", err)
-		}
+		a.refreshMatViewsAsync()
 	}
 
 	return okJSON(re, bulkContactResp{
@@ -162,9 +162,7 @@ func (a *App) BulkAddSubscribers(re *pbcore.RequestEvent) error {
 	}
 
 	if bulkAddChanged(result) {
-		if err := a.core.RefreshMatViews(true); err != nil {
-			lo.Printf("error refreshing slow query cache: %v", err)
-		}
+		a.refreshMatViewsAsync()
 	}
 
 	return okJSON(re, bulkContactResp{
@@ -282,4 +280,15 @@ func resultMatchedOrChanged(result corepkg.BulkUpdateResult) bool {
 
 func bulkAddChanged(result subimporter.BulkUpsertResult) bool {
 	return result.Created > 0 || result.Updated > 0 || result.TagsUpdated > 0 || result.ListsRemoved > 0 || result.ListsUpdated > 0
+}
+
+// refreshMatViewsAsync recomputes the cached counts in the background so bulk
+// responses don't wait on the aggregate queries. Concurrent refreshes are
+// coalesced inside RefreshMatViews.
+func (a *App) refreshMatViewsAsync() {
+	go func() {
+		if err := a.core.RefreshMatViews(true); err != nil {
+			lo.Printf("error refreshing slow query cache: %v", err)
+		}
+	}()
 }

@@ -5,7 +5,7 @@
 </template>
 
 <script>
-import Chart from 'chart.js/auto';
+import Chart from '../utils/chartjs';
 
 const transitionMarkerPlugin = {
   id: 'transition-marker',
@@ -199,11 +199,17 @@ export default {
         break;
     }
 
-    const conf = { ...def, data: this.$props.data };
+    // Copy the options so a click handler never leaks into the shared defaults.
+    const conf = { ...def, options: { ...def.options }, data: this.$props.data };
     if (this.$props.onClick) {
       conf.options.onClick = this.$props.onClick;
     }
     this.chart = new Chart(ctx, conf);
+  },
+
+  beforeUnmount() {
+    this.chart?.destroy();
+    this.chart = null;
   },
 };
 </script>

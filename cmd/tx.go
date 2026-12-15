@@ -28,6 +28,8 @@ func (a *App) SendTxMessage(re *pbcore.RequestEvent) error {
 		if form == nil {
 			return apperr.BadRequest(a.i18n.Ts("globals.messages.invalidFields", "name", "multipart form"))
 		}
+		// Parts over the in-memory limit are spooled to temp files.
+		defer form.RemoveAll()
 
 		data, ok := form.Value["data"]
 		if !ok || len(data) != 1 {
@@ -45,9 +47,8 @@ func (a *App) SendTxMessage(re *pbcore.RequestEvent) error {
 			if err != nil {
 				return apperr.Internal(a.i18n.Ts("globals.messages.invalidFields", "name", fmt.Sprintf("file: %s", err.Error())))
 			}
-			defer file.Close()
-
 			b, err := io.ReadAll(file)
+			file.Close() // per file, not deferred to the end of the handler
 			if err != nil {
 				return apperr.Internal(a.i18n.Ts("globals.messages.invalidFields", "name", fmt.Sprintf("file: %s", err.Error())))
 			}

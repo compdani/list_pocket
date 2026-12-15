@@ -62,6 +62,7 @@ func TestResetUsesNativeTokenAndRequiresLogin(t *testing.T) {
 	a.cfg = &Config{FromEmail: "admin@example.com"}
 	capture := &resetMailCapture{}
 	a.emailMsgr = capture
+	a.bgMail = &bgMailer{} // exercise the async path; forgot() drains it
 	oldTemplates := notifs.Tpls
 	t.Cleanup(func() { notifs.Tpls = oldTemplates })
 	notifs.Tpls, err = parseTemplatesFS(initTplFuncs(a.i18n, a.urlCfg), os.DirFS(".."), "static/email-templates/*.html")
@@ -73,7 +74,9 @@ func TestResetUsesNativeTokenAndRequiresLogin(t *testing.T) {
 		e.Request = httptest.NewRequest("POST", "/mailapi/auth/forgot", strings.NewReader(`{"email":"alice@example.com"}`))
 		e.Request.Header.Set("Content-Type", "application/json")
 		e.Response = httptest.NewRecorder()
-		return a.AuthForgotPassword(e)
+		err := a.AuthForgotPassword(e)
+		a.waitBackgroundMail()
+		return err
 	}
 	if err := forgot(); err != nil {
 		t.Fatal(err)

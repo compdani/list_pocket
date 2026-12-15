@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dop251/goja"
@@ -27,7 +28,49 @@ var codeOptionalGlobals = []string{"item", "index", "loop"}
 // compileCode wraps a code node's source in a function, so it can use return. The source
 // starts on the wrapper's first line, which keeps line numbers in errors right.
 func compileCode(src string) (*goja.Program, error) {
-	return goja.Compile("code", "(function () {"+src+"\n})", false)
+	if p := programCache.get(src); p != nil {
+		return p, nil
+	}
+	p, err := goja.Compile("code", "(function () {"+src+"\n})", false)
+	if err != nil {
+		return nil, err
+	}
+	programCache.put(src, p)
+	return p, nil
+}
+
+// maxCachedPrograms bounds compiled code nodes kept in memory. A goja.Program
+// is immutable and safe to run in many runtimes at once.
+const maxCachedPrograms = 256
+
+var programCache = &codeProgramCache{m: map[string]*goja.Program{}}
+
+// codeProgramCache is a small FIFO-evicting cache keyed by source text.
+type codeProgramCache struct {
+	mu    sync.Mutex
+	m     map[string]*goja.Program
+	order []string
+}
+
+func (c *codeProgramCache) get(src string) *goja.Program {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.m[src]
+}
+
+func (c *codeProgramCache) put(src string, p *goja.Program) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, ok := c.m[src]; ok {
+		return
+	}
+	if len(c.order) >= maxCachedPrograms {
+		oldest := c.order[0]
+		c.order = c.order[1:]
+		delete(c.m, oldest)
+	}
+	c.m[src] = p
+	c.order = append(c.order, src)
 }
 
 // runCode runs a code node's source in a new VM with the run data as globals. The VM has

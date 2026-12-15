@@ -28,7 +28,14 @@ type Events struct {
 	subs        map[string]chan Event
 	publishHook func(Event) error
 	sync.RWMutex
+
+	errOnce  sync.Once
+	errQueue chan Event
 }
+
+// errQueueSize bounds error-log events waiting to be broadcast. When full,
+// further error lines are dropped from the stream (they are still logged).
+const errQueueSize = 256
 
 // New returns a new instance of Events.
 func New() *Events {
@@ -71,11 +78,14 @@ func (ev *Events) Publish(e Event) error {
 	}
 	ev.Unlock()
 
+	// A slow subscriber only misses this event; it must not stop delivery to
+	// everyone else or to the publish hook.
+	dropped := 0
 	for _, ch := range chans {
 		select {
 		case ch <- e:
 		default:
-			return fmt.Errorf("event queue full for type: %s", e.Type)
+			dropped++
 		}
 	}
 
@@ -85,6 +95,9 @@ func (ev *Events) Publish(e Event) error {
 		}
 	}
 
+	if dropped > 0 {
+		return fmt.Errorf("event queue full for type %s on %d subscriber(s)", e.Type, dropped)
+	}
 	return nil
 }
 
@@ -105,19 +118,32 @@ type wri struct {
 }
 
 func (w *wri) Write(b []byte) (n int, err error) {
-	// Only broadcast error messages.
+	// Report the whole line as written either way: io.MultiWriter treats a
+	// short count as io.ErrShortWrite and would stop writing to later sinks.
 	if !bytes.Contains(b, []byte("error")) {
-		return 0, nil
+		return len(b), nil
 	}
 
-	w.ev.Publish(Event{
-		Type:    TypeError,
-		Message: string(b),
-	})
+	// Hand off to the broadcaster without blocking: the logger's mutex is
+	// held during Write, and broadcasting (SSE fan-out, publish hook) must
+	// never run under it. string(b) copies, as the logger reuses b.
+	select {
+	case w.ev.errQueue <- Event{Type: TypeError, Message: string(b)}:
+	default:
+	}
 
 	return len(b), nil
 }
 
+// ErrWriter returns a writer that streams error log lines as events.
 func (ev *Events) ErrWriter() io.Writer {
+	ev.errOnce.Do(func() {
+		ev.errQueue = make(chan Event, errQueueSize)
+		go func() {
+			for e := range ev.errQueue {
+				_ = ev.Publish(e)
+			}
+		}()
+	})
 	return &wri{ev: ev}
 }

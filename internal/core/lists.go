@@ -83,7 +83,13 @@ func (c *Core) ResolveListRecordIDs(listIDs []int) ([]string, error) {
 
 // GetLists gets all lists optionally filtered by type and status.
 func (c *Core) GetLists(typ, status string, getAll bool, permittedIDs []int) ([]models.List, error) {
-	return c.getListsSQLite(typ, status, getAll, permittedIDs)
+	return c.getListsSQLite(typ, status, getAll, permittedIDs, true)
+}
+
+// GetListsMinimal is GetLists without subscriber counts (zero), for pickers
+// and public forms that never show them.
+func (c *Core) GetListsMinimal(typ, status string, getAll bool, permittedIDs []int) ([]models.List, error) {
+	return c.getListsSQLite(typ, status, getAll, permittedIDs, false)
 }
 
 // QueryLists gets multiple lists based on multiple query params. Along with the  paginated and sliced
@@ -97,7 +103,7 @@ func (c *Core) GetList(recordID, uuid string) (models.List, error) {
 	return c.getListSQLite(recordID, uuid)
 }
 
-func (c *Core) getListsSQLite(typ, status string, getAll bool, permittedIDs []int) ([]models.List, error) {
+func (c *Core) getListsSQLite(typ, status string, getAll bool, permittedIDs []int, withCounts bool) ([]models.List, error) {
 	query := `
 	SELECT
 		l.rowid AS id,
@@ -144,6 +150,9 @@ func (c *Core) getListsSQLite(typ, status string, getAll bool, permittedIDs []in
 	}
 
 	out := sqliteListRowsToModels(rows)
+	if !withCounts {
+		return out, nil
+	}
 	if err := c.attachListSubscriberCounts(out); err != nil {
 		c.log.Printf("error fetching list subscriber counts: %v", err)
 		return nil, apperr.Internal(c.i18n.Ts("globals.messages.errorFetching", "name", "{globals.terms.lists}", "error", dbErr(err)))

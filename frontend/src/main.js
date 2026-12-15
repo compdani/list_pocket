@@ -127,10 +127,23 @@ function normalizeLocaleMessages(messages, referenceMessages = {}) {
   }));
 }
 
+// Boot loads English twice (the auth-page preload, then the configured
+// locale's fallback), so share one in-flight/settled request per locale.
+// Failed requests are forgotten so a later call can retry.
+const langRequests = new Map();
+function fetchLang(locale) {
+  if (!langRequests.has(locale)) {
+    const req = api.getLang(locale);
+    langRequests.set(locale, req);
+    req.catch(() => langRequests.delete(locale));
+  }
+  return langRequests.get(locale);
+}
+
 async function loadLocaleMessages(locale) {
   const [localeResult, defaultLocaleResult] = await Promise.allSettled([
-    api.getLang(locale),
-    locale === 'en' ? Promise.resolve(null) : api.getLang('en'),
+    fetchLang(locale),
+    locale === 'en' ? Promise.resolve(null) : fetchLang('en'),
   ]);
 
   if (localeResult.status !== 'fulfilled') {

@@ -171,7 +171,7 @@ func (s *Sender) Send(req Request) (models.TransactionalMessage, error) {
 	if !usingInlineTemplate && strings.TrimSpace(req.ContentTpl) != "" {
 		renderTpl.Body = renderTpl.Body + `{{ define "content" }}` + req.ContentTpl + `{{ end }}`
 	}
-	if err := renderTpl.Compile(models.TxAliasTemplateFuncs(s.Manager.TxTemplateFuncs(&record), sub, &tx)); err != nil {
+	if err := compileTpl(&renderTpl, models.TxAliasTemplateFuncs(s.Manager.TxTemplateFuncs(&record), sub, &tx)); err != nil {
 		return models.TransactionalMessage{}, err
 	}
 	if err := tx.Render(sub, &renderTpl); err != nil {

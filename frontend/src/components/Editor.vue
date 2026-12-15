@@ -559,27 +559,31 @@ export default {
     aiSessionKey() {
       return `campaign:${this.id || 'new'}`;
     },
+
+    modelMeta() {
+      const v = this.modelValue;
+      return v ? { contentType: v.contentType, templateId: v.templateId } : null;
+    },
   },
 
   watch: {
-    modelValue: {
-      deep: true,
-      handler(val) {
-        if (!val) {
-          return;
-        }
+    // Only the content type and template id are read here, so watch just
+    // those instead of deep-traversing the whole campaign on every keystroke.
+    modelMeta(val) {
+      if (!val) {
+        return;
+      }
 
-        if (val.contentType && val.contentType !== this.contentTypeSel) {
-          this.contentTypeSel = val.contentType;
-          if (this.isGuardedType(val.contentType)) {
-            this.isTypeSelectorLocked = true;
-          }
+      if (val.contentType && val.contentType !== this.contentTypeSel) {
+        this.contentTypeSel = val.contentType;
+        if (this.isGuardedType(val.contentType)) {
+          this.isTypeSelectorLocked = true;
         }
+      }
 
-        if (val.templateId !== this.templateId) {
-          this.templateId = val.templateId;
-        }
-      },
+      if (val.templateId !== this.templateId) {
+        this.templateId = val.templateId;
+      }
     },
 
     validTemplates() {

@@ -18,7 +18,7 @@ anything here. This file covers only how List Pocket extends and hosts the two e
 2. **Import by package name**: `agent-panel/element` (panel class, `h`, `icon`) and
    `agent-panel/page-element` (page class). These define no tags. Never import the
    package's files by path.
-3. **Register the tags with Vue's compiler.** `vite.config.js` lists `agent-panel`,
+3. **Register the tags with Vue's compiler.** `vite.config.mjs` lists `agent-panel`,
    `agent-page`, `lp-agent-panel` and `lp-agent-page` in
    `compilerOptions.isCustomElement`. A new custom-element tag must be added there.
 4. **Shared behaviour goes in `lp-agent-common.js` (element theme/cards),

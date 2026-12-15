@@ -1,8 +1,10 @@
 import vue from '@vitejs/plugin-vue';
 import { defineConfig, loadEnv } from 'vite';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import vuetify from 'vite-plugin-vuetify';
 
-const path = require('path');
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // https://vitejs.dev/config/
 export default defineConfig(({ _, mode }) => {
@@ -42,6 +44,11 @@ export default defineConfig(({ _, mode }) => {
             if (id.includes('grapesjs')) {
               return 'grapesjs';
             }
+            // Language packs are imported on demand by CodeEditor; forcing them
+            // into the shared chunk would load every grammar up front anyway.
+            if (id.includes('@codemirror/lang-')) {
+              return undefined;
+            }
             if (id.includes('@codemirror') || id.includes('/codemirror/')) {
               return 'codemirror';
             }
@@ -55,9 +62,6 @@ export default defineConfig(({ _, mode }) => {
             }
             if (id.includes('chart.js') || id.includes('vue-chartjs')) {
               return 'charts';
-            }
-            if (id.includes('vuetify')) {
-              return 'vuetify';
             }
             return undefined;
           },

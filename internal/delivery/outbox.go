@@ -64,19 +64,49 @@ func (o *Outbox) Enqueue(key string, msg models.Message) (*core.Record, error) {
 func (o *Outbox) Register() { o.Queue.Handle(JobKind, o.dispatch) }
 
 // Recover also requeues ambiguous interrupted attempts so they can be classified.
+// Only ids are read: the message payload can be large.
 func (o *Outbox) Recover() error {
-	records, err := o.App.FindRecordsByFilter("flow_deliveries", "status = 'queued' || status = 'sending'", "", 0, 0)
-	if err != nil {
+	var ids []string
+	if err := o.App.DB().Select("id").From("flow_deliveries").
+		Where(dbx.In("status", "queued", "sending")).Column(&ids); err != nil {
 		return err
 	}
-	for _, rec := range records {
-		if err := o.Queue.Enqueue(JobKind, rec.Id, nil, time.Time{}); err != nil {
+	for _, id := range ids {
+		if err := o.Queue.Enqueue(JobKind, id, nil, time.Time{}); err != nil {
 			return err
 		}
 	}
 	return nil
 }
+
+// deliveryStatus reads just a delivery's status, without its message payload.
+func (o *Outbox) deliveryStatus(id string) (string, error) {
+	var status string
+	err := o.App.DB().Select("status").From("flow_deliveries").Where(dbx.HashExp{"id": id}).Row(&status)
+	return status, err
+}
+
+// txMessageID reads the transactional message id stored in a delivery's
+// payload without decoding the whole message.
+func (o *Outbox) txMessageID(id string) (string, error) {
+	var txID string
+	err := o.App.DB().NewQuery(`SELECT COALESCE(json_extract(message, '$.TxMessage.id'), '') FROM flow_deliveries WHERE id = {:id}`).
+		Bind(dbx.Params{"id": id}).Row(&txID)
+	return txID, err
+}
+
 func (o *Outbox) dispatch(ctx context.Context, job queue.Job) error {
+	status, err := o.deliveryStatus(job.Target)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	switch status {
+	case "sent", "ambiguous", "failed":
+		return nil
+	}
 	rec, err := o.App.FindRecordById("flow_deliveries", job.Target)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
@@ -90,7 +120,7 @@ func (o *Outbox) dispatch(ctx context.Context, job queue.Job) error {
 	case "sending":
 		rec.Set("status", "ambiguous")
 		rec.Set("error", "Previous delivery attempt has an unknown provider outcome; manual reconciliation required")
-		return o.saveReceipt(rec)
+		return o.saveReceiptLookup(rec)
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -98,6 +128,10 @@ func (o *Outbox) dispatch(ctx context.Context, job queue.Job) error {
 	var msg models.Message
 	if err := rec.UnmarshalJSONField("message", &msg); err != nil {
 		return err
+	}
+	txID := ""
+	if msg.TxMessage != nil {
+		txID = msg.TxMessage.RecordID
 	}
 	rec.Set("status", "sending")
 	if err := o.App.Save(rec); err != nil {
@@ -108,7 +142,7 @@ func (o *Outbox) dispatch(ctx context.Context, job queue.Job) error {
 		if errors.Is(err, models.ErrNotAttempted) {
 			rec.Set("status", "queued")
 			rec.Set("error", err.Error())
-			if saveErr := o.saveReceipt(rec); saveErr != nil {
+			if saveErr := o.saveReceipt(rec, txID); saveErr != nil {
 				return saveErr
 			}
 			return err
@@ -118,11 +152,21 @@ func (o *Outbox) dispatch(ctx context.Context, job queue.Job) error {
 	} else {
 		rec.Set("status", "sent")
 	}
-	return o.saveReceipt(rec)
+	return o.saveReceipt(rec, txID)
 }
 
 // FinalizeDead persists a terminal receipt before the queue drops exhausted work.
 func (o *Outbox) FinalizeDead(job queue.Job, cause error) error {
+	status, err := o.deliveryStatus(job.Target)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if status == "sent" || status == "ambiguous" || status == "failed" {
+		return nil
+	}
 	rec, err := o.App.FindRecordById("flow_deliveries", job.Target)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
@@ -130,7 +174,7 @@ func (o *Outbox) FinalizeDead(job queue.Job, cause error) error {
 	if err != nil {
 		return err
 	}
-	status := rec.GetString("status")
+	status = rec.GetString("status")
 	if status == "sent" || status == "ambiguous" || status == "failed" {
 		return nil
 	}
@@ -140,27 +184,33 @@ func (o *Outbox) FinalizeDead(job queue.Job, cause error) error {
 		rec.Set("status", "failed")
 	}
 	rec.Set("error", cause.Error())
-	return o.saveReceipt(rec)
+	return o.saveReceiptLookup(rec)
+}
+
+// saveReceiptLookup is saveReceipt for paths that haven't decoded the message.
+// A failed delivery with an unreadable payload still saves its receipt.
+func (o *Outbox) saveReceiptLookup(rec *core.Record) error {
+	txID, err := o.txMessageID(rec.Id)
+	if err != nil {
+		if rec.GetString("status") != "failed" {
+			return err
+		}
+		txID = ""
+	}
+	return o.saveReceipt(rec, txID)
 }
 
 // Receipt and transactional-message projection commit together on every path,
 // including dead-letter finalization and recovery of an interrupted attempt.
-func (o *Outbox) saveReceipt(rec *core.Record) error {
+func (o *Outbox) saveReceipt(rec *core.Record, txMessageID string) error {
 	return o.App.RunInTransaction(func(tx core.App) error {
 		if err := tx.Save(rec); err != nil {
 			return err
 		}
-		var msg models.Message
-		if err := rec.UnmarshalJSONField("message", &msg); err != nil {
-			if rec.GetString("status") == "failed" {
-				return nil
-			}
-			return err
-		}
-		if msg.TxMessage == nil {
+		if txMessageID == "" {
 			return nil
 		}
-		record, err := tx.FindRecordById("transactional_messages", msg.TxMessage.RecordID)
+		record, err := tx.FindRecordById("transactional_messages", txMessageID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}

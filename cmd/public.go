@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/compdani/list_pocket/internal/captcha"
+	"github.com/compdani/list_pocket/internal/core"
 	"github.com/compdani/list_pocket/internal/i18n"
 	"github.com/compdani/list_pocket/internal/manager"
 	"github.com/compdani/list_pocket/internal/notifs"
@@ -162,7 +163,7 @@ func (t *tplRenderer) Render(w io.Writer, name string, data any) error {
 // required to submit a subscription.
 func (a *App) GetPublicLists(re *pbcore.RequestEvent) error {
 	// Get all public lists.
-	lists, err := a.core.GetLists(models.ListTypePublic, models.ListStatusActive, true, nil)
+	lists, err := a.core.GetListsMinimal(models.ListTypePublic, models.ListStatusActive, true, nil)
 	if err != nil {
 		return apperr.BadRequest(a.i18n.T("public.errorFetchingLists"))
 	}
@@ -218,8 +219,8 @@ func (a *App) ViewCampaignMessage(re *pbcore.RequestEvent) error {
 			makeMsgTpl(a.i18n.T("public.errorTitle"), "", a.i18n.Ts("public.errorFetchingCampaign")))
 	}
 
-	// Compile the template.
-	if err := camp.CompileTemplate(a.manager.TemplateFuncs(&camp)); err != nil {
+	// Compile the template (cached across requests).
+	if err := a.compileCampaignCached(&camp, false); err != nil {
 		a.log.Printf("error compiling template: %v", err)
 		return renderTpl(re, http.StatusInternalServerError, tplMessage,
 			makeMsgTpl(a.i18n.T("public.errorTitle"), "", a.i18n.Ts("public.errorFetchingCampaign")))
@@ -247,7 +248,7 @@ func (a *App) SubscriptionPage(re *pbcore.RequestEvent) error {
 	}
 
 	// Get the subscriber from the DB.
-	s, err := a.core.GetSubscriber(0, subUUID, "")
+	s, err := a.requestSubscriber(re, subUUID)
 	if err != nil {
 		return renderTpl(re, http.StatusInternalServerError, tplMessage,
 			makeMsgTpl(a.i18n.T("public.errorTitle"), "", a.i18n.Ts("public.errorProcessingRequest")))
@@ -351,7 +352,7 @@ func (a *App) SubscriptionPrefs(re *pbcore.RequestEvent) error {
 	}
 
 	// Get the subscriber from the DB.
-	sub, err := a.core.GetSubscriber(0, subUUID, "")
+	sub, err := a.requestSubscriber(re, subUUID)
 	if err != nil {
 		return renderTpl(re, http.StatusInternalServerError, tplMessage,
 			makeMsgTpl(a.i18n.T("public.errorTitle"), "", a.i18n.Ts("globals.messages.pFound",
@@ -476,7 +477,7 @@ func (a *App) SubscriptionFormPage(re *pbcore.RequestEvent) error {
 	}
 
 	// Get all public lists from the DB.
-	lists, err := a.core.GetLists(models.ListTypePublic, models.ListStatusActive, true, nil)
+	lists, err := a.core.GetListsMinimal(models.ListTypePublic, models.ListStatusActive, true, nil)
 	if err != nil {
 		return renderTpl(re, http.StatusInternalServerError, tplMessage,
 			makeMsgTpl(a.i18n.T("public.errorTitle"), "", a.i18n.Ts("public.errorFetchingLists")))
@@ -643,9 +644,10 @@ func (a *App) RegisterCampaignView(re *pbcore.RequestEvent) error {
 	// Exclude dummy hits from template previews.
 	campKey := publicCampKey(re)
 	if campKey != dummyUUID && campKey != models.PreviewTrackingRecordID {
-		if err := a.core.RegisterCampaignView(campKey, subKey, trackingOpenEvent(re)); err != nil {
-			a.log.Printf("error registering campaign view: %s", err)
-		}
+		event := trackingOpenEvent(re)
+		a.trackWrite(func() (*core.PendingWrite, error) {
+			return a.core.PrepareCampaignView(campKey, subKey, event)
+		}, "error registering campaign view: %s")
 	}
 
 	re.Response.Header().Set("Cache-Control", "no-cache")
@@ -686,9 +688,10 @@ func (a *App) RegisterTxMessageView(re *pbcore.RequestEvent) error {
 		return writeBlob(re, http.StatusOK, "image/png", pixelPNG)
 	}
 
-	if err := a.core.RegisterTransactionalMessageView(pathParam(re, "msgUUID"), trackingOpenEvent(re)); err != nil {
-		a.log.Printf("error registering transactional message view: %s", err)
-	}
+	msgUUID, event := pathParam(re, "msgUUID"), trackingOpenEvent(re)
+	a.trackWrite(func() (*core.PendingWrite, error) {
+		return a.core.PrepareTransactionalMessageView(msgUUID, event)
+	}, "error registering transactional message view: %s")
 
 	re.Response.Header().Set("Cache-Control", "no-cache")
 	return writeBlob(re, http.StatusOK, "image/png", pixelPNG)
@@ -728,8 +731,10 @@ func (a *App) SelfExportSubscriberData(re *pbcore.RequestEvent) error {
 	subject, body := notifs.GetTplSubject(a.i18n.Ts("email.data.title"), msg.Bytes())
 
 	// E-mail the data as a JSON attachment to the subscriber.
+	// The export is built synchronously (errors above still show an error
+	// page); only the SMTP send happens in the background.
 	const fname = "data.json"
-	if err := a.emailMsgr.Push(models.Message{
+	exportMsg := models.Message{
 		From:    a.cfg.FromEmail,
 		To:      []string{data.Email},
 		Subject: subject,
@@ -741,11 +746,13 @@ func (a *App) SelfExportSubscriberData(re *pbcore.RequestEvent) error {
 				Header:  manager.MakeAttachmentHeader(fname, "base64", "application/json"),
 			},
 		},
-	}); err != nil {
-		a.log.Printf("error e-mailing subscriber profile: %s", err)
-		return renderTpl(re, http.StatusInternalServerError, tplMessage,
-			makeMsgTpl(a.i18n.T("public.errorTitle"), "", a.i18n.Ts("public.errorProcessingRequest")))
 	}
+	emailMsgr := a.emailMsgr
+	a.sendMailAsync(func() {
+		if err := emailMsgr.Push(exportMsg); err != nil {
+			a.log.Printf("error e-mailing subscriber profile: %s", err)
+		}
+	})
 
 	return renderTpl(re, http.StatusOK, tplMessage,
 		makeMsgTpl(a.i18n.T("public.dataSentTitle"), "", a.i18n.T("public.dataSent")))

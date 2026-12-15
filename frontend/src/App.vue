@@ -215,7 +215,7 @@
       </div>
     </v-overlay>
 
-    <AIAssistantChat v-if="$root.isLoaded && !isAuthPage" />
+    <AIAssistantChat v-if="hasOpenedAssistant && $root.isLoaded && !isAuthPage" />
     <confirm-dialog />
 
     <v-snackbar-queue
@@ -228,7 +228,7 @@
 </template>
 
 <script>
-import { computed, ref } from 'vue';
+import { computed, defineAsyncComponent, ref } from 'vue';
 import { mapState } from 'vuex';
 import { useDisplay, useTheme } from 'vuetify';
 import { saveThemeChoice, storedThemeChoice } from './plugins/vuetify';
@@ -236,7 +236,9 @@ import logoLight from './assets/logo.svg';
 import logoDark from './assets/logo-dark.svg';
 import { uris } from './constants';
 import { pb } from './api';
-import AIAssistantChat from './components/AIAssistantChat.vue';
+// The assistant (agent panel, chat client, review UI) is only loaded the
+// first time it is opened, keeping it out of the initial bundle.
+const AIAssistantChat = defineAsyncComponent(() => import('./components/AIAssistantChat.vue'));
 import { assistantContext } from './assistant/context';
 import Navigation from './components/Navigation.vue';
 import ConfirmDialog from './components/ConfirmDialog.vue';
@@ -291,6 +293,7 @@ export default {
       railBeforeAI: undefined,
       eventsTopic: 'events/error',
       toastQueue,
+      hasOpenedAssistant: assistantContext.open,
     };
   },
 
@@ -339,6 +342,10 @@ export default {
   },
 
   watch: {
+    'assistantContext.open': function onAssistantOpen(open) {
+      if (open) this.hasOpenedAssistant = true;
+    },
+
     $route: {
       immediate: true,
       handler(to) {

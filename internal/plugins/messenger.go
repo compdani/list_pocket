@@ -44,7 +44,11 @@ func (m *Messenger) Push(msg models.Message) error {
 		return models.ErrUnsendableDestination
 	}
 
-	res, err := p.call(context.Background(), func(v *vm) (goja.Value, error) {
+	// Bound the wait for a free VM like webhooks and tools do, so a saturated
+	// plugin can't park campaign workers (and shutdown) indefinitely.
+	ctx, cancel := contextWithTimeout(context.Background(), acquireTimeout+p.timeout)
+	defer cancel()
+	res, err := p.call(ctx, func(v *vm) (goja.Value, error) {
 		handler := v.channels[m.channel]
 		send, _ := goja.AssertFunction(handler.Get("send"))
 		return send(handler, v.rt.ToValue(messageView(msg, to)))

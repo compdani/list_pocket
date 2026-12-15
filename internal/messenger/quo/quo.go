@@ -161,6 +161,13 @@ type Messenger struct {
 	loadSettings func() models.TextMessagingSettings
 	throttleMu   sync.Mutex
 	lastSend     time.Time
+	// cooldownUntil holds sends back after the provider rate-limited us.
+	cooldownUntil time.Time
+
+	// lifecycle is cancelled by Close so throttle waits never outlive the messenger.
+	lifecycleOnce sync.Once
+	lifecycle     context.Context
+	stop          context.CancelFunc
 
 	clientMu  sync.Mutex
 	http      *http.Client
@@ -242,45 +249,92 @@ func (m *Messenger) Push(msg models.Message) error {
 		return errors.New("empty message body")
 	}
 
+	base := m.lifecycleCtx()
 	for _, part := range parts {
-		m.throttleSend()
-		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		if err := m.throttleSend(base); err != nil {
+			return err
+		}
+		ctx, cancel := context.WithTimeout(base, 45*time.Second)
 		sendErr := c.SendText(ctx, to, []byte(part))
 		cancel()
 		if sendErr != nil {
+			var rl *RateLimitError
+			if errors.As(sendErr, &rl) {
+				m.noteRateLimit(rl.RetryAfter)
+			}
 			return sendErr
 		}
 	}
 	return nil
 }
 
-func (m *Messenger) throttleSend() {
-	lim := m.loadSettings().SendLimits
+func (m *Messenger) lifecycleCtx() context.Context {
+	m.lifecycleOnce.Do(func() {
+		m.lifecycle, m.stop = context.WithCancel(context.Background())
+	})
+	return m.lifecycle
+}
+
+// noteRateLimit pauses later sends for the provider's Retry-After (or a short
+// default) instead of sleeping inside the failed request.
+func (m *Messenger) noteRateLimit(retryAfter time.Duration) {
+	if retryAfter <= 0 {
+		retryAfter = time.Second
+	}
 	m.throttleMu.Lock()
-	now := time.Now()
-	if lim.MinDelayMS > 0 && !m.lastSend.IsZero() {
-		d := time.Duration(lim.MinDelayMS) * time.Millisecond
-		if since := now.Sub(m.lastSend); since < d {
-			wait := d - since
-			m.throttleMu.Unlock()
-			time.Sleep(wait)
-			m.throttleMu.Lock()
-			now = time.Now()
-		}
+	if until := time.Now().Add(retryAfter); until.After(m.cooldownUntil) {
+		m.cooldownUntil = until
 	}
-	if lim.MaxMessagesPerSecond > 0 {
-		minGap := time.Second / time.Duration(lim.MaxMessagesPerSecond)
-		if minGap > 0 && !m.lastSend.IsZero() {
-			if since := now.Sub(m.lastSend); since < minGap {
-				m.throttleMu.Unlock()
-				time.Sleep(minGap - since)
-				m.throttleMu.Lock()
-			}
-		}
-	}
-	m.lastSend = time.Now()
 	m.throttleMu.Unlock()
 }
 
+// throttleSend waits for the configured send spacing and any rate-limit
+// cooldown. It returns early with ctx's error when the messenger closes.
+func (m *Messenger) throttleSend(ctx context.Context) error {
+	lim := m.loadSettings().SendLimits
+	m.throttleMu.Lock()
+	defer m.throttleMu.Unlock()
+	for {
+		now := time.Now()
+		var wait time.Duration
+		if m.cooldownUntil.After(now) {
+			wait = m.cooldownUntil.Sub(now)
+		}
+		if !m.lastSend.IsZero() {
+			since := now.Sub(m.lastSend)
+			if lim.MinDelayMS > 0 {
+				if d := time.Duration(lim.MinDelayMS) * time.Millisecond; since < d {
+					wait = max(wait, d-since)
+				}
+			}
+			if lim.MaxMessagesPerSecond > 0 {
+				if minGap := time.Second / time.Duration(lim.MaxMessagesPerSecond); minGap > 0 && since < minGap {
+					wait = max(wait, minGap-since)
+				}
+			}
+		}
+		if wait <= 0 {
+			m.lastSend = now
+			return nil
+		}
+		m.throttleMu.Unlock()
+		t := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			m.throttleMu.Lock()
+			return ctx.Err()
+		case <-t.C:
+		}
+		m.throttleMu.Lock()
+	}
+}
+
 func (m *Messenger) Flush() error { return nil }
-func (m *Messenger) Close() error { return nil }
+
+// Close interrupts any send waiting on throttling or a rate-limit cooldown.
+func (m *Messenger) Close() error {
+	m.lifecycleCtx()
+	m.stop()
+	return nil
+}

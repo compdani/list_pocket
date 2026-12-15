@@ -57,9 +57,61 @@ type Engine struct {
 	Notify func(run *core.Record, message string)
 
 	mu       sync.Mutex
-	runLocks map[string]*sync.Mutex
+	runLocks map[string]*runLock
 	cancels  map[string]context.CancelFunc
 	triggers *triggerIndex
+
+	defsMu sync.RWMutex
+	defs   map[defKey]*Definition
+
+	// waitEvents holds every event name a wait node may be waiting on: seeded
+	// by Recover and added to whenever a wait starts. Events outside it can't
+	// resolve a wait, so Emit skips the flow_node_runs query for them (record
+	// change events fire on every save). Names are never removed, which keeps
+	// it race-free; it only grows with distinct wait event names.
+	waitEventsMu     sync.RWMutex
+	waitEvents       map[string]struct{}
+	waitEventsSeeded bool
+}
+
+func (e *Engine) noteWaitEvent(name string) {
+	e.waitEventsMu.Lock()
+	if e.waitEvents == nil {
+		e.waitEvents = map[string]struct{}{}
+	}
+	e.waitEvents[name] = struct{}{}
+	e.waitEventsMu.Unlock()
+}
+
+// mayHaveWaiters reports whether a wait could be pending on this event.
+// Until Recover has seeded the set from the database it answers true.
+func (e *Engine) mayHaveWaiters(name string) bool {
+	e.waitEventsMu.RLock()
+	defer e.waitEventsMu.RUnlock()
+	if !e.waitEventsSeeded {
+		return true
+	}
+	_, ok := e.waitEvents[name]
+	return ok
+}
+
+// seedWaitEvents loads the event names of waits persisted before a restart.
+func (e *Engine) seedWaitEvents() error {
+	var names []string
+	if err := e.App.DB().NewQuery(`SELECT DISTINCT waiting_for FROM flow_node_runs
+		WHERE status = {:s} AND waiting_for != ''`).Bind(dbx.Params{"s": StatusWaiting}).Column(&names); err != nil {
+		return err
+	}
+	e.waitEventsMu.Lock()
+	if e.waitEvents == nil {
+		e.waitEvents = map[string]struct{}{}
+	}
+	for _, n := range names {
+		e.waitEvents[n] = struct{}{}
+	}
+	e.waitEventsSeeded = true
+	e.waitEventsMu.Unlock()
+	return nil
 }
 
 func NewEngine(app core.App, runner *agent.Runner, presets PresetSource, q *queue.Queue) *Engine {
@@ -69,7 +121,7 @@ func NewEngine(app core.App, runner *agent.Runner, presets PresetSource, q *queu
 		Tools:    runner.Tools,
 		Presets:  presets,
 		Queue:    q,
-		runLocks: map[string]*sync.Mutex{},
+		runLocks: map[string]*runLock{},
 		cancels:  map[string]context.CancelFunc{},
 		triggers: &triggerIndex{},
 	}
@@ -96,15 +148,35 @@ func NewEngine(app core.App, runner *agent.Runner, presets PresetSource, q *queu
 	return e
 }
 
-func (e *Engine) runLock(id string) *sync.Mutex {
+// runLock serializes Advance per run. Entries are reference-counted and
+// removed when the last holder releases, so the map doesn't grow with every
+// run ever advanced.
+type runLock struct {
+	sync.Mutex
+	refs int
+}
+
+// lockRun acquires the run's lock and returns its release function.
+func (e *Engine) lockRun(id string) func() {
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	l, ok := e.runLocks[id]
 	if !ok {
-		l = &sync.Mutex{}
+		l = &runLock{}
 		e.runLocks[id] = l
 	}
-	return l
+	l.refs++
+	e.mu.Unlock()
+
+	l.Lock()
+	return func() {
+		l.Unlock()
+		e.mu.Lock()
+		l.refs--
+		if l.refs == 0 {
+			delete(e.runLocks, id)
+		}
+		e.mu.Unlock()
+	}
 }
 
 // --- starting runs ---
@@ -129,12 +201,40 @@ func (e *Engine) PublishedDefinition(wf *core.Record) (*Definition, int, error) 
 	return d, v, err
 }
 
+// maxCachedDefinitions bounds the published-definition cache.
+const maxCachedDefinitions = 512
+
+type defKey struct {
+	workflow string
+	version  int
+}
+
+// definitionAt loads a published version. Published versions are immutable,
+// so decoded definitions are cached by (workflow, version) and must be
+// treated as read-only by callers.
 func (e *Engine) definitionAt(workflowID string, version int) (*Definition, error) {
+	key := defKey{workflowID, version}
+	e.defsMu.RLock()
+	d, ok := e.defs[key]
+	e.defsMu.RUnlock()
+	if ok {
+		return d, nil
+	}
 	vr, err := e.App.FindFirstRecordByFilter("flow_versions", "workflow = {:w} && version = {:v}", dbx.Params{"w": workflowID, "v": version})
 	if err != nil {
 		return nil, fmt.Errorf("workflow version %d not found", version)
 	}
-	return DecodeDefinition(vr.Get("definition"))
+	d, err = DecodeDefinition(vr.Get("definition"))
+	if err != nil {
+		return nil, err
+	}
+	e.defsMu.Lock()
+	if e.defs == nil || len(e.defs) >= maxCachedDefinitions {
+		e.defs = map[defKey]*Definition{}
+	}
+	e.defs[key] = d
+	e.defsMu.Unlock()
+	return d, nil
 }
 
 // runDefinition returns the definition a run executes: its snapshot for
@@ -268,9 +368,7 @@ func (e *Engine) depth(runID string) int {
 // stops at waiting nodes, and finishes the run when every path is done.
 // It is idempotent: completed node runs are replayed from storage.
 func (e *Engine) Advance(ctx context.Context, runID string) error {
-	l := e.runLock(runID)
-	l.Lock()
-	defer l.Unlock()
+	defer e.lockRun(runID)()
 
 	run, err := e.App.FindRecordById("flow_runs", runID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -433,6 +531,9 @@ func (e *Engine) Cancel(runID string) error {
 // Recover queues every unfinished run (on serve), so runs interrupted by a
 // restart continue and waiting runs get their wake-ups rescheduled.
 func (e *Engine) Recover() error {
+	if err := e.seedWaitEvents(); err != nil {
+		return err
+	}
 	runs, err := e.App.FindRecordsByFilter("flow_runs", "status = 'queued' || status = 'running' || status = 'waiting'", "", 0, 0)
 	if err != nil {
 		return err
@@ -471,6 +572,7 @@ type runState struct {
 	items  map[int]map[string]any  // per-item body outputs
 	vars   map[int]map[string]any  // set node variables by item; -1 is the main path
 	output any                     // set by a main-path end node
+	input  any                     // the run's decoded "input", read once in loadState
 }
 
 func nrKey(node string, idx int) string { return fmt.Sprintf("%s|%d", node, idx) }
@@ -481,6 +583,8 @@ func (e *Engine) loadState(run *core.Record, def *Definition) (*runState, error)
 		return nil, err
 	}
 	st := &runState{e: e, run: run, def: def, nrs: map[string]*core.Record{}, main: map[string]any{}, items: map[int]map[string]any{}, vars: map[int]map[string]any{}}
+	// Decoded once instead of on every expression environment.
+	_ = run.UnmarshalJSONField("input", &st.input)
 	for _, r := range recs {
 		st.nrs[nrKey(r.GetString("node_id"), r.GetInt("item_index"))] = r
 	}
@@ -547,10 +651,8 @@ func (st *runState) env(idx int, item any) map[string]any {
 	for k, v := range st.vars[idx] {
 		vars[k] = v
 	}
-	var input any
-	_ = st.run.UnmarshalJSONField("input", &input)
 	env := map[string]any{
-		"input": input,
+		"input": st.input,
 		"nodes": nodes,
 		"vars":  vars,
 		"run":   map[string]any{"id": st.run.Id, "source": st.run.GetString("source")},
@@ -1135,6 +1237,9 @@ func (st *runState) execWait(n *Node, nr *core.Record, env map[string]any) (any,
 		nr.Set("wake_at", wake.UTC())
 	}
 	if w.Event != "" {
+		// Registered before the node run is saved, so an event emitted after
+		// the save always reaches resolveWaits.
+		st.e.noteWaitEvent(w.Event)
 		nr.Set("waiting_for", w.Event)
 		// Snapshot what match expressions may reference.
 		nr.Set("input", map[string]any{"match_env": map[string]any{"input": env["input"], "nodes": env["nodes"], "item": env["item"]}})

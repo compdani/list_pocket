@@ -109,7 +109,7 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import { agentPost } from '../../agent/client';
 import {
   diffNodes, lineDiff, pluginAddons, pluginFileChanges, proposalInfo,
@@ -117,7 +117,8 @@ import {
 import { sameDefinition } from '../../utils/flowGraph.mjs';
 import EmailBodyFrame from '../EmailBodyFrame.vue';
 import JsonField from '../flow/JsonField.vue';
-import FlowPreview from './FlowPreview.vue';
+// The flow canvas (vue-flow) only loads for workflow proposals.
+const FlowPreview = defineAsyncComponent(() => import('./FlowPreview.vue'));
 
 const props = defineProps({
   part: { type: Object, required: true },

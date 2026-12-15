@@ -3,6 +3,7 @@ package campaignledger
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"testing"
 	"time"
 
@@ -989,5 +990,28 @@ func TestResumeInterruptedBackfill(t *testing.T) {
 	}
 	if ran, err := BackfillIfEmpty(db, 1, "c"); err != nil || ran {
 		t.Fatalf("completed ledger reran=%v err=%v", ran, err)
+	}
+}
+
+func TestMarkSentBatchOnlyInflight(t *testing.T) {
+	db := newTestLedgerDB(t)
+	campRec := "camp_rec_1"
+	mustExec(t, db, `INSERT INTO campaigns (id, type, status) VALUES (?, 'broadcast', 'running')`, campRec)
+	for i, st := range []string{"inflight", "inflight", "pending", "inflight"} {
+		sub := fmt.Sprintf("sub_rec_%d", i)
+		mustExec(t, db, `INSERT INTO subscribers (id, uuid, email, status) VALUES (?, ?, ?, 'enabled')`, sub, fmt.Sprintf("u%d", i), fmt.Sprintf("%d@b.c", i))
+		mustExec(t, db, `INSERT INTO campaign_send_ledger (id, campaign_id, subscriber_id, status, created, updated) VALUES (?, ?, ?, ?, '2026-01-01', '2026-01-01')`, fmt.Sprintf("l%d", i), campRec, sub, st)
+	}
+	// sub_rec_3 is inflight but not in the batch; sub_rec_2 is pending.
+	if err := MarkSentBatch(db, campRec, []string{"sub_rec_0", "sub_rec_1", "sub_rec_2"}); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"sub_rec_0": "sent", "sub_rec_1": "sent", "sub_rec_2": "pending", "sub_rec_3": "inflight"}
+	for sub, w := range want {
+		var st string
+		mustGet(t, db, &st, `SELECT status FROM campaign_send_ledger WHERE subscriber_id = ?`, sub)
+		if st != w {
+			t.Fatalf("%s status = %q, want %q", sub, st, w)
+		}
 	}
 }

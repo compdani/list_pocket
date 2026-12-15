@@ -23,7 +23,7 @@ func registerDocsRoutes(se *pbcore.ServeEvent, ko *config.Conf) {
 				e.Response.Header().Set("Content-Type", "application/yaml; charset=utf-8")
 				http.ServeFile(e.Response, e.Request, openAPI)
 				return nil
-			})
+			}).Bind(compressMiddleware())
 			se.Router.GET("/swagger", func(e *pbcore.RequestEvent) error {
 				http.Redirect(e.Response, e.Request, "/swagger/", http.StatusMovedPermanently)
 				return nil
@@ -81,7 +81,7 @@ func registerDocsRoutes(se *pbcore.ServeEvent, ko *config.Conf) {
 		}
 		http.ServeFile(e.Response, e.Request, fullPath)
 		return nil
-	})
+	}).Bind(compressMiddleware())
 }
 
 func safeJoinUnderDir(base, rel string) string {

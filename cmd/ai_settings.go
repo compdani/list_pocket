@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"golang.org/x/sync/singleflight"
 	"time"
 
 	"ganigeorgiev.com/pocketbase/pocketbase"
@@ -62,6 +64,8 @@ type chatgptService struct {
 
 	modelsMu sync.Mutex
 	models   map[string]cachedAIModels
+	// modelsFlight deduplicates concurrent /models fetches per provider.
+	modelsFlight singleflight.Group
 }
 
 type chatgptFlow struct {
@@ -343,6 +347,22 @@ func (a *App) aiProviderModels(ctx context.Context, provider string, refresh boo
 	if ok && !refresh && time.Since(cached.at) < aiModelsCacheFor {
 		return cached
 	}
+	// Concurrent callers for the same provider share one upstream fetch. The
+	// fetch runs under the first caller's context so shutdown can cancel it;
+	// a caller that is still live when a shared fetch was cancelled under
+	// someone else fetches for itself.
+	v, err, _ := c.modelsFlight.Do(provider, func() (any, error) {
+		out := a.fetchAIProviderModels(ctx, provider)
+		return out, ctx.Err()
+	})
+	if err != nil && ctx.Err() == nil {
+		return a.fetchAIProviderModels(ctx, provider)
+	}
+	return v.(cachedAIModels)
+}
+
+func (a *App) fetchAIProviderModels(ctx context.Context, provider string) cachedAIModels {
+	c := a.chatgpt
 	out := cachedAIModels{at: time.Now()}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
@@ -437,14 +457,23 @@ func parseReasoningLevels(v any) []string {
 func (a *App) GetAgentModels(re *pbcore.RequestEvent) error {
 	refresh := queryParam(re, "refresh") == "1"
 	provider, model := a.aiResolver().DefaultChoice()
-	providers := []map[string]any{}
-	for _, p := range []struct{ name, label string }{{llm.ProviderChatGPT, "ChatGPT plan"}, {llm.ProviderAPI, "API key"}} {
-		list := a.aiProviderModels(re.Request.Context(), p.name, refresh)
-		models := list.models
+	choices := []struct{ name, label string }{{llm.ProviderChatGPT, "ChatGPT plan"}, {llm.ProviderAPI, "API key"}}
+	// Fetch every provider's list at once instead of one after another.
+	lists := make([]cachedAIModels, len(choices))
+	var wg sync.WaitGroup
+	for i, p := range choices {
+		wg.Go(func() {
+			lists[i] = a.aiProviderModels(re.Request.Context(), p.name, refresh)
+		})
+	}
+	wg.Wait()
+	providers := make([]map[string]any, 0, len(choices))
+	for i, p := range choices {
+		models := lists[i].models
 		if models == nil {
 			models = []aiModel{}
 		}
-		providers = append(providers, map[string]any{"name": p.name, "label": p.label, "models": models, "error": list.err})
+		providers = append(providers, map[string]any{"name": p.name, "label": p.label, "models": models, "error": lists[i].err})
 	}
 	if refresh {
 		// Both lists above are fresh, so Reload reads them from the cache.

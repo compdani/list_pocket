@@ -127,7 +127,7 @@ func (a *App) GetServerConfig(re *pbcore.RequestEvent) error {
 
 	out.MediaProvider = a.cfg.MediaUpload.Provider
 
-	settings, err := a.core.GetSettings()
+	settings, err := cachedAppSettings(a.pb, a.core.GetSettings)
 	if err != nil {
 		return err
 	}
@@ -156,7 +156,7 @@ func (a *App) GetServerConfig(re *pbcore.RequestEvent) error {
 	}
 
 	// Language list.
-	langList, err := getI18nLangList(a.fs)
+	langList, err := a.langs.langs(a.fs)
 	if err != nil {
 		return apperr.Internal(fmt.Sprintf("Error loading language list: %v", err))
 	}
@@ -168,7 +168,7 @@ func (a *App) GetServerConfig(re *pbcore.RequestEvent) error {
 	}
 	// Quo is registered at startup when configured; also expose it here when typed settings
 	// enable SMS so the admin UI can offer SMS campaigns after saving without relying on a stale boot slice.
-	if s := a.loadTextMessagingSettings(); s.QuoProvider() != nil && s.QuoProvider().Enabled && strings.TrimSpace(s.QuoProvider().APIKey) != "" {
+	if s := deliverySMS(a.pb); s.QuoProvider() != nil && s.QuoProvider().Enabled && strings.TrimSpace(s.QuoProvider().APIKey) != "" {
 		hasQuo := false
 		for _, name := range out.Messengers {
 			if name == models.CampaignMessengerQuo {
@@ -181,7 +181,7 @@ func (a *App) GetServerConfig(re *pbcore.RequestEvent) error {
 		}
 	}
 	// WhatsApp is always registered, but it's only offered once it's set up.
-	if wa := loadWhatsAppSettingsFromPB(a.pb); wa.Configured() {
+	if wa := deliveryWhatsApp(a.pb); wa.Configured() {
 		out.WhatsApp = &whatsAppConfig{
 			Provider:     wa.Provider,
 			Capabilities: whatsapp.NewProvider(wa, nil).Capabilities(),

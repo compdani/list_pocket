@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	pbcore "ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/list_pocket/internal/apperr"
+	"github.com/compdani/list_pocket/internal/paginator"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -24,10 +25,21 @@ type campArchive struct {
 	URL       string    `json:"url"`
 }
 
+// archivePaginator is used by the public, unauthenticated archive routes:
+// per_page=all is not honored and page sizes are capped.
+var archivePaginator = paginator.New(paginator.Opt{
+	DefaultPerPage: 20,
+	MaxPerPage:     50,
+	NumPageNums:    10,
+	AllowAll:       false,
+})
+
+func (a *App) publicPaginator() *paginator.Paginator { return archivePaginator }
+
 // GetCampaignArchives renders the public campaign archives page.
 func (a *App) GetCampaignArchives(re *pbcore.RequestEvent) error {
 	// Get archives from the DB.
-	pg := a.pg.NewFromURL(re.Request.URL.Query())
+	pg := a.publicPaginator().NewFromURL(re.Request.URL.Query())
 	camps, total, err := a.getCampaignArchives(pg.Offset, pg.Limit, false)
 	if err != nil {
 		return err
@@ -53,7 +65,7 @@ func (a *App) GetCampaignArchives(re *pbcore.RequestEvent) error {
 // GetCampaignArchivesFeed renders the public campaign archives RSS feed.
 func (a *App) GetCampaignArchivesFeed(re *pbcore.RequestEvent) error {
 	var (
-		pg              = a.pg.NewFromURL(re.Request.URL.Query())
+		pg              = a.publicPaginator().NewFromURL(re.Request.URL.Query())
 		showFullContent = a.cfg.EnablePublicArchiveRSSContent
 	)
 
@@ -99,7 +111,7 @@ func (a *App) GetCampaignArchivesFeed(re *pbcore.RequestEvent) error {
 // CampaignArchivesPage renders the public campaign archives page.
 func (a *App) CampaignArchivesPage(re *pbcore.RequestEvent) error {
 	// Get archives from the DB.
-	pg := a.pg.NewFromURL(re.Request.URL.Query())
+	pg := a.publicPaginator().NewFromURL(re.Request.URL.Query())
 	out, total, err := a.getCampaignArchives(pg.Offset, pg.Limit, false)
 	if err != nil {
 		return err
@@ -154,7 +166,7 @@ func (a *App) CampaignArchivePage(re *pbcore.RequestEvent) error {
 	}
 
 	// "Compile" the campaign template with appropriate data.
-	out, err := a.compileArchiveCampaigns([]models.Campaign{pubCamp})
+	out, err := a.compileArchiveCampaigns([]models.Campaign{pubCamp}, true)
 	if err != nil {
 		return renderTpl(re, http.StatusInternalServerError, tplMessage,
 			makeMsgTpl(a.i18n.T("public.errorTitle"), "", a.i18n.Ts("public.errorFetchingCampaign")))
@@ -191,12 +203,12 @@ func (a *App) CampaignArchivePageLatest(re *pbcore.RequestEvent) error {
 
 // getCampaignArchives fetches the public campaign archives from the DB.
 func (a *App) getCampaignArchives(offset, limit int, renderBody bool) ([]campArchive, int, error) {
-	pubCamps, total, err := a.core.GetArchivedCampaigns(offset, limit)
+	pubCamps, total, err := a.core.GetArchivedCampaigns(offset, limit, renderBody)
 	if err != nil {
 		return []campArchive{}, total, apperr.Internal(a.i18n.T("public.errorFetchingCampaign"))
 	}
 
-	msgs, err := a.compileArchiveCampaigns(pubCamps)
+	msgs, err := a.compileArchiveCampaigns(pubCamps, renderBody)
 	if err != nil {
 		return []campArchive{}, total, err
 	}
@@ -235,7 +247,8 @@ func (a *App) getCampaignArchives(offset, limit int, renderBody bool) ([]campArc
 }
 
 // compileArchiveCampaigns compiles the campaign template with the subscriber data.
-func (a *App) compileArchiveCampaigns(camps []models.Campaign) ([]manager.CampaignMessage, error) {
+// Without renderBody only the subject is compiled, since the body isn't shown.
+func (a *App) compileArchiveCampaigns(camps []models.Campaign, renderBody bool) ([]manager.CampaignMessage, error) {
 
 	var (
 		b   = bytes.Buffer{}
@@ -243,7 +256,7 @@ func (a *App) compileArchiveCampaigns(camps []models.Campaign) ([]manager.Campai
 	)
 	for _, c := range camps {
 		camp := c
-		if err := camp.CompileTemplate(a.manager.TemplateFuncs(&camp)); err != nil {
+		if err := a.compileCampaignCached(&camp, !renderBody); err != nil {
 			a.log.Printf("error compiling template: %v", err)
 			return nil, apperr.Internal(a.i18n.T("public.errorFetchingCampaign"))
 		}

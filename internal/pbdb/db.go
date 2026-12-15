@@ -161,3 +161,23 @@ func (d *DB) Query(query string, args ...any) (*sql.Rows, error) {
 func (d *DB) QueryRow(query string, args ...any) *sql.Row {
 	return d.pick(query).QueryRow(query, args...)
 }
+
+// The *Context variants below shadow the embedded writer's methods so helpers
+// such as sqlx.GetContext / sqlx.SelectContext (which take a QueryerContext)
+// also route read-only SQL to the concurrent pool.
+
+func (d *DB) QueryxContext(ctx context.Context, query string, args ...any) (*sqlx.Rows, error) {
+	return d.pick(query).QueryxContext(ctx, query, args...)
+}
+
+func (d *DB) QueryRowxContext(ctx context.Context, query string, args ...any) *sqlx.Row {
+	return d.pick(query).QueryRowxContext(ctx, query, args...)
+}
+
+func (d *DB) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	return d.pick(query).QueryContext(ctx, query, args...)
+}
+
+func (d *DB) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	return d.pick(query).QueryRowContext(ctx, query, args...)
+}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -109,6 +110,8 @@ func (a *App) initFlows(passive bool) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	a.flows.cancel = cancel
+	// Background agent runs end with the workflow engine.
+	runner.Ctx = ctx
 	if err := outbox.Recover(); err != nil {
 		a.log.Printf("workflow delivery recovery: %v", err)
 	}
@@ -260,37 +263,131 @@ func exportRecords(recs []*pbcore.Record) []map[string]any {
 	return out
 }
 
+// findRecordsLite loads records without the named (large) columns. The
+// skipped fields export as their zero value, so callers should drop them.
+func (a *App) findRecordsLite(collection string, exclude []string, where dbx.Expression, orderBy string, limit int) ([]*pbcore.Record, error) {
+	col, err := a.pb.FindCachedCollectionByNameOrId(collection)
+	if err != nil {
+		return nil, err
+	}
+	skip := make(map[string]bool, len(exclude))
+	for _, name := range exclude {
+		skip[name] = true
+	}
+	cols := make([]string, 0, len(col.Fields))
+	for _, f := range col.Fields {
+		if !skip[f.GetName()] {
+			cols = append(cols, "[["+col.Name+"."+f.GetName()+"]]")
+		}
+	}
+	q := a.pb.RecordQuery(col).Select(cols...)
+	if where != nil {
+		q.AndWhere(where)
+	}
+	if orderBy != "" {
+		q.OrderBy(orderBy)
+	}
+	if limit > 0 {
+		q.Limit(int64(limit))
+	}
+	recs := []*pbcore.Record{}
+	if err := q.All(&recs); err != nil {
+		return nil, err
+	}
+	return recs, nil
+}
+
 func (a *App) flowSummary(wf *pbcore.Record) map[string]any {
-	out := wf.PublicExport()
-	delete(out, "draft")
-	var last struct {
+	return a.flowSummaries([]*pbcore.Record{wf})[0]
+}
+
+// flowSummaries exports workflows with their latest run and pending approval
+// count, using one query for each instead of two per workflow.
+func (a *App) flowSummaries(wfs []*pbcore.Record) []map[string]any {
+	out := make([]map[string]any, 0, len(wfs))
+	if len(wfs) == 0 {
+		return out
+	}
+	ids := make([]any, 0, len(wfs))
+	for _, wf := range wfs {
+		ids = append(ids, wf.Id)
+	}
+
+	type lastRun struct {
+		Workflow string `db:"workflow"`
 		ID       string `db:"id"`
 		Status   string `db:"status"`
 		Created  string `db:"created"`
 		Finished string `db:"finished"`
 	}
-	if err := a.pb.DB().NewQuery("SELECT id, status, created, finished FROM flow_runs WHERE workflow = {:w} ORDER BY created DESC LIMIT 1").
-		Bind(dbx.Params{"w": wf.Id}).One(&last); err == nil {
-		out["last_run"] = map[string]any{"id": last.ID, "status": last.Status, "created": last.Created, "finished": last.Finished}
+	var lasts []lastRun
+	_ = a.pb.DB().Select("r.workflow", "r.id", "r.status", "r.created", "r.finished").
+		From("flows f").
+		InnerJoin("flow_runs r", dbx.NewExp("r.id = (SELECT id FROM flow_runs WHERE workflow = f.id ORDER BY created DESC LIMIT 1)")).
+		Where(dbx.In("f.id", ids...)).
+		All(&lasts)
+	lastBy := make(map[string]lastRun, len(lasts))
+	for _, l := range lasts {
+		lastBy[l.Workflow] = l
 	}
-	var pending int
-	_ = a.pb.DB().NewQuery(`SELECT COUNT(*) FROM flow_approvals a JOIN flow_node_runs n ON a.node_run = n.id JOIN flow_runs r ON n.workflow_run = r.id
-		WHERE r.workflow = {:w} AND a.status = 'pending'`).Bind(dbx.Params{"w": wf.Id}).Row(&pending)
-	out["pending_approvals"] = pending
+
+	type pendingRow struct {
+		Workflow string `db:"workflow"`
+		N        int    `db:"n"`
+	}
+	var pendings []pendingRow
+	_ = a.pb.DB().Select("r.workflow", "COUNT(*) AS n").
+		From("flow_approvals a").
+		InnerJoin("flow_node_runs n", dbx.NewExp("a.node_run = n.id")).
+		InnerJoin("flow_runs r", dbx.NewExp("n.workflow_run = r.id")).
+		Where(dbx.And(dbx.HashExp{"a.status": "pending"}, dbx.In("r.workflow", ids...))).
+		GroupBy("r.workflow").
+		All(&pendings)
+	pendingBy := make(map[string]int, len(pendings))
+	for _, p := range pendings {
+		pendingBy[p.Workflow] = p.N
+	}
+
+	for _, wf := range wfs {
+		row := wf.PublicExport()
+		delete(row, "draft")
+		if last, ok := lastBy[wf.Id]; ok {
+			row["last_run"] = map[string]any{"id": last.ID, "status": last.Status, "created": last.Created, "finished": last.Finished}
+		}
+		row["pending_approvals"] = pendingBy[wf.Id]
+		out = append(out, row)
+	}
 	return out
 }
 
 // GetFlows lists workflows.
 func (a *App) GetFlows(re *pbcore.RequestEvent) error {
-	recs, err := a.pb.FindRecordsByFilter("flows", "", "name", 0, 0)
+	recs, err := a.findRecordsLite("flows", []string{"draft"}, nil, "[[flows.name]] ASC", 0)
 	if err != nil {
 		return apperr.Internal(err.Error())
 	}
-	out := make([]map[string]any, 0, len(recs))
-	for _, r := range recs {
-		out = append(out, a.flowSummary(r))
+	return re.JSON(http.StatusOK, okResp{Data: a.flowSummaries(recs)})
+}
+
+// flowNames maps workflow ids to names in one query.
+func (a *App) flowNames(ids []string) map[string]string {
+	names := make(map[string]string, len(ids))
+	if len(ids) == 0 {
+		return names
 	}
-	return re.JSON(http.StatusOK, okResp{Data: out})
+	args := make([]any, 0, len(ids))
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	var rows []struct {
+		ID   string `db:"id"`
+		Name string `db:"name"`
+	}
+	_ = a.pb.DB().Select("id", "name").From("flows").Where(dbx.In("id", args...)).All(&rows)
+	for _, r := range rows {
+		names[r.ID] = r.Name
+	}
+	return names
 }
 
 // slugRe finds what can't go in a workflow name.
@@ -704,22 +801,31 @@ func (a *App) GetFlowRuns(re *pbcore.RequestEvent) error {
 	if limit < 1 || limit > flowRunListLimit {
 		limit = 50
 	}
-	recs, err := a.pb.FindRecordsByFilter("flow_runs", strings.Join(conds, " && "), "-created", limit, 0, params)
+	var where dbx.Expression
+	if len(conds) > 0 {
+		hash := dbx.HashExp{}
+		if w, ok := params["w"]; ok {
+			hash["flow_runs.workflow"] = w
+		}
+		if st, ok := params["s"]; ok {
+			hash["flow_runs.status"] = st
+		}
+		where = hash
+	}
+	recs, err := a.findRecordsLite("flow_runs", []string{"test_definition"}, where, "[[flow_runs.created]] DESC", limit)
 	if err != nil {
 		return apperr.Internal(err.Error())
 	}
-	names := map[string]string{}
+	wfIDs := make([]string, 0, len(recs))
+	for _, r := range recs {
+		wfIDs = append(wfIDs, r.GetString("workflow"))
+	}
+	names := a.flowNames(wfIDs)
 	out := make([]map[string]any, 0, len(recs))
 	for _, r := range recs {
 		row := r.PublicExport()
 		delete(row, "test_definition")
-		id := r.GetString("workflow")
-		if _, ok := names[id]; !ok {
-			if wf, err := a.pb.FindRecordById("flows", id); err == nil {
-				names[id] = wf.GetString("name")
-			}
-		}
-		row["workflow_name"] = names[id]
+		row["workflow_name"] = names[r.GetString("workflow")]
 		out = append(out, row)
 	}
 	return re.JSON(http.StatusOK, okResp{Data: out})
@@ -736,14 +842,45 @@ func (a *App) GetFlowRun(re *pbcore.RequestEvent) error {
 		return apperr.Internal(err.Error())
 	}
 	nodes := exportRecords(nodeRuns)
-	for i, nr := range nodeRuns {
-		agents, err := a.pb.FindRecordsByFilter("flow_agent_runs", "node_run = {:n}", "created", 0, 0, dbx.Params{"n": nr.Id})
-		if err != nil || len(agents) == 0 {
-			continue
+	if len(nodeRuns) > 0 {
+		// The latest agent run of each node, then its steps, in two queries.
+		nodeIDs := make([]any, 0, len(nodeRuns))
+		for _, nr := range nodeRuns {
+			nodeIDs = append(nodeIDs, nr.Id)
 		}
-		steps, err := a.pb.FindRecordsByFilter("flow_run_steps", "agent_run = {:r}", "seq", 200, 0, dbx.Params{"r": agents[len(agents)-1].Id})
-		if err == nil {
-			nodes[i]["agent_steps"] = exportRecords(steps)
+		var agentRows []struct {
+			ID      string `db:"id"`
+			NodeRun string `db:"node_run"`
+		}
+		_ = a.pb.DB().Select("id", "node_run").From("flow_agent_runs").
+			Where(dbx.In("node_run", nodeIDs...)).OrderBy("created ASC", "rowid ASC").All(&agentRows)
+		latest := map[string]string{} // node run -> agent run
+		for _, ar := range agentRows {
+			latest[ar.NodeRun] = ar.ID
+		}
+		if len(latest) > 0 {
+			agentIDs := make([]any, 0, len(latest))
+			for _, id := range latest {
+				agentIDs = append(agentIDs, id)
+			}
+			stepRecs := []*pbcore.Record{}
+			if err := a.pb.RecordQuery("flow_run_steps").
+				AndWhere(dbx.In("agent_run", agentIDs...)).
+				OrderBy("[[flow_run_steps.agent_run]] ASC", "[[flow_run_steps.seq]] ASC").
+				All(&stepRecs); err == nil {
+				byAgent := map[string][]*pbcore.Record{}
+				for _, st := range stepRecs {
+					ag := st.GetString("agent_run")
+					if len(byAgent[ag]) < 200 {
+						byAgent[ag] = append(byAgent[ag], st)
+					}
+				}
+				for i, nr := range nodeRuns {
+					if ag, ok := latest[nr.Id]; ok {
+						nodes[i]["agent_steps"] = exportRecords(byAgent[ag])
+					}
+				}
+			}
 		}
 	}
 	approvals, _ := a.pb.FindRecordsByFilter("flow_approvals",
@@ -783,16 +920,38 @@ func (a *App) GetFlowApprovals(re *pbcore.RequestEvent) error {
 	if err != nil {
 		return apperr.Internal(err.Error())
 	}
+	approvalIDs := make([]any, 0, len(recs))
+	for _, r := range recs {
+		approvalIDs = append(approvalIDs, r.Id)
+	}
+	type approvalCtx struct {
+		ID           string         `db:"id"`
+		RunID        sql.NullString `db:"run_id"`
+		NodeID       sql.NullString `db:"node_id"`
+		WorkflowName sql.NullString `db:"workflow_name"`
+	}
+	var ctxRows []approvalCtx
+	if len(approvalIDs) > 0 {
+		_ = a.pb.DB().Select("a.id", "n.workflow_run AS run_id", "n.node_id AS node_id", "f.name AS workflow_name").
+			From("flow_approvals a").
+			LeftJoin("flow_node_runs n", dbx.NewExp("n.id = a.node_run")).
+			LeftJoin("flow_runs r", dbx.NewExp("r.id = n.workflow_run")).
+			LeftJoin("flows f", dbx.NewExp("f.id = r.workflow")).
+			Where(dbx.In("a.id", approvalIDs...)).
+			All(&ctxRows)
+	}
+	ctxBy := make(map[string]approvalCtx, len(ctxRows))
+	for _, c := range ctxRows {
+		ctxBy[c.ID] = c
+	}
 	out := make([]map[string]any, 0, len(recs))
 	for _, r := range recs {
 		row := r.PublicExport()
-		if nr, err := a.pb.FindRecordById("flow_node_runs", r.GetString("node_run")); err == nil {
-			row["run_id"] = nr.GetString("workflow_run")
-			row["node_id"] = nr.GetString("node_id")
-			if run, err := a.pb.FindRecordById("flow_runs", nr.GetString("workflow_run")); err == nil {
-				if wf, err := a.pb.FindRecordById("flows", run.GetString("workflow")); err == nil {
-					row["workflow_name"] = wf.GetString("name")
-				}
+		if c, ok := ctxBy[r.Id]; ok && c.RunID.Valid {
+			row["run_id"] = c.RunID.String
+			row["node_id"] = c.NodeID.String
+			if c.WorkflowName.Valid {
+				row["workflow_name"] = c.WorkflowName.String
 			}
 		}
 		out = append(out, row)

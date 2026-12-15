@@ -213,6 +213,7 @@ import {
   channelIcon, defaultReplyChannel, groupByDay, parseStamp, replySubject,
 } from '../utils/crm.mjs';
 import { EMAIL_FORMATS, bodySummary } from '../utils/emailCompose.mjs';
+import { visiblePoll } from '../utils/visiblePoll.mjs';
 
 // It brings every email editor with it, so it loads when it opens.
 const EmailComposeModal = defineAsyncComponent(() => import('./flow/EmailComposeModal.vue'));
@@ -492,10 +493,10 @@ watch(thread, (value, old) => {
 
 onMounted(() => {
   open();
-  timer = setInterval(() => load({ quiet: true }), REFRESH_MS);
+  timer = visiblePoll(() => load({ quiet: true }), REFRESH_MS);
 });
 
-onBeforeUnmount(() => clearInterval(timer));
+onBeforeUnmount(() => timer?.());
 
 defineExpose({ reload: () => load({ quiet: true }) });
 </script>

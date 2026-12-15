@@ -37,8 +37,9 @@ type Core struct {
 	setSettings      func(types.JSONText) error
 	setSettingsByKey func(string, json.RawMessage) error
 
-	stats statsCacheMem
-	roles roleCache
+	stats  statsCacheMem
+	charts dashboardChartsCache
+	roles  roleCache
 }
 
 // Constants represents constant config.

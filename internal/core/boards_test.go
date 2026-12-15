@@ -402,3 +402,39 @@ DROP TABLE IF EXISTS board_card_events;
 DROP TABLE IF EXISTS board_cards;
 DROP TABLE IF EXISTS board_stages;
 DROP TABLE IF EXISTS boards;`
+
+func TestBoardCards_bulkMoveMatchesSequentialMoves(t *testing.T) {
+	c, board := boardsSetup(t)
+	a := crmTestContact(t, c, "a@example.com").RecordID
+	b := crmTestContact(t, c, "b@example.com").RecordID
+	d := crmTestContact(t, c, "d@example.com").RecordID
+	e := crmTestContact(t, c, "e@example.com").RecordID
+
+	boardMove(t, c, board.Key, a, "new", nil)
+	boardMove(t, c, board.Key, b, "won", nil)
+
+	// a is already in "new" (unchanged); b moves across; d and e are new.
+	moves, err := c.MoveBoardCards(board.Key, "new", []string{a, b, d, e, d}, "Sam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(moves) != 3 || moves[0].Subscriber != b || moves[0].PreviousStage != "won" || moves[1].Subscriber != d || moves[2].Subscriber != e {
+		t.Fatalf("moves: %+v", moves)
+	}
+	if got := boardStageCards(t, c, board.Key, "new"); !sameCards(got, []string{e, d, b, a}) {
+		t.Fatalf("got %v", got)
+	}
+	if got := boardStageCards(t, c, board.Key, "won"); len(got) != 0 {
+		t.Fatalf("won should be empty: %v", got)
+	}
+	var events int
+	if err := c.db.Get(&events, `SELECT COUNT(*) FROM board_card_events`); err != nil {
+		t.Fatal(err)
+	}
+	if events != 5 { // 2 setup moves + 3 bulk moves
+		t.Fatalf("events = %d", events)
+	}
+	if moves, err := c.MoveBoardCards(board.Key, "new", []string{a, b}, "Sam"); err != nil || len(moves) != 0 {
+		t.Fatalf("no-op bulk move: %v %v", moves, err)
+	}
+}

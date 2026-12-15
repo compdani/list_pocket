@@ -222,6 +222,7 @@
     @close="onTogglePreview"
   />
   <ai-campaign-builder-dialog
+    v-if="aiDialogLoaded"
     v-model="isAIDialogOpen"
     :context="aiContext"
     :current="aiCurrent"
@@ -236,7 +237,9 @@ import { defineAsyncComponent } from 'vue';
 import { mapState } from 'vuex';
 import CampaignPreview from '../components/CampaignPreview.vue';
 import CopyText from '../components/CopyText.vue';
-import AICampaignBuilderDialog from '../components/AICampaignBuilderDialog.vue';
+
+// Loaded the first time the AI dialog is opened (then kept for its session).
+const AICampaignBuilderDialog = defineAsyncComponent(() => import('../components/AICampaignBuilderDialog.vue'));
 
 // Editors load on demand: each pulls in a large library (CodeMirror,
 // TinyMCE, the email builder, GrapesJS + MJML) and only one is shown.
@@ -281,6 +284,7 @@ export default {
       egPlaceholder: '{{ template "content" . }}',
       editorMode: 'html',
       isAIDialogOpen: false,
+      aiDialogLoaded: false,
     };
   },
 
@@ -569,6 +573,12 @@ export default {
   },
 
   watch: {
+    isAIDialogOpen(open) {
+      if (open) {
+        this.aiDialogLoaded = true;
+      }
+    },
+
     editorMode(nextMode) {
       if (this.form.type !== 'tx') {
         return;
