@@ -9,6 +9,10 @@
       </div>
     </header>
 
+    <v-chip v-if="queryParams.type || queryParams.campaign_id || queryParams.source" class="mb-3" closable
+      @click:close="$router.replace({ name: 'bounces' })">
+      {{ [queryParams.source, queryParams.type, queryParams.campaign_id].filter(Boolean).join(' · ') }}
+    </v-chip>
     <v-card v-if="bulk.checked.length > 0" class="mb-4 bulk-actions-card" elevation="0">
       <v-card-text class="bulk-actions-content">
         <v-btn
@@ -31,7 +35,7 @@
         </v-btn>
         <span class="ml-2">
           {{ $t('globals.messages.numSelected', { num: numSelectedBounces }) }}
-          <span v-if="!bulk.all && bounces.total > bounces.perPage">
+          <span v-if="!bulk.all && !queryParams.campaign_id && !queryParams.source && !queryParams.type && bounces.total > bounces.perPage">
             &mdash;
             <v-btn variant="text" size="small" @click="selectAllBounces">
               {{ $t('subscribers.selectAll', { num: bounces.total }) }}
@@ -47,7 +51,7 @@
       :items-length="bounces.total || 0"
       :loading="loading.bounces"
       :page="queryParams.page"
-      :items-per-page="bounces.perPage || 20"
+      :items-per-page="queryParams.perPage"
       :sort-by="tableSortBy"
       :model-value="bulk.checked"
       class="bounces-table"
@@ -78,7 +82,7 @@
         </v-chip>
       </template>
 
-      <template #[`item.campaign`]="{ item }">
+      <template #[`item.campaign_name`]="{ item }">
         <router-link v-if="item.campaign" :to="{ name: 'bounces', query: { campaign_id: item.campaign.id } }">
           {{ item.campaign.name }}
         </router-link>
@@ -145,10 +149,20 @@
 </template>
 
 <script>
+import { tableQuery, useRouteQuery } from '../composables/useRouteQuery.mjs';
 import { mapState } from 'vuex';
 import EmptyPlaceholder from '../components/EmptyPlaceholder.vue';
 
 export default {
+  setup() {
+    return {
+      routeQuery: useRouteQuery({
+        ...tableQuery(['created_at', 'email', 'campaign_name', 'type', 'source'], 'desc'),
+        campaign_id: '', source: '', type: '',
+      }),
+    };
+  },
+
   components: {
     EmptyPlaceholder,
   },
@@ -164,17 +178,17 @@ export default {
       },
 
       // Query params to filter the getSubscribers() API call.
-      queryParams: {
-        page: 1,
-        orderBy: 'created_at',
-        order: 'desc',
-        campaign_id: '',
-        source: '',
-      },
+      queryParams: this.routeQuery.read(),
     };
   },
 
   methods: {
+    restoreQuery(state) {
+      this.queryParams = state;
+      this.bulk.checked = [];
+      this.bulk.all = false;
+    },
+
     onSort(field, direction) {
       this.queryParams.orderBy = field;
       this.queryParams.order = direction;
@@ -226,12 +240,15 @@ export default {
     getBounces() {
       this.bulk.all = false;
 
+      this.routeQuery.save(this.queryParams);
       this.$api.getBounces({
         page: this.queryParams.page,
+        per_page: this.queryParams.perPage,
         order_by: this.queryParams.orderBy,
         order: this.queryParams.order,
         campaign_id: this.queryParams.campaign_id,
         source: this.queryParams.source,
+        type: this.queryParams.type,
       }).then((data) => {
         this.bounces = data;
       });
@@ -283,7 +300,7 @@ export default {
     tableHeaders() {
       return [
         { title: this.$t('subscribers.email'), key: 'email', sortable: true },
-        { title: this.$tc('globals.terms.campaign'), key: 'campaign', sortable: false },
+        { title: this.$tc('globals.terms.campaign'), key: 'campaign_name', sortable: true },
         { title: this.$t('bounces.source'), key: 'source', sortable: true },
         { title: this.$t('globals.fields.type'), key: 'type', sortable: true },
         { title: this.$t('globals.fields.createdAt'), key: 'created_at', sortable: true },
@@ -308,6 +325,10 @@ export default {
   },
 
   created() {
+    this.routeQuery.onChange((state) => {
+      this.restoreQuery(state);
+      this.getBounces();
+    });
     this.$events.$on('page.refresh', this.getBounces);
   },
 
@@ -316,14 +337,6 @@ export default {
   },
 
   mounted() {
-    if (this.$route.query.campaign_id) {
-      this.queryParams.campaign_id = this.$route.query.campaign_id;
-    }
-
-    if (this.$route.query.source) {
-      this.queryParams.source = this.$route.query.source;
-    }
-
     this.getBounces();
   },
 };

@@ -6,7 +6,7 @@
           <h2 class="text-h6 mb-1">{{ $t('settings.security.enableCaptcha') }}</h2>
           <p class="text-body-2 text-medium-emphasis">{{ $t('settings.security.enableCaptchaHelp') }}</p>
         </div>
-        <v-switch
+        <v-switch data-setting="security-enable-captcha"
           v-model="captchaEnabled"
           color="primary"
           hide-details
@@ -22,7 +22,7 @@
         </v-radio-group>
 
         <div v-if="selectedProvider === 'altcha'" class="mt-4">
-          <v-text-field
+          <v-text-field data-setting="security-altcha-complexity"
             v-model.number="data['security.captcha'].altcha.complexity"
             :hint="$t('settings.security.altchaComplexityHelp')"
             :label="$t('settings.security.altchaComplexity')"
@@ -36,7 +36,7 @@
         </div>
 
         <div v-else class="mt-4">
-          <v-text-field
+          <v-text-field data-setting="security-captcha-key"
             v-model="data['security.captcha'].hcaptcha.key"
             :hint="$t('settings.security.captchaKeyHelp')"
             :label="$t('settings.security.captchaKey')"
@@ -45,7 +45,7 @@
             persistent-hint
             required
           />
-          <v-text-field
+          <v-text-field data-setting="security-captcha-secret"
             v-model="data['security.captcha'].hcaptcha.secret"
             :label="$t('settings.security.captchaSecret')"
             maxlength="200"
@@ -59,7 +59,7 @@
 
     <v-card variant="outlined" class="pa-5">
       <h2 class="text-h6 mb-4">CORS</h2>
-      <v-textarea
+      <v-textarea data-setting="security-corsdomains"
         v-model="corsDomains"
         :hint="$t('settings.security.CORSDomainsHelp')"
         :label="$t('settings.security.CORSDomains')"

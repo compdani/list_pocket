@@ -67,7 +67,7 @@
         @update:model-value="(v) => patch({ value: v })"
       />
       <v-select
-        v-else-if="rule.field === 'status'"
+        v-else-if="['status', 'membership'].includes(rule.field)"
         :model-value="rule.value"
         :items="statusOptions"
         item-title="title"
@@ -124,6 +124,10 @@ export default {
       return this.rule.field === 'attrib' && ['gt', 'gte', 'lt', 'lte'].includes(this.rule.op);
     },
     statusOptions() {
+      if (this.rule.field === 'membership') return [
+        { title: this.$t('dashboard.orphanSubs'), value: 'orphan' },
+        { title: this.$t('analytics.unsubscribes'), value: 'unsubscribed' },
+      ];
       return [
         { title: this.$t('subscribers.status.enabled'), value: 'enabled' },
         { title: this.$t('subscribers.status.blocklisted'), value: 'blocklisted' },

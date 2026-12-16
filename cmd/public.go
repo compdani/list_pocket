@@ -84,14 +84,15 @@ type publicTpl struct {
 
 type unsubTpl struct {
 	publicTpl
-	Subscriber       models.Subscriber
-	Subscriptions    []models.Subscription
-	SubUUID          string
-	AllowBlocklist   bool
-	AllowExport      bool
-	AllowWipe        bool
-	AllowPreferences bool
-	ShowManage       bool
+	Subscriber                    models.Subscriber
+	Subscriptions                 []models.Subscription
+	SubUUID                       string
+	AllowBlocklist                bool
+	AllowExport                   bool
+	AllowWipe                     bool
+	AllowPreferences              bool
+	ShowManage                    bool
+	ManageURL, ExportURL, WipeURL string
 }
 
 type optinReq struct {
@@ -235,9 +236,6 @@ func (a *App) SubscriptionPage(re *pbcore.RequestEvent) error {
 	subUUID := publicSubKey(re)
 	// Prefer query string (?manage=true) so the link from the unsubscribe page always works.
 	showManage, _ := strconv.ParseBool(queryParam(re, "manage"))
-	if !showManage {
-		showManage, _ = strconv.ParseBool(re.Request.FormValue("manage"))
-	}
 
 	// Get the subscriber from the DB.
 	s, err := a.requestSubscriber(re, subUUID)
@@ -249,6 +247,9 @@ func (a *App) SubscriptionPage(re *pbcore.RequestEvent) error {
 	// Prepare the public template.
 	out := unsubTpl{
 		Subscriber:       s,
+		ManageURL:        a.urlCfg.Links.Sign(re.Request.URL.Path + "?manage=true"),
+		ExportURL:        a.urlCfg.Links.Sign("/subscription/export/" + s.RecordID),
+		WipeURL:          a.urlCfg.Links.Sign("/subscription/wipe/" + s.RecordID),
 		SubUUID:          subUUID,
 		publicTpl:        publicTpl{Title: a.i18n.T("public.unsubscribeTitle")},
 		AllowBlocklist:   a.cfg.Privacy.AllowBlocklist,
@@ -308,6 +309,9 @@ func (a *App) SubscriptionPrefs(re *pbcore.RequestEvent) error {
 			makeMsgTpl(a.i18n.T("public.errorTitle"), "", a.i18n.T("globals.messages.invalidData")))
 	}
 
+	if req.Manage && re.Request.URL.Query().Has("s") && queryParam(re, "manage") != "true" {
+		return apperr.Forbidden(a.i18n.T("public.invalidSubscriberLink"))
+	}
 	// Simple unsubscribe.
 	campUUID := publicCampKey(re)
 	subUUID := publicSubKey(re)
@@ -404,10 +408,11 @@ func (a *App) SubscriptionPrefs(re *pbcore.RequestEvent) error {
 // notifications.
 func (a *App) OptinPage(re *pbcore.RequestEvent) error {
 	subUUID := publicSubKey(re)
-	confirm, _ := strconv.ParseBool(re.Request.FormValue("confirm"))
-	var req optinReq
-	if err := bindJSON(re, &req); err != nil {
-		return err
+	confirm := re.Request.Method == http.MethodPost && re.Request.PostFormValue("confirm") == "true"
+	// The signed query is authoritative. Never let a body override its list IDs.
+	req := optinReq{ListUUIDs: re.Request.URL.Query()["l"]}
+	if !re.Request.URL.Query().Has("s") && len(req.ListUUIDs) == 0 {
+		req.ListUUIDs = re.Request.PostForm["l"]
 	}
 
 	// Validate list UUIDs if there are incoming UUIDs in the request.
@@ -443,7 +448,11 @@ func (a *App) OptinPage(re *pbcore.RequestEvent) error {
 		}
 
 		// Confirm subscriptions in the DB.
-		if err := a.core.ConfirmOptionSubscription(subUUID, req.ListUUIDs, meta); err != nil {
+		pending := make([]string, 0, len(lists))
+		for _, list := range lists {
+			pending = append(pending, list.UUID)
+		}
+		if err := a.core.ConfirmOptionSubscription(subUUID, pending, meta); err != nil {
 			a.log.Printf("error unsubscribing: %v", err)
 			return renderTpl(re, http.StatusInternalServerError, tplMessage,
 				makeMsgTpl(a.i18n.T("public.errorTitle"), "", a.i18n.Ts("public.errorProcessingRequest")))

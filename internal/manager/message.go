@@ -3,6 +3,7 @@ package manager
 import (
 	"bytes"
 	"fmt"
+	"net/mail"
 	"strings"
 
 	"github.com/compdani/list_pocket/models"
@@ -19,7 +20,7 @@ func (m *Manager) NewCampaignMessage(c *models.Campaign, s models.Subscriber) (C
 		subject:  c.Subject,
 		from:     c.FromEmail,
 		to:       s.Email,
-		unsubURL: fmt.Sprintf(m.cfg.UnsubURL, c.RecordID, s.RecordID),
+		unsubURL: m.cfg.Links.Sign(fmt.Sprintf(m.cfg.UnsubURL, c.RecordID, s.RecordID)),
 	}
 	spec := models.ChannelFor(c.Messenger)
 	if spec.TextPipeline {
@@ -61,6 +62,17 @@ func (m *Manager) NewCampaignMessage(c *models.Campaign, s models.Subscriber) (C
 // and applies the resultant bytes to Message.body to be used in messages.
 func (m *CampaignMessage) render() error {
 	out := bytes.Buffer{}
+
+	if tpl := m.Campaign.FromTpl; tpl != nil {
+		if err := tpl.Execute(&out, m); err != nil {
+			return err
+		}
+		m.from = strings.TrimSpace(out.String())
+		if _, err := mail.ParseAddress(m.from); err != nil || strings.ContainsAny(m.from, "\r\n") {
+			return fmt.Errorf("invalid rendered From address")
+		}
+		out.Reset()
+	}
 
 	// Render the subject if it's a template.
 	if m.Campaign.SubjectTpl != nil {

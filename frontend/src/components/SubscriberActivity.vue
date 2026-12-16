@@ -1,5 +1,7 @@
 <template>
   <div class="subscriber-activity">
+    <clear-activity v-if="subscriberId" class="justify-end mb-3" :subscriber-id="subscriberId"
+      :disabled="isLoading || isLoadingMore" @cleared="getActivity" />
     <div v-if="isLoading" class="d-flex justify-center align-center py-12">
       <v-progress-circular indeterminate color="primary" />
     </div>
@@ -58,7 +60,10 @@ import dayjs from 'dayjs';
 import { legacyActivityToTimeline } from './subscriberActivityTransform';
 import { channelIcon } from '../utils/crm.mjs';
 
+import ClearActivity from './ClearActivity.vue';
+
 export default {
+  components: { ClearActivity },
   props: {
     subscriberId: {
       type: [Number, String],

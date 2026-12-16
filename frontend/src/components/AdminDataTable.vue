@@ -3,6 +3,8 @@
     <div class="table-wrap">
       <v-data-table-server
         v-bind="attrs"
+        :mobile="smAndDown"
+        density="compact"
         :headers="headers"
         :items="items"
         :items-length="itemsLength"
@@ -30,12 +32,12 @@
         </template>
       </v-data-table-server>
     </div>
-    <div v-if="itemsLength > 0" class="table-pagination">
+    <div v-if="pageCount > 1" class="table-pagination">
       <v-pagination
         :length="pageCount"
         :model-value="page"
         rounded="circle"
-        total-visible="7"
+        :total-visible="smAndDown ? 4 : 7"
         @update:model-value="$emit('update:page', $event)"
       />
     </div>
@@ -44,6 +46,7 @@
 
 <script setup>
 import { computed, useAttrs, useSlots } from 'vue';
+import { useDisplay } from 'vuetify';
 import EmptyPlaceholder from './EmptyPlaceholder.vue';
 
 defineOptions({ inheritAttrs: false });
@@ -63,6 +66,7 @@ const props = defineProps({
 
 defineEmits(['update:page']);
 
+const { smAndDown } = useDisplay();
 const attrs = useAttrs();
 const slots = useSlots();
 
@@ -75,6 +79,60 @@ const pageCount = computed(() => {
 </script>
 
 <style scoped>
+.table-wrap :deep(table) {
+  table-layout: fixed;
+  width: 100%;
+}
+
+.table-wrap :deep(.admin-data-table :is(th, td)) {
+  padding: 7px 8px;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.table-wrap :deep(.v-chip__content) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.table-wrap :deep(.v-data-table__tr--mobile) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  margin: 10px;
+  padding: 4px 8px 10px;
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-radius: 12px;
+}
+
+.table-wrap :deep(.v-data-table__tr--mobile > td) {
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 10px;
+  min-height: 32px;
+  padding-block: 4px;
+  border: none !important;
+}
+
+.table-wrap :deep(.v-data-table__tr--mobile > .v-data-table__td--select-row),
+.table-wrap :deep(.v-data-table__tr--mobile > td:last-child) {
+  grid-area: 1 / 1;
+  display: flex;
+  justify-content: flex-start;
+  padding: 0;
+}
+
+.table-wrap :deep(.v-data-table__tr--mobile > td:last-child) {
+  grid-column: 2;
+}
+
+.table-wrap :deep(.v-data-table__td-value) {
+  min-width: 0;
+  text-align: start;
+}
+
 .table-wrap {
   overflow-x: auto;
 }

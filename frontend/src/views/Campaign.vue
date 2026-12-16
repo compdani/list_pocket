@@ -29,7 +29,7 @@
             <v-btn color="primary" variant="flat" :loading="loading.campaigns" @click="onSubmit('create')">{{ $t('globals.buttons.continue') }}</v-btn>
           </div>
           <div
-            v-if="canManage && isEditing && (canEdit || canRecover)"
+            v-if="canManage && isEditing && (canEdit || canRecover || canUnSchedule)"
             class="campaign-actions d-flex flex-wrap justify-md-end ga-2"
           >
             <v-btn
@@ -137,7 +137,7 @@
 
     <section v-show="activeTab === 'campaign'">
       <v-row>
-        <v-col cols="12" lg="8">
+        <v-col cols="12" :lg="canSend ? 8 : 12">
           <v-form class="campaign-form-panel" @submit.prevent="() => onSubmit(isNew ? 'create' : 'update')">
             <h2 class="text-subtitle-1 font-weight-semibold mb-4">{{ $t('globals.terms.campaign') }}</h2>
             <v-text-field hide-details="auto"
@@ -254,6 +254,10 @@
               density="comfortable"
               class="mb-4"
             />
+
+            <v-alert v-if="senderWarning" type="warning" variant="tonal" density="compact" class="mb-4">
+              {{ $t(senderWarning) }}
+            </v-alert>
 
             <v-text-field hide-details="auto"
               v-if="isSmsChannel && !isPluginChannel"
@@ -529,7 +533,7 @@
           </v-form>
         </v-col>
 
-        <v-col v-if="canManage" cols="12" lg="4">
+        <v-col v-if="canSend" cols="12" lg="4">
           <v-card variant="outlined">
             <v-card-title class="text-subtitle-1">
               {{ $t('campaigns.sendTest') }}
@@ -579,6 +583,17 @@
         :messenger="form.messenger"
         :content-types="editorContentTypes"
         @ai-generated="onEditorAIGenerated"
+      />
+
+      <v-switch
+        v-if="(form.messenger === 'email' || form.messenger?.startsWith('email-')) && form.content.contentType !== 'plain'"
+        v-model="form.embedImages"
+        :disabled="!canEdit"
+        :label="$t('campaigns.embedImages')"
+        :hint="$t('campaigns.embedImagesHelp')"
+        persistent-hint
+        color="primary"
+        class="mt-4"
       />
 
       <v-row v-if="!isSmsChannel" class="mt-4">
@@ -816,6 +831,7 @@
 </template>
 
 <script>
+import { getBatching } from '../api/campaignFields.mjs';
 import dayjs from 'dayjs';
 import htmlToPlainText from 'textversionjs';
 import { defineAsyncComponent } from 'vue';
@@ -827,6 +843,7 @@ import Editor from '../components/Editor.vue';
 import SchemaForm from '../pluginHost/SchemaForm.vue';
 import WhatsappCampaignStats from '../components/WhatsAppCampaignStats.vue';
 import WhatsappTemplatePicker from '../components/WhatsAppTemplatePicker.vue';
+import { senderWarning } from '../api/senders.mjs';
 import {
   channelGroup,
   EMAIL_GROUP,
@@ -880,6 +897,7 @@ export default {
         archiveSlug: '',
         name: '',
         subject: '',
+        embedImages: false,
         preheader: '',
         fromEmail: '',
         headersStr: '[]',
@@ -1110,32 +1128,7 @@ export default {
       }
     },
 
-    getBatching(attribs) {
-      const value = attribs && typeof attribs === 'object' ? attribs.batching : null;
-      if (!value || typeof value !== 'object') {
-        return {
-          enabled: false,
-          batchSize: 500,
-          repeatValue: 1,
-          repeatUnit: 'hours',
-          days: [],
-          startTime: '',
-          endTime: '',
-          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || '',
-        };
-      }
-
-      return {
-        enabled: !!value.enabled,
-        batchSize: Number(value.batchSize || 500),
-        repeatValue: Number(value.repeatValue || 1),
-        repeatUnit: value.repeatUnit || 'hours',
-        days: Array.isArray(value.days) ? value.days : [],
-        startTime: value.startTime || '',
-        endTime: value.endTime || '',
-        timezone: value.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || '',
-      };
-    },
+    getBatching,
 
     stripSystemAttribs(attribs) {
       if (!attribs || typeof attribs !== 'object') {
@@ -1143,8 +1136,9 @@ export default {
       }
 
       const next = { ...attribs };
-      delete next.dripAutomation;
+      delete next.drip_automation;
       delete next.batching;
+      delete next.embed_images;
       delete next.channel_fields;
       return next;
     },
@@ -1257,6 +1251,11 @@ export default {
       } else {
         delete attribs.preheader;
       }
+      if (this.form.embedImages) {
+        attribs.embed_images = true;
+      } else {
+        delete attribs.embed_images;
+      }
       this.form.attribs = attribs;
 
       switch (typ) {
@@ -1264,7 +1263,7 @@ export default {
           this.createCampaign();
           break;
         case 'test':
-          this.sendTest();
+          if (this.canSend) this.sendTest();
           break;
         default:
           this.updateCampaign();
@@ -1287,6 +1286,7 @@ export default {
           archiveMetaStr: data.archiveMeta ? JSON.stringify(data.archiveMeta, null, 4) : '{}',
           attribsStr: JSON.stringify(userAttribs, null, 4),
           channelFields: (data.attribs && data.attribs.channel_fields) || {},
+          embedImages: data.attribs?.embed_images === true,
           preheader,
           batching,
 
@@ -1439,6 +1439,7 @@ export default {
           const batching = this.getBatching(d.attribs);
           const userAttribs = this.stripSystemAttribs(d.attribs);
           this.data = d;
+          this.form.embedImages = d.attribs?.embed_images === true;
           this.form.archiveSlug = d.archiveSlug;
           this.form.attribsStr = JSON.stringify(userAttribs, null, 4);
           this.form.batching = batching;
@@ -1531,13 +1532,17 @@ export default {
       return this.$can('campaigns:manage_all', 'campaigns:manage');
     },
 
+    canSend() {
+      return this.canManage && this.$can('campaigns:send');
+    },
+
     canEdit() {
-      return this.isNew
-        || this.data.status === 'draft' || this.data.status === 'scheduled' || this.data.status === 'paused';
+      return this.canManage && (this.isNew || this.data.status === 'draft'
+        || this.data.status === 'paused' || (this.canSend && this.data.status === 'scheduled'));
     },
 
     canSchedule() {
-      return (this.data.status === 'draft' || this.data.status === 'paused') && (this.form.sendLater && this.form.sendAtDate);
+      return this.canSend && (this.data.status === 'draft' || this.data.status === 'paused') && (this.form.sendLater && this.form.sendAtDate);
     },
 
     canUnSchedule() {
@@ -1545,11 +1550,11 @@ export default {
     },
 
     canStart() {
-      return (this.data.status === 'draft' || this.data.status === 'paused') && !this.form.sendLater;
+      return this.canSend && (this.data.status === 'draft' || this.data.status === 'paused') && !this.form.sendLater;
     },
 
     canRecover() {
-      return this.data.status === 'paused' || this.data.status === 'finished';
+      return this.canSend && (this.data.status === 'paused' || this.data.status === 'finished');
     },
 
     canArchive() {
@@ -1721,41 +1726,14 @@ export default {
     },
 
     availableFromAddresses() {
-      const normalize = (value) => String(value || '').trim();
-      const addUnique = (list, value) => {
-        const email = normalize(value);
-        if (!email || list.includes(email)) {
-          return list;
-        }
-        list.push(email);
-        return list;
-      };
+      const global = this.serverConfig.from_emails || [this.serverConfig.from_email];
+      const addresses = this.smtpSenders.flatMap((server) => server.fromAddresses);
+      return [...new Set([...global, ...addresses].filter(Boolean))];
+    },
 
-      const exact = this.getSMTPMetaForMessenger(this.form.messenger);
-      if (exact && Array.isArray(exact.fromAddresses) && this.form.messenger !== 'email') {
-        return exact.fromAddresses.map(normalize).filter(Boolean);
-      }
-
-      if (this.form.messenger === 'email') {
-        return this.smtpSenders.reduce((acc, sender) => {
-          if (sender.messenger === 'email') {
-            if (!Array.isArray(sender.fromAddresses)) {
-              return acc;
-            }
-            sender.fromAddresses.forEach((addr) => addUnique(acc, addr));
-            return acc;
-          }
-
-          if (Array.isArray(sender.fromAddresses)) {
-            sender.fromAddresses.forEach((addr) => addUnique(acc, addr));
-          }
-          return acc;
-        }, []);
-      }
-
-      return exact && Array.isArray(exact.fromAddresses)
-        ? exact.fromAddresses.map(normalize).filter(Boolean)
-        : [];
+    senderWarning() {
+      if (this.form.messenger !== 'email') return '';
+      return senderWarning(this.form.fromEmail, this.serverConfig);
     },
 
     contentTypeOptions() {

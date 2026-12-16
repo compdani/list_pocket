@@ -549,7 +549,7 @@ func parseRawMIMEInboundEmail(raw []byte) (normalizedInboundEmail, error) {
 				Filename:    filename,
 				ContentType: strings.TrimSpace(ct),
 				Disposition: strings.TrimSpace(disposition),
-				ContentID:   strings.Trim(contentID, "<>() \t\r\n"),
+				ContentID:   models.ContentID(contentID),
 				Content:     b,
 			})
 		}

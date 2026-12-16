@@ -69,6 +69,7 @@ type Campaign struct {
 	ArchiveTemplateBody string             `db:"archive_template_body" json:"-"`
 	Tpl                 *template.Template `json:"-"`
 	TextTpl             *txttpl.Template   `json:"-"` // SMS / plain text campaigns (Quo)
+	FromTpl             *txttpl.Template   `json:"-"`
 	SubjectTpl          *txttpl.Template   `json:"-"`
 	AltBodyTpl          *template.Template `json:"-"`
 
@@ -139,6 +140,14 @@ func (c *Campaign) CompileSubjectTemplate(f template.FuncMap) error {
 func (c *Campaign) CompileTemplate(f template.FuncMap) error {
 	if ChannelFor(c.Messenger).TextPipeline {
 		return c.compileTextTemplate(f)
+	}
+	c.FromTpl = nil
+	if strings.Contains(c.FromEmail, "{{") {
+		tpl, err := txttpl.New("from").Funcs(txttpl.FuncMap(f)).Parse(c.FromEmail)
+		if err != nil {
+			return fmt.Errorf("error compiling From address: %w", err)
+		}
+		c.FromTpl = tpl
 	}
 	// If the subject line has a template string, compile it.
 	if strings.Contains(c.Subject, "{{") {

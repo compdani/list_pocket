@@ -27,6 +27,7 @@ func (a *App) GetInboundEmailInbox(re *pbcore.RequestEvent) error {
 		Offset:     offset,
 		Search:     strings.TrimSpace(queryParam(re, "search")),
 		SpamStatus: strings.TrimSpace(queryParam(re, "spam_status")),
+		OrderBy:    queryParam(re, "order_by"),
 		SortOrder:  strings.TrimSpace(queryParam(re, "sort")),
 	}
 

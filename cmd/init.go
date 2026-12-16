@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"github.com/compdani/list_pocket/internal/subscriberlinks"
 	stdfs "io/fs"
 	"os"
 	"path"
@@ -34,6 +35,7 @@ const (
 
 // UrlConfig contains various URL constants used in the app.
 type UrlConfig struct {
+	Links          *subscriberlinks.Signer
 	RootURL        string `config:"root_url"`
 	LogoURL        string `config:"logo_url"`
 	FaviconURL     string `config:"favicon_url"`
@@ -339,6 +341,7 @@ func initCampaignManager(msgrs []manager.Messenger, db *pbdb.DB, u *UrlConfig, c
 		FromEmail:             ko.String("app.from_email"),
 		IndividualTracking:    ko.Bool("privacy.individual_tracking"),
 		DisableTracking:       ko.Bool("privacy.disable_tracking"),
+		Links:                 u.Links,
 		UnsubURL:              u.UnsubURL,
 		OptinURL:              u.OptinURL,
 		LinkTrackURL:          u.LinkTrackURL,

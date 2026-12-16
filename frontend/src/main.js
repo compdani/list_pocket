@@ -283,14 +283,14 @@ async function preloadEnglishMessages() {
 
 async function initConfig(rootProxy) {
   const proxy = rootProxy;
-  const profile = api.getStoredUserProfile();
-  if (!api.isAuthenticated() || !profile) {
+  if (!api.isAuthenticated()) {
     const unauthorized = new Error('missing auth profile');
     unauthorized.status = 401;
     throw unauthorized;
   }
 
-  const cfg = await api.getServerConfig();
+  // Refresh grants after role edits and migrations, even for existing sessions.
+  const [cfg, profile] = await Promise.all([api.getServerConfig(), api.refreshUserProfile()]);
   const { defaultMessages, localeMessages } = await loadLocaleMessages(cfg.lang);
   applyLocaleMessages(cfg.lang, defaultMessages, localeMessages);
   configLocaleApplied = true;
@@ -349,7 +349,7 @@ async function initConfig(rootProxy) {
 
   const to = router.currentRoute.value;
   const title = resolveRouteTitle(to);
-  document.title = `${title} listpocket`;
+  document.title = title ? `${title} listpocket` : 'listpocket';
 
   proxy.isLoaded = true;
 }
@@ -370,12 +370,14 @@ function isAuthPath(pathname = window.location.pathname) {
     return normalizedPath === '/login'
       || normalizedPath === '/login/twofa'
       || normalizedPath === '/forgot'
+      || normalizedPath === '/confirm-email'
       || normalizedPath === '/reset';
   }
 
   return normalizedPath === `${adminBase}/login`
     || normalizedPath === `${adminBase}/login/twofa`
     || normalizedPath === `${adminBase}/forgot`
+    || normalizedPath === `${adminBase}/confirm-email`
     || normalizedPath === `${adminBase}/reset`;
 }
 
@@ -417,7 +419,8 @@ function resolveRouteTitle(to) {
     return `${i18n.global.tc(to.meta.title, 0)} /`;
   }
 
-  if (typeof to.meta.title === 'string') {
+  // Never expose translation keys while the locale is still loading.
+  if (typeof to.meta.title === 'string' && !/^[\w-]+(?:\.[\w-]+)+$/.test(to.meta.title)) {
     return `${to.meta.title} /`;
   }
 
@@ -426,7 +429,7 @@ function resolveRouteTitle(to) {
 
 router.afterEach((to) => {
   const title = resolveRouteTitle(to);
-  document.title = `${title} listpocket`;
+  document.title = title ? `${title} listpocket` : 'listpocket';
 });
 
 const Root = {

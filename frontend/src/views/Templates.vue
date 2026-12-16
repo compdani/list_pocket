@@ -21,12 +21,19 @@
       </div>
     </header>
 
+    <v-text-field v-model="local.query" :label="$t('globals.buttons.search')" density="compact"
+      variant="outlined" prepend-inner-icon="mdi-magnify" hide-details class="mb-4" @update:model-value="local.page = 1" />
     <div class="table-wrap">
       <v-data-table
+        v-if="ready"
+        :page="local.page"
+        :items-per-page="local.perPage"
+        :items-per-page-options="[10, 20, 25, 50]"
+        :sort-by="sortBy"
+        @update:options="options"
         :headers="tableHeaders"
-        :items="templates"
+        :items="templates" :search="local.query"
         :loading="loading.templates"
-        :sort-by="defaultSortBy"
         class="admin-data-table templates-table"
         item-value="id"
       >
@@ -202,6 +209,7 @@
 </template>
 
 <script>
+import { useLocalTable } from '../composables/useRouteQuery.mjs';
 import { mapState } from 'vuex';
 import CampaignPreview from '../components/CampaignPreview.vue';
 import EmptyPlaceholder from '../components/EmptyPlaceholder.vue';
@@ -211,6 +219,7 @@ import { defineAsyncComponent } from 'vue';
 const TemplateForm = defineAsyncComponent(() => import('./TemplateForm.vue'));
 
 export default {
+  setup() { return useLocalTable(['createdAt', 'name', 'type', 'id', 'updatedAt']); },
   name: 'TemplatesPage',
 
   components: {
@@ -225,7 +234,7 @@ export default {
       isEditing: false,
       isFormVisible: false,
       previewItem: null,
-      defaultSortBy: [{ key: 'createdAt', order: 'asc' }],
+      ready: false,
     };
   },
 
@@ -380,6 +389,7 @@ export default {
 
   mounted() {
     this.fetchTemplates().then((data) => {
+      this.ready = true;
       this.applyRouteAction(data);
     });
   },

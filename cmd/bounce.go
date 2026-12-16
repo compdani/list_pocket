@@ -45,7 +45,7 @@ func (a *App) GetBounces(re *pbcore.RequestEvent) error {
 	}
 
 	// Query and fetch bounces from the DB.
-	res, total, err := a.core.QueryBounces(campID, 0, source, orderBy, order, pg.Offset, pg.Limit)
+	res, total, err := a.core.QueryBounces(campID, 0, source, queryParam(re, "type"), orderBy, order, pg.Offset, pg.Limit)
 	if err != nil {
 		return err
 	}
@@ -73,7 +73,7 @@ func (a *App) GetSubscriberBounces(re *pbcore.RequestEvent) error {
 	}
 
 	// Query and fetch bounces from the DB.
-	out, _, err := a.core.QueryBounces(0, subID, "", "", "", 0, 1000)
+	out, _, err := a.core.QueryBounces(0, subID, "", "", "", "", 0, 1000)
 	if err != nil {
 		return err
 	}

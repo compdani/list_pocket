@@ -49,7 +49,7 @@
               @dragstart="onDragStart(card, $event)"
               @dragend="onDragEnd"
             >
-              <contact-avatar :name="card.name" :fallback="card.email" :size="30" />
+              <entity-avatar :record-id="card.subscriber" :status="card.status" :name="card.name" :fallback="card.email" :size="30" />
               <div class="board-card-main">
                 <router-link :to="{ name: 'subscriber', params: { id: card.subscriber } }" class="board-card-name">
                   {{ card.name || emailOf(card) || card.subscriber }}
@@ -118,7 +118,7 @@ import {
 } from '../api';
 import AddToBoardDialog from '../components/AddToBoardDialog.vue';
 import BoardEditDialog from '../components/BoardEditDialog.vue';
-import ContactAvatar from '../components/ContactAvatar.vue';
+import EntityAvatar from '../components/EntityAvatar.vue';
 import { dropIndex, moveCard } from '../utils/boards.mjs';
 import { visibleEmail } from '../utils/crm.mjs';
 

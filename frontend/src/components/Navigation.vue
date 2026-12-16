@@ -228,7 +228,7 @@ const navItems = computed(() => {
       when($can('campaigns:get'), {
         key: 'campaigns', label: $t('menu.allCampaigns'), icon: 'mdi-rocket-launch-outline', route: { name: 'campaigns' },
       }),
-      when($can('campaigns:manage'), {
+      when($can('campaigns:manage', 'campaigns:manage_all'), {
         key: 'campaign', label: $t('menu.newCampaign'), icon: 'mdi-plus', route: { name: 'campaign', params: { id: 'new' } },
       }),
       when($can('campaigns:get_analytics'), {

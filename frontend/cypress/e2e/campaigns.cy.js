@@ -182,7 +182,8 @@ describe('Campaigns', () => {
     cy.loginAndVisit('/admin/campaigns');
     for (let n = 0; n < 3; n++) {
       // Clone the campaign.
-      cy.get('[data-cy=btn-clone]').first().click();
+      cy.get('tbody [data-cy=row-actions]').first().click();
+      cy.get('[data-cy=btn-clone]:visible').click();
       cy.get('.modal input').clear().type(`clone${n}`).click();
       cy.get('.modal button.is-primary:eq(0)').click();
       cy.wait(250);
@@ -205,7 +206,8 @@ describe('Campaigns', () => {
     cy.wait(1000);
     // Delete all visible lists.
     cy.get('tbody tr').each(() => {
-      cy.get('tbody a[data-cy=btn-delete]').first().click();
+      cy.get('tbody [data-cy=row-actions]').first().click();
+      cy.get('[data-cy=btn-delete]:visible').click();
       cy.get('.modal button.is-primary:eq(0)').click();
     });
 
@@ -356,13 +358,15 @@ describe('Campaigns', () => {
 
   it('Starts and cancels campaigns', () => {
     for (let n = 1; n <= 2; n++) {
-      cy.get(`tbody tr:nth-child(${n}) [data-cy=btn-start]`).click();
+      cy.get(`tbody tr:nth-child(${n}) [data-cy=row-actions]`).click();
+      cy.get('[data-cy=btn-start]:visible').click();
       cy.get('.modal button.is-primary:eq(0)').click();
       cy.wait(250);
       cy.get(`tbody tr:nth-child(${n}) td[data-label=Status] .tag.running`);
 
       if (n > 1) {
-        cy.get(`tbody tr:nth-child(${n}) [data-cy=btn-cancel]`).click();
+        cy.get(`tbody tr:nth-child(${n}) [data-cy=row-actions]`).click();
+        cy.get('[data-cy=btn-cancel]:visible').click();
         cy.get('.modal button.is-primary:eq(0)').click();
         cy.wait(250);
         cy.get(`tbody tr:nth-child(${n}) td[data-label=Status] .tag.cancelled`);

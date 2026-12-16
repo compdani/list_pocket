@@ -85,23 +85,6 @@
       initBlocklistToggle(form);
     });
 
-    // Privacy export / wipe form.
-    var dataForm = document.getElementById('data-form');
-    if (dataForm) {
-      dataForm.addEventListener('submit', function (e) {
-        var selected = dataForm.querySelector('input[name="data-action"]:checked');
-        if (!selected) {
-          e.preventDefault();
-          return;
-        }
-        if (selected.value === 'wipe' && !window.confirm(dataForm.dataset.confirmWipe || '')) {
-          e.preventDefault();
-          return;
-        }
-        dataForm.action = selected.dataset.action;
-      });
-    }
-
     // Show the back button on message pages only when there's history to go back to.
     var back = document.getElementById('btn-back');
     if (back && window.history && window.history.length >= 3) {

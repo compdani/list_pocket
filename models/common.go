@@ -95,6 +95,16 @@ var regTplFuncs = []regTplFunc{
 		replace: `{{ TrackLink "$1" . }}`,
 	},
 
+	// Older opt-in campaigns append their selection after the template tag.
+	// Move it into the function before signing the rendered URL.
+	{
+		regExp:  regexp.MustCompile(`{{\s*OptinURL(?:\s+\.)?\s*}}\??(l=[a-zA-Z0-9-]+(?:(?:&amp;|&)l=[a-zA-Z0-9-]+)*)`),
+		replace: `{{ OptinURL . "$1" }}`,
+	},
+	{
+		regExp:  regexp.MustCompile(`{{\s*UnsubscribeURL(?:\s+\.)?\s*}}\?manage=true`),
+		replace: `{{ ManageURL . }}`,
+	},
 	{
 		regExp:  regexp.MustCompile(`{{(\s+)?(TrackView|UnsubscribeURL|ManageURL|OptinURL|MessageURL)(\s+)?}}`),
 		replace: `{{ $2 . }}`,

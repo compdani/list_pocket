@@ -294,7 +294,7 @@ Create a new campaign.
 | name         | string     | Yes      | Campaign name.                                                                                                         |
 | subject      | string     | Yes      | Campaign email subject.                                                                                                |
 | list_record_ids | string\[\] | Yes      | List record IDs to send campaign to.                                                                                          |
-| from_email   | string     |          | 'From' email in campaign emails. Defaults to value from settings if not provided.                                      |
+| from_email   | string     |          | Sender mailbox or campaign template expression. The rendered mailbox determines SMTP routing with `email`.                                      |
 | type         | string     | Yes      | Campaign type: 'regular' or 'optin'.                                                                                   |
 | content_type | string     | Yes      | Content type: 'richtext', 'html', 'markdown', 'plain', 'visual'.                                                       |
 | body         | string     | Yes      | Content body of campaign.                                                                                              |
@@ -305,7 +305,7 @@ Create a new campaign.
 | template_id  | number     |          | Template ID to use. Defaults to default template if not provided.                                                      |
 | tags         | string\[\] |          | Tags to mark campaign.                                                                                                 |
 | headers      | JSON       |          | Key-value pairs to send as SMTP headers. Example: \[{"x-custom-header": "value"}\].                                    |
-| attribs      | JSON       |          | Optional JSON object attributes that can be used in the campaign message template. Example `{"location": "Somewhere"}` |
+| attribs      | JSON       |          | Optional template attributes. Set `{"embed_images": true}` to embed uploaded images when sending HTML email. |
 
 ##### Example request
 

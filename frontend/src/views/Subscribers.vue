@@ -84,7 +84,7 @@
                   placeholder="subscribers.name LIKE '%user%' OR subscribers.status = 'blocklisted'"
                   auto-grow
                   rows="3"
-                  density="comfortable"
+                  density="compact"
                   hide-details
                   data-cy="query"
                 />
@@ -148,7 +148,7 @@
       </v-btn>
     </div>
     <bulk-action-bar
-      :selected-count="bulk.checked.length"
+      :selected-count="numSelectedSubscribers"
       :total="subscribers.total"
       :show-select-all="!bulk.all && subscribers.total > subscribers.perPage"
       @select-all="selectAllSubscribers"
@@ -204,6 +204,8 @@
       >
         {{ $t('subscribers.status.blocklisted') }}
       </v-btn>
+      <clear-activity :selection="activitySelection" :count="numSelectedSubscribers"
+        :disabled="loading.subscribers || !activitySelection" @cleared="querySubscribers()" />
     </bulk-action-bar>
 
     <admin-data-table
@@ -212,7 +214,7 @@
         :items-length="subscribers.total || 0"
         :loading="loading.subscribers"
         :page="queryParams.page"
-        :items-per-page="subscribers.perPage || 20"
+        :items-per-page="queryParams.perPage"
         :sort-by="tableSortBy"
         :model-value="bulk.checked"
         class="admin-data-table subscribers-table"
@@ -225,28 +227,31 @@
         @update:page="onPageChange"
       >
         <template #[`item.email`]="{ item }">
-          <div>
-            <div class="entity-line">
-            <button type="button" class="link-button" @click.stop.prevent="openSubscriberPage(item)" :class="{ blocklisted: item.status === 'blocklisted' }">
-              {{ isPlaceholderEmail(item.email) ? $t('plugins.noEmail') : item.email }}
-            </button>
-            <copy-text v-if="!isPlaceholderEmail(item.email)" :text="`${item.email}`" hide-text />
-            </div>
-            <v-chip v-if="item.status !== 'enabled'" :class="['subscriber-status-chip', item.status]" size="small" variant="tonal" data-cy="blocklisted">
-              {{ $t(`subscribers.status.${item.status}`) }}
-            </v-chip>
-            <div v-if="item.phone" class="subtle-row">
-              {{ item.phone }}
-            </div>
-            <div class="tag-list">
-              <router-link v-for="l in item.lists" :key="l.id" :to="`/subscribers/lists/${l.id}`">
-                <v-chip :class="['subscriber-list-chip', l.subscriptionStatus]" size="small" variant="tonal">
-                  {{ l.name }}
-                  <sup v-if="l.optin === 'double' || l.subscriptionStatus === 'unsubscribed'">
-                    {{ $t(`subscribers.status.${l.subscriptionStatus}`) }}
-                  </sup>
-                </v-chip>
-              </router-link>
+          <div class="d-flex align-start ga-2">
+            <entity-avatar :record-id="item.id" :name="item.name" :status="item.status" :fallback="isPlaceholderEmail(item.email) ? item.phone : item.email" />
+            <div class="flex-grow-1" style="min-width: 0">
+              <div class="entity-line">
+                <button type="button" class="link-button" @click.stop.prevent="openSubscriberPage(item)" :class="{ blocklisted: item.status === 'blocklisted' }">
+                  {{ isPlaceholderEmail(item.email) ? $t('plugins.noEmail') : item.email }}
+                </button>
+                <copy-text v-if="!isPlaceholderEmail(item.email)" :text="`${item.email}`" hide-text />
+              </div>
+              <v-chip v-if="item.status !== 'enabled'" :class="['subscriber-status-chip', item.status]" size="small" variant="tonal" data-cy="blocklisted">
+                {{ $t(`subscribers.status.${item.status}`) }}
+              </v-chip>
+              <div v-if="item.phone" class="subtle-row">
+                {{ item.phone }}
+              </div>
+              <div class="tag-list">
+                <router-link v-for="l in item.lists" :key="l.id" :to="`/subscribers/lists/${l.id}`">
+                  <v-chip :class="['subscriber-list-chip', l.subscriptionStatus]" size="small" variant="tonal"
+                    :title="`${l.name} — ${$t('subscribers.status.' + l.subscriptionStatus)}`">
+                    <span aria-hidden="true" class="font-weight-bold mr-1">{{ { confirmed: '✓', unconfirmed: '?', unsubscribed: '×' }[l.subscriptionStatus] }}</span>
+                    {{ l.name }}
+                    <span class="d-sr-only">{{ $t(`subscribers.status.${l.subscriptionStatus}`) }}</span>
+                  </v-chip>
+                </router-link>
+              </div>
             </div>
           </div>
         </template>
@@ -273,37 +278,16 @@
         </template>
 
         <template #[`item.actions`]="{ item }">
-          <div class="action-group">
-            <button
-              type="button"
-              class="action-button"
-              data-cy="btn-download"
-              :aria-label="$t('subscribers.downloadData')"
-              @click.stop.prevent="downloadSubscriber(item)"
-            >
-              <v-icon icon="mdi-cloud-download-outline" size="18" />
-            </button>
-            <button
-              v-if="$can('subscribers:manage')"
-              type="button"
-              class="action-button"
-              @click.stop.prevent="openSubscriberPage(item)"
-              data-cy="btn-edit"
-              :aria-label="$t('globals.buttons.edit')"
-            >
-              <v-icon icon="mdi-pencil-outline" size="18" />
-            </button>
-            <a
-              v-if="$can('subscribers:manage')"
-              href="#"
-              class="action-button action-button-danger"
-              @click.prevent="deleteSubscriber(item)"
-              data-cy="btn-delete"
-              :aria-label="$t('globals.buttons.delete')"
-            >
-              <v-icon icon="mdi-trash-can-outline" size="18" />
-            </a>
-          </div>
+          <row-actions :label="item.email || item.name">
+            <v-list-item prepend-icon="mdi-cloud-download-outline" :title="$t('subscribers.downloadData')"
+              data-cy="btn-download" @click="downloadSubscriber(item)" />
+            <template v-if="$can('subscribers:manage')">
+              <v-list-item prepend-icon="mdi-pencil-outline" :title="$t('globals.buttons.edit')"
+                data-cy="btn-edit" @click="openSubscriberPage(item)" />
+              <v-list-item prepend-icon="mdi-trash-can-outline" :title="$t('globals.buttons.delete')"
+                class="text-error" data-cy="btn-delete" @click="deleteSubscriber(item)" />
+            </template>
+          </row-actions>
         </template>
 
         <template #no-data>
@@ -351,14 +335,18 @@
 </template>
 
 <script>
+import EntityAvatar from '../components/EntityAvatar.vue';
+import { tableQuery, useRouteQuery } from '../composables/useRouteQuery.mjs';
 import { isPlaceholderEmail } from '../utils/channels';
 import { mapState } from 'vuex';
 import EmptyPlaceholder from '../components/EmptyPlaceholder.vue';
 import PageHeader from '../components/PageHeader.vue';
 import QueryBar from '../components/QueryBar.vue';
+import ClearActivity from '../components/ClearActivity.vue';
 import BulkActionBar from '../components/BulkActionBar.vue';
 import AddToBoardDialog from '../components/AddToBoardDialog.vue';
 import FlowEnrollDialog from '../components/flow/FlowEnrollDialog.vue';
+import RowActions from '../components/RowActions.vue';
 import AdminDataTable from '../components/AdminDataTable.vue';
 import SubscriberFilterBuilder from '../components/SubscriberFilterBuilder.vue';
 import { uris } from '../constants';
@@ -376,7 +364,18 @@ import CopyText from '../components/CopyText.vue';
 import { events } from '../utils/events';
 
 export default {
+  setup() {
+    return {
+      routeQuery: useRouteQuery({
+        ...tableQuery(['id', 'email', 'name', 'created_at', 'updated_at', 'status'], 'desc'),
+        search: '', filters: '', listRecordID: '', subStatus: ['', 'confirmed', 'unconfirmed', 'unsubscribed'],
+        status: ['', 'enabled', 'disabled', 'blocklisted', 'orphan', 'unsubscribed'],
+      }),
+    };
+  },
+
   components: {
+    EntityAvatar,
     SubscriberForm,
     SubscriberBulkList,
     SubscriberFilterBuilder,
@@ -385,9 +384,11 @@ export default {
     PageHeader,
     QueryBar,
     BulkActionBar,
+    ClearActivity,
     AddToBoardDialog,
     FlowEnrollDialog,
     AdminDataTable,
+    RowActions,
   },
 
   data() {
@@ -400,6 +401,7 @@ export default {
       isBulkListFormVisible: false,
       filterBuilder: emptyFilterGroup(),
       appliedFiltersJson: null,
+      activityQuery: null,
       subscriberTagOptions: [],
 
       isEnrollVisible: false,
@@ -414,22 +416,26 @@ export default {
       queryInput: '',
 
       // Query params to filter the getSubscribers() API call.
-      queryParams: {
-        // Search query expression.
-        queryExp: '',
-        search: '',
-
-        // ID of the list the current subscriber view is filtered by.
-        listRecordID: null,
-        page: 1,
-        orderBy: 'id',
-        order: 'desc',
-        subStatus: null,
-      },
+      queryParams: this.routeQuery.read(),
     };
   },
 
   methods: {
+    restoreQuery(state) {
+      this.queryParams = state;
+      this.bulk.checked = [];
+      this.bulk.all = false;
+      this.queryParams.listRecordID = this.$route.params.listID || state.listRecordID;
+      this.queryParams.queryExp = '';
+      this.queryInput = state.search;
+      this.advancedMode = 'filters';
+      this.isSearchAdvanced = false;
+      const field = ['orphan', 'unsubscribed'].includes(state.status) ? 'membership' : 'status';
+      const preset = { logic: 'and', rules: [{ field, op: 'eq', value: state.status }] };
+      this.filterBuilder = hydrateFilterBuilder(state.status ? preset : state.filters);
+      this.appliedFiltersJson = serializeSubscriberFilters(this.filterBuilder);
+    },
+
     isPlaceholderEmail,
 
     subscriberValue(subscriber) {
@@ -652,12 +658,20 @@ export default {
         this.appliedFiltersJson = filtersJson;
       }
 
+      const tree = filtersJson ? JSON.parse(filtersJson) : null;
+      const rule = tree?.rules?.length === 1 ? tree.rules[0] : null;
+      const status = rule?.op === 'eq' && ['status', 'membership'].includes(rule.field) ? rule.value : '';
+      this.routeQuery.save({
+        ...this.queryParams, status, filters: status ? '' : filtersJson,
+        listRecordID: this.$route.params.listID ? '' : this.queryParams.listRecordID,
+      });
       const qp = {
         list_record_id: this.queryParams.listRecordID,
         search: this.queryParams.search,
         query: this.advancedMode === 'sql' ? this.queryParams.queryExp : '',
         filters: filtersJson,
         page: this.queryParams.page,
+        per_page: this.queryParams.perPage,
         subscription_status: this.queryParams.subStatus,
         order_by: this.queryParams.orderBy,
         order: this.queryParams.order,
@@ -678,6 +692,8 @@ export default {
 
       this.$nextTick(() => {
         this.$api.getSubscribers(filteredQP).then(() => {
+          this.activityQuery = filteredQP;
+          this.bulk.all = false;
           this.bulk.checked = [];
         });
       });
@@ -892,13 +908,14 @@ export default {
     tableHeaders() {
       return [
         { title: this.$t('subscribers.email'), key: 'email', sortable: true },
-        { title: this.$t('globals.fields.name'), key: 'name', sortable: true },
-        { title: this.$t('globals.terms.lists'), key: 'lists_count', sortable: false },
-        { title: this.$t('globals.fields.createdAt'), key: 'created_at', sortable: true },
-        { title: this.$t('globals.fields.updatedAt'), key: 'updated_at', sortable: true },
+        { title: this.$t('globals.fields.name'), key: 'name', sortable: true, width: '20%' },
+        { title: this.$t('globals.terms.lists'), key: 'lists_count', sortable: false, width: '10%' },
+        { title: this.$t('globals.fields.createdAt'), key: 'created_at', sortable: true, width: '14%' },
+        { title: this.$t('globals.fields.updatedAt'), key: 'updated_at', sortable: true, width: '14%' },
         {
           title: '',
           key: 'actions',
+          width: '52px',
           sortable: false,
           align: 'end',
         },
@@ -917,6 +934,20 @@ export default {
         return 1;
       }
       return Math.max(1, Math.ceil(this.subscribers.total / this.subscribers.perPage));
+    },
+
+    activitySelection() {
+      if (!this.bulk.all) {
+        return { subscriber_record_ids: this.bulk.checked.map(this.subscriberValue) };
+      }
+      // Only use the last loaded search. The draft filter editor may have changed.
+      if (!this.activityQuery) return null;
+      const { search, query, filters, list_record_id: list, subscription_status: status } = this.activityQuery;
+      return {
+        search, query, filters: filters ? JSON.parse(filters) : undefined,
+        list_record_ids: list ? [list] : undefined, subscription_status: status,
+        all: !search && !query && !filters && !list,
+      };
     },
 
     numSelectedSubscribers() {
@@ -996,6 +1027,11 @@ export default {
   },
 
   created() {
+    this.restoreQuery(this.queryParams);
+    this.routeQuery.onChange((state) => {
+      this.restoreQuery(state);
+      this.querySubscribers();
+    });
     events.$on('page.refresh', this.querySubscribers);
   },
 
@@ -1004,13 +1040,6 @@ export default {
   },
 
   mounted() {
-    if (this.$route.params.listID) {
-      this.queryParams.listRecordID = this.$route.params.listID;
-    }
-    if (this.$route.query.subscription_status) {
-      this.queryParams.subStatus = this.$route.query.subscription_status;
-    }
-
     this.loadSubscriberTagOptions();
     // Get subscribers on load.
     this.querySubscribers();
@@ -1027,17 +1056,6 @@ export default {
 
 .subscribers-controls {
   margin-bottom: 8px;
-}
-
-.query-card {
-  background: linear-gradient(180deg, rgb(var(--v-theme-surface)) 0%, rgb(var(--v-theme-surface-light)) 100%);
-  border: 1px solid var(--subscribers-border);
-  border-radius: 16px;
-  box-shadow: 0 8px 20px rgba(15, 76, 129, 0.05);
-}
-
-.query-card-body {
-  padding: 16px;
 }
 
 .advanced-mode-tabs {
@@ -1121,21 +1139,11 @@ export default {
   overflow: hidden;
 }
 
-:deep(.subscribers-table table) {
-  min-width: 960px;
-}
-
 :deep(.subscribers-table thead th) {
   background: var(--subscribers-surface-soft);
   border-bottom: 1px solid var(--subscribers-border-strong) !important;
   color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
   font-weight: 600;
-}
-
-:deep(.subscribers-table tbody td) {
-  padding-bottom: 16px !important;
-  padding-top: 16px !important;
-  vertical-align: top;
 }
 
 :deep(.subscribers-table tbody tr:hover) {
@@ -1144,68 +1152,6 @@ export default {
 
 :deep(.subscribers-table .v-data-table__tr--selected) {
   background: rgba(var(--v-theme-primary), 0.08);
-}
-
-.admin-table {
-  background: rgb(var(--v-theme-surface));
-  border-radius: 16px;
-  overflow: hidden;
-}
-
-.checkbox-col {
-  width: 44px;
-}
-
-.actions-col,
-.actions {
-  text-align: right;
-  white-space: nowrap;
-}
-
-.action-group {
-  align-items: center;
-  display: inline-flex;
-  gap: 6px;
-  justify-content: flex-end;
-}
-
-.action-button {
-  align-items: center;
-  background: rgb(var(--v-theme-surface-light));
-  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-  border-radius: 10px;
-  color: rgb(var(--v-theme-primary));
-  display: inline-flex;
-  height: 36px;
-  justify-content: center;
-  text-decoration: none;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-  width: 36px;
-}
-
-.action-button:hover {
-  background: rgba(var(--v-theme-primary), 0.08);
-  border-color: rgba(var(--v-theme-primary), 0.35);
-  color: rgb(var(--v-theme-primary));
-}
-
-.action-button:focus-visible {
-  box-shadow: 0 0 0 3px rgba(15, 91, 216, 0.18);
-  outline: none;
-}
-
-.action-button-danger {
-  color: rgb(var(--v-theme-error));
-}
-
-.action-button-danger:hover {
-  background: rgba(var(--v-theme-error), 0.12);
-  border-color: rgba(var(--v-theme-error), 0.35);
-  color: rgb(var(--v-theme-error));
-}
-
-.action-button :deep(.v-icon) {
-  font-size: 18px;
 }
 
 .link-button,
@@ -1231,7 +1177,7 @@ export default {
 
 .entity-line > .link-button {
   min-width: 0;
-  white-space: nowrap;
+  white-space: normal;
 }
 
 .entity-line > .copy-text {
@@ -1279,11 +1225,13 @@ export default {
   text-align: center;
 }
 
+.tag-list > a { max-width: 100%; }
+.tag-list:empty { display: none; }
 .tag-list {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 8px;
+  margin-top: 4px;
 }
 
 .subscriber-status-chip.blocklisted {

@@ -25,7 +25,7 @@
       <v-card-text class="query-card-body">
         <form class="query-form" @submit.prevent="getUsers">
           <v-text-field
-            v-model="queryParams.query"
+            v-model="local.query" @update:model-value="local.page = 1"
             class="query-input"
             name="query"
             :placeholder="$t('users.username')"
@@ -49,6 +49,12 @@
     </v-card>
 
     <v-data-table
+      v-if="ready"
+      :page="local.page"
+      :items-per-page="local.perPage"
+      :items-per-page-options="[10, 20, 25, 50]"
+      :sort-by="sortBy"
+      @update:options="options"
       :headers="tableHeaders"
       :items="filteredUsers"
       :loading="loading.users"
@@ -59,25 +65,28 @@
         <v-skeleton-loader type="table-row@8" />
       </template>
       <template #[`item.username`]="{ item }">
-        <div>
-          <button
-            type="button"
-            class="link-button"
-            @click="showEditForm(item)"
-          >
-            {{ item.username }}
-          </button>
-          <div class="user-meta mt-2">
-            <v-chip v-if="item.status === 'disabled'" size="small" variant="tonal" color="warning">
-              {{ $t(`users.status.${item.status}`) }}
-            </v-chip>
-            <v-chip v-if="item.type === 'api'" size="small" variant="tonal">
-              <v-icon start size="small">mdi-code-tags</v-icon>
-              {{ $t(`users.type.${item.type}`) }}
-            </v-chip>
-          </div>
-          <div class="text-caption text-medium-emphasis mt-2">
-            {{ item.name || '—' }}
+        <div class="d-flex align-start ga-2">
+          <entity-avatar :record-id="item.recordId || item.record_id || item.id" :name="item.name" :status="item.status" :fallback="item.username || item.email" />
+          <div class="flex-grow-1" style="min-width: 0">
+            <button
+              type="button"
+              class="link-button"
+              @click="showEditForm(item)"
+            >
+              {{ item.username }}
+            </button>
+            <div class="user-meta mt-2">
+              <v-chip v-if="item.status === 'disabled'" size="small" variant="tonal" color="warning">
+                {{ $t(`users.status.${item.status}`) }}
+              </v-chip>
+              <v-chip v-if="item.type === 'api'" size="small" variant="tonal">
+                <v-icon start size="small">mdi-code-tags</v-icon>
+                {{ $t(`users.type.${item.type}`) }}
+              </v-chip>
+            </div>
+            <div class="text-caption text-medium-emphasis mt-2">
+              {{ item.name || '—' }}
+            </div>
           </div>
         </div>
       </template>
@@ -175,12 +184,16 @@
 </template>
 
 <script>
+import EntityAvatar from '../components/EntityAvatar.vue';
+import { useLocalTable } from '../composables/useRouteQuery.mjs';
 import { mapState } from 'vuex';
 import EmptyPlaceholder from '../components/EmptyPlaceholder.vue';
 import UserForm from './UserForm.vue';
 
 export default {
+  setup() { return useLocalTable(['', 'username', 'email', 'createdAt', 'updatedAt', 'loggedinAt']); },
   components: {
+    EntityAvatar,
     EmptyPlaceholder,
     UserForm,
   },
@@ -191,9 +204,7 @@ export default {
       isEditing: false,
       isFormVisible: false,
       users: [],
-      queryParams: {
-        query: '',
-      },
+      ready: false,
     };
   },
 
@@ -201,7 +212,7 @@ export default {
     ...mapState(['loading']),
 
     filteredUsers() {
-      const q = this.queryParams.query.trim().toLowerCase();
+      const q = this.local.query.trim().toLowerCase();
       if (!q) {
         return this.users;
       }
@@ -260,6 +271,7 @@ export default {
     getUsers() {
       this.$api.queryUsers().then((resp) => {
         this.users = resp;
+        this.ready = true;
       });
     },
 

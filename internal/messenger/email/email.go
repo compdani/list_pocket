@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand"
+	"net/mail"
 	"net/smtp"
 	"net/textproto"
 	"strings"
@@ -25,6 +26,8 @@ const (
 type Server struct {
 	// Name is a unique identifier for the server.
 	Name          string            `json:"name"`
+	FromAddresses []string          `json:"from_addresses"`
+	InDefaultPool *bool             `json:"in_default_pool"`
 	Username      string            `json:"username"`
 	Password      string            `json:"password"`
 	AuthProtocol  string            `json:"auth_protocol"`
@@ -42,8 +45,10 @@ type Server struct {
 
 // Emailer is the SMTP e-mail messenger.
 type Emailer struct {
-	servers []*Server
-	name    string
+	servers        []*Server
+	exact, domains map[string]*Server
+	defaults       []*Server
+	name           string
 }
 
 // New returns an SMTP e-mail Messenger backend with the given SMTP servers.
@@ -100,7 +105,59 @@ func New(name string, servers ...Server) (*Emailer, error) {
 		e.servers = append(e.servers, &s)
 	}
 
+	e.indexSenders()
 	return e, nil
+}
+
+func mailbox(from string) (string, string) {
+	a, err := mail.ParseAddress(from)
+	if err != nil {
+		return "", ""
+	}
+	addr := strings.ToLower(a.Address)
+	return addr, addr[strings.LastIndexByte(addr, '@')+1:]
+}
+
+// Only enabled servers are passed to New. First configured match wins ties.
+func (e *Emailer) indexSenders() {
+	e.exact = make(map[string]*Server)
+	e.domains = make(map[string]*Server)
+	for _, s := range e.servers {
+		if s.InDefaultPool == nil || *s.InDefaultPool {
+			e.defaults = append(e.defaults, s)
+		}
+		for _, from := range s.FromAddresses {
+			addr, domain := mailbox(from)
+			if addr == "" {
+				continue
+			}
+			if e.exact[addr] == nil {
+				e.exact[addr] = s
+			}
+			if e.domains[domain] == nil {
+				e.domains[domain] = s
+			}
+		}
+	}
+}
+
+func (e *Emailer) resolve(from string) *Server {
+	if e.name != MessengerName && len(e.servers) == 1 {
+		return e.servers[0]
+	}
+	if len(e.exact) > 0 {
+		addr, domain := mailbox(from)
+		if s := e.exact[addr]; s != nil {
+			return s
+		}
+		if s := e.domains[domain]; s != nil {
+			return s
+		}
+	}
+	if len(e.defaults) == 0 {
+		return nil
+	}
+	return e.defaults[rand.Intn(len(e.defaults))]
 }
 
 // Name returns the messenger's name.
@@ -117,18 +174,15 @@ func (e *Emailer) Push(m models.Message) error {
 		}
 	}
 
-	// If there are more than one SMTP servers, send to a random
-	// one from the list.
-	var (
-		ln  = len(e.servers)
-		srv *Server
-	)
-	if ln > 1 {
-		srv = e.servers[rand.Intn(ln)]
-	} else {
-		srv = e.servers[0]
+	srv := e.resolve(m.From)
+	if srv == nil {
+		return fmt.Errorf("no matching SMTP server and no default pool available")
 	}
 
+	return srv.pool.Send(buildEmail(srv, m))
+}
+
+func buildEmail(srv *Server, m models.Message) smtppool.Email {
 	// Are there attachments?
 	var files []smtppool.Attachment
 	if m.Attachments != nil {
@@ -138,9 +192,10 @@ func (e *Emailer) Push(m models.Message) error {
 			// shared attachment bytes are passed as-is instead of copied
 			// for every recipient.
 			files = append(files, smtppool.Attachment{
-				Filename: f.Name,
-				Header:   f.Header,
-				Content:  f.Content,
+				HTMLRelated: f.Inline,
+				Filename:    f.Name,
+				Header:      f.Header,
+				Content:     f.Content,
 			})
 		}
 	}
@@ -230,7 +285,7 @@ func (e *Emailer) Push(m models.Message) error {
 		}
 	}
 
-	return srv.pool.Send(em)
+	return em
 }
 
 // Flush flushes the message queue to the server.

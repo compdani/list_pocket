@@ -9,7 +9,8 @@ describe('Lists', () => {
   });
 
   it('Creates campaign for list', () => {
-    cy.get('tbody a[data-cy=btn-campaign]').first().click();
+    cy.get('tbody [data-cy=row-actions]').first().click();
+    cy.get('[data-cy=btn-campaign]:visible').click();
     cy.location('pathname').should('contain', '/campaigns/new');
     cy.get('.list-tags .tag').contains('Default list');
 
@@ -18,7 +19,8 @@ describe('Lists', () => {
   });
 
   it('Creates opt-in campaign for list', () => {
-    cy.get('tbody a[data-cy=btn-send-optin-campaign]').click();
+    cy.get('tbody [data-cy=optin-double]').first().closest('tr').find('[data-cy=row-actions]').click();
+    cy.get('[data-cy=btn-send-optin-campaign]:visible').click();
     cy.get('.modal button.is-primary').click();
     cy.location('pathname').should('contain', '/campaigns/2');
     cy.clickMenu('lists', 'all-lists');
@@ -41,8 +43,9 @@ describe('Lists', () => {
 
   it('Edits lists', () => {
     // Open the edit popup and edit the default lists.
-    cy.get('[data-cy=btn-edit]').each(($el, n) => {
+    cy.get('tbody [data-cy=row-actions]').each(($el, n) => {
       cy.wrap($el).click();
+      cy.get('[data-cy=btn-edit]:visible').click();
       cy.get('input[name=name]').clear().type(`list-${n}`);
       cy.get('select[name=type]').select('public');
       cy.get('select[name=optin]').select('double');
@@ -65,7 +68,8 @@ describe('Lists', () => {
   it('Deletes lists', () => {
     // Delete all visible lists.
     cy.get('tbody tr').each(() => {
-      cy.get('tbody a[data-cy=btn-delete]').first().click();
+      cy.get('tbody [data-cy=row-actions]').first().click();
+      cy.get('[data-cy=btn-delete]:visible').click();
       cy.get('.modal button.is-primary').click();
     });
 

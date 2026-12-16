@@ -114,6 +114,7 @@ export default {
         { title: this.$t('globals.fields.name'), value: 'name' },
         { title: 'Phone', value: 'phone' },
         { title: this.$t('globals.fields.status'), value: 'status' },
+        { title: this.$tc('globals.terms.subscriptions', 2), value: 'membership' },
         { title: this.$t('globals.terms.lists'), value: 'list' },
       ];
     },

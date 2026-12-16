@@ -179,6 +179,9 @@ func (a *App) assistantDecideApproval(re *pbcore.RequestEvent, raw json.RawMessa
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return nil, "", err
 	}
+	if err := a.checkSendApproval(re, args.Approval, args.Approved, nil); err != nil {
+		return nil, "", err
+	}
 	if err := a.flows.engine.Decide(args.Approval, args.Approved, nil, flow.Actor{ID: auth.GetUserRE(re).RecordID}); err != nil {
 		return nil, "", err
 	}

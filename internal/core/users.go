@@ -209,6 +209,7 @@ func (c *Core) SetTwoFA(recordID string, twofaType, twofaKey string) error {
 		return apperr.Internal(c.i18n.Ts("globals.messages.errorUpdating", "name", "{globals.terms.user}", "error", err.Error()))
 	}
 
+	rec.RefreshTokenKey()
 	rec.Set("twofa_type", twofaType)
 	rec.Set("twofa_key", twofaKey)
 

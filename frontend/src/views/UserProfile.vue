@@ -41,6 +41,13 @@
         class="mb-2"
       />
 
+      <p v-if="data.passwordLogin" class="text-body-2 mb-3">{{ $t('users.securityLogout') }}</p>
+      <password-field
+        v-if="data.passwordLogin && (emailChanged || form.password)"
+        v-model="form.currentPassword"
+        :label="$t('users.currentPassword')"
+        field-class="mb-3"
+      />
       <v-row v-if="data.passwordLogin">
         <v-col cols="12" md="6">
           <password-field
@@ -71,7 +78,7 @@
     </v-form>
 
     <section v-if="data.passwordLogin" class="twofa-section">
-      <v-card v-if="data.twofaType === 'none'" variant="outlined" class="twofa-card">
+      <v-card v-if="data.twofaType !== 'totp'" variant="outlined" class="twofa-card">
         <div class="twofa-card-head">
           <h3 class="twofa-title">{{ $t('users.twoFA') }}</h3>
           <v-switch
@@ -98,6 +105,7 @@
             </p>
 
             <v-form class="mt-4" @submit.prevent="confirmTOTP">
+              <password-field v-model="totpPassword" :label="$t('users.currentPassword')" field-class="mb-3" />
               <v-text-field
                 ref="totpCodeInput"
                 v-model="totpCode"
@@ -184,6 +192,7 @@ export default {
       totpQR: null,
       totpSecret: null,
       totpCode: '',
+      totpPassword: '',
       showDisableTOTP: false,
       disableTOTPPassword: '',
       twofaEnabled: false,
@@ -191,7 +200,17 @@ export default {
   },
 
   methods: {
+    signInAgain() {
+      this.$api.clearAuthToken();
+      window.location.replace(this.$router.resolve({ name: 'login' }).href);
+    },
+
     onSubmit() {
+      const changingEmail = this.emailChanged;
+      if (changingEmail && this.form.password) {
+        this.$utils.toast(this.$t('users.separateChanges'), 'is-danger');
+        return;
+      }
       const params = {
         name: this.form.name,
         email: this.form.email,
@@ -204,13 +223,24 @@ export default {
         }
 
         params.password = this.form.password;
-        params.password2 = this.form.password2;
       }
 
-      this.$api.updateUserProfile(params).then(() => {
+      if (changingEmail || params.password) params.current_password = this.form.currentPassword;
+      this.$api.updateUserProfile(params).then((profile) => {
+        this.form.currentPassword = '';
+        if (params.password) return this.signInAgain();
+        this.data = { ...profile };
+        this.form.email = profile.email;
+        if (changingEmail) {
+          this.$utils.toast(this.$t('users.emailChangeSent'));
+          return;
+        }
         this.form.password = '';
         this.form.password2 = '';
         this.$utils.toast(this.$t('globals.messages.updated', { name: this.data.username }));
+      }).catch(() => {
+        // The API already displays the error. Require a fresh password for the retry.
+        this.form.currentPassword = '';
       });
     },
 
@@ -252,6 +282,7 @@ export default {
       this.totpQR = null;
       this.totpSecret = null;
       this.totpCode = '';
+      this.totpPassword = '';
       this.twofaEnabled = this.data.twofaType === 'totp';
       this.showDisableTOTP = false;
       this.disableTOTPPassword = '';
@@ -266,17 +297,11 @@ export default {
       const d = new FormData();
       d.append('secret', this.totpSecret);
       d.append('code', this.totpCode);
+      d.append('current_password', this.totpPassword);
 
-      this.$api.enableTOTP(this.data.id, d).then(() => {
-        this.$utils.toast(this.$t('users.twoFAEnabled'));
-        this.onCancelTOTPSetup();
-
-        this.$api.refreshUserProfile().then((data) => {
-          this.data = { ...data };
-          this.twofaEnabled = data.twofaType === 'totp';
-        });
-      }).catch(() => {
-        this.$utils.toast(this.$t('globals.messages.invalidValue'), 'is-danger');
+      this.$api.enableTOTP(this.data.id, d).then(() => this.signInAgain()).catch(() => {
+        this.totpPassword = '';
+        this.totpCode = '';
       });
     },
 
@@ -299,16 +324,8 @@ export default {
       const formData = new FormData();
       formData.append('password', this.disableTOTPPassword);
 
-      this.$api.disableTOTP(this.data.id, formData).then(() => {
-        this.$utils.toast(this.$t('globals.messages.done'));
-        this.showDisableTOTP = false;
+      this.$api.disableTOTP(this.data.id, formData).then(() => this.signInAgain()).catch(() => {
         this.disableTOTPPassword = '';
-        this.$api.refreshUserProfile().then((data) => {
-          this.data = { ...data };
-          this.twofaEnabled = data.twofaType === 'totp';
-        });
-      }).catch(() => {
-        this.$utils.toast(this.$t('users.invalidPassword'), 'is-danger');
       });
     },
   },
@@ -323,6 +340,9 @@ export default {
 
   computed: {
     ...mapState(['loading']),
+    emailChanged() {
+      return (this.form.email || '').trim().toLowerCase() !== (this.data.email || '').toLowerCase();
+    },
   },
 };
 </script>

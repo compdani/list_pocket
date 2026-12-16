@@ -1,0 +1,17 @@
+{{ define "privacy-code" }}
+{{ template "header" . }}
+<section class="section">
+    <h2>{{ .Data.Title }}</h2>
+    <p class="lead">{{ L.T "public.privacyCodeHelp" }}</p>
+    {{ if .Data.Error }}<p role="alert">{{ .Data.Error }}</p>{{ end }}
+    <form method="post">
+        <input type="hidden" name="verify" value="true" />
+        <div class="field">
+            <label for="code">{{ L.T "public.privacyCode" }}</label>
+            <input id="code" type="text" name="code" maxlength="12" required autocomplete="one-time-code" autocapitalize="off" spellcheck="false" />
+        </div>
+        <div class="actions"><button type="submit" class="button">{{ .Data.Title }}</button></div>
+    </form>
+</section>
+{{ template "footer" . }}
+{{ end }}

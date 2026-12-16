@@ -44,9 +44,13 @@ type Message struct {
 	TxMessage *TransactionalMessage
 }
 
+// ContentID returns a bare MIME content identifier.
+func ContentID(value string) string { return strings.Trim(value, "<>() \t\r\n") }
+
 // Attachment represents a file or blob attachment that can be
 // sent along with a message by a Messenger.
 type Attachment struct {
+	Inline  bool `json:"-"`
 	Name    string
 	Header  textproto.MIMEHeader
 	Content []byte

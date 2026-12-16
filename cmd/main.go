@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/compdani/list_pocket/internal/subscriberlinks"
 	"html/template"
 	"io"
 	iofs "io/fs"
@@ -65,6 +66,12 @@ type App struct {
 	langs              langCache
 	tracking           trackingQueue
 	bgMail             *bgMailer
+	authLimit          rollingLimit
+	publicSubLimit     rollingLimit
+	profileLimit       rollingLimit
+	resetMailLimit     rollingLimit
+	privacyMailLimit   rollingLimit
+	privacyIPLimit     rollingLimit
 	campTpls           campaignTplCache
 	fromEmails         fromEmailCache
 	assistantToolCache assistantToolCache
@@ -317,11 +324,24 @@ func main() {
 func wireApp(chReload chan os.Signal) *App {
 	cfg := initConstConfig(ko)
 	urlCfg := initUrlConfig(ko)
+	links, err := subscriberlinks.Load(pb, urlCfg.RootURL, ko.Bool("privacy.require_signed_links"))
+	if err != nil {
+		lo.Fatalf("load subscriber link key: %v", err)
+	}
+	urlCfg.Links = links
 	i18n := initI18n(ko.MustString("app.lang"), fs)
 	mediaStore := initMediaStore(ko)
 	bgMail := &bgMailer{}
-	fbOptinNotify := makeOptinNotifyHook(ko.Bool("privacy.unsubscribe_header"), urlCfg, db, i18n, bgMail.send)
-	coreSvc := initCore(fbOptinNotify, db, i18n, ko)
+	fbOptinNotify := makeOptinNotifyHook(ko.Bool("privacy.unsubscribe_header"), ko.Int("privacy.optin_throttle_minutes"), urlCfg, db, i18n, bgMail.send)
+	// Keep public signups pending even if a confirmation is already on its way.
+	// Explicit admin resends use the original hook so the UI can report the limit.
+	coreSvc := initCore(func(sub models.Subscriber, ids []int) (int, error) {
+		n, err := fbOptinNotify(sub, ids)
+		if err == errOptinThrottled {
+			return n, nil
+		}
+		return n, err
+	}, db, i18n, ko)
 	authn := initAuth(coreSvc, pb, ko)
 	msgrs := append(initSMTPMessengers(), initPostbackMessengers(ko)...)
 	mgr := initCampaignManager(msgrs, db, urlCfg, coreSvc, mediaStore, i18n, ko)
@@ -418,7 +438,6 @@ func wireApp(chReload chan os.Signal) *App {
 		core:       coreSvc,
 		manager:    mgr,
 		messengers: msgrs,
-		emailMsgr:  emailMsgr,
 		importer:   importer,
 		auth:       authn,
 		media:      mediaStore,
@@ -449,6 +468,10 @@ func wireApp(chReload chan os.Signal) *App {
 
 		needsUserSetup: !hasUser,
 	}
+	if emailMsgr != nil {
+		app.emailMsgr = emailMsgr
+	}
+	app.bindPasswordLimit()
 	evStream.SetPublishHook(app.publishRealtimeEvent)
 	app.chatgpt = newChatGPTService(pb)
 	app.initFlows(ko.Bool("passive"))

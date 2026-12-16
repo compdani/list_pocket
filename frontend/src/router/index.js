@@ -24,6 +24,12 @@ const routes = [
     component: () => import('../views/AuthForgotPassword.vue'),
   },
   {
+    path: '/confirm-email',
+    name: 'confirmEmail',
+    meta: { title: 'users.confirmEmail', authPage: true },
+    component: () => import('../views/AuthConfirmEmail.vue'),
+  },
+  {
     path: '/reset',
     name: 'resetPassword',
     meta: { title: 'users.resetPassword', guestOnly: true, authPage: true },
@@ -57,7 +63,7 @@ const routes = [
     path: '/lists/:id',
     name: 'list',
     meta: { nav: 'lists', title: 'globals.terms.lists', group: 'lists' },
-    component: () => import('../views/Lists.vue'),
+    component: () => import('../views/ListOverview.vue'),
   },
   {
     path: '/subscribers',
@@ -254,7 +260,10 @@ const routes = [
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes,
-  scrollBehavior(to) {
+  scrollBehavior(to, from) {
+    if (to.name === 'confirmEmail') return false;
+    // Settings handles lazy field anchors and keeps the scroll position while typing.
+    if (to.name === 'settings') return from.name === 'settings' || to.hash ? false : { top: 0 };
     if (to.hash) {
       const campaignTabHashes = new Set(['#campaign', '#content', '#attribs', '#archive']);
 
@@ -273,6 +282,7 @@ const router = createRouter({
 });
 
 router.beforeEach(async (to) => {
+  if (to.name === 'confirmEmail') return true;
   const authenticated = isAuthenticated();
   if (authenticated) {
     if (to.matched.length === 0) {

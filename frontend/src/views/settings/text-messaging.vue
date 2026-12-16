@@ -23,7 +23,7 @@
         {{ $t('settings.textMessaging.quoTitle') }}
       </div>
 
-      <v-switch
+      <v-switch data-setting="textMessaging-quo-enabled"
         v-model="quo.enabled"
         :label="$t('settings.textMessaging.quoEnabled')"
         color="primary"
@@ -33,7 +33,7 @@
         inset
       />
 
-      <v-text-field
+      <v-text-field data-setting="textMessaging-api-key"
         v-model="quo.apiKey"
         :label="$t('settings.textMessaging.apiKey')"
         type="password"
@@ -45,7 +45,7 @@
         :placeholder="quo.hasApiKey ? $t('settings.textMessaging.apiKeyPlaceholder') : ''"
       />
 
-      <v-text-field
+      <v-text-field data-setting="textMessaging-from-number"
         v-model="quo.from"
         :label="$t('settings.textMessaging.fromNumber')"
         variant="outlined"
@@ -61,7 +61,7 @@
       <div class="text-subtitle-1 font-weight-medium mb-2">
         {{ $t('settings.textMessaging.rateLimits') }}
       </div>
-      <v-text-field
+      <v-text-field data-setting="textMessaging-max-per-second"
         v-model.number="limits.maxMessagesPerSecond"
         type="number"
         min="1"
@@ -72,7 +72,7 @@
         class="mb-3"
         :disabled="!$can('settings:manage')"
       />
-      <v-text-field
+      <v-text-field data-setting="textMessaging-min-delay-ms"
         v-model.number="limits.minDelayMs"
         type="number"
         min="0"
@@ -82,7 +82,7 @@
         class="mb-3"
         :disabled="!$can('settings:manage')"
       />
-      <v-switch
+      <v-switch data-setting="textMessaging-sliding-enabled"
         v-model="limits.slidingWindowEnabled"
         :label="$t('settings.textMessaging.slidingEnabled')"
         hide-details
@@ -92,7 +92,7 @@
       />
       <v-row v-if="limits.slidingWindowEnabled" dense>
         <v-col cols="12" md="6">
-          <v-text-field
+          <v-text-field data-setting="textMessaging-sliding-seconds"
             v-model.number="limits.slidingWindowSeconds"
             type="number"
             min="1"
@@ -103,7 +103,7 @@
           />
         </v-col>
         <v-col cols="12" md="6">
-          <v-text-field
+          <v-text-field data-setting="textMessaging-sliding-max"
             v-model.number="limits.slidingMaxMessages"
             type="number"
             min="1"
@@ -114,7 +114,7 @@
           />
         </v-col>
       </v-row>
-      <v-text-field
+      <v-text-field data-setting="textMessaging-max-send-errors"
         v-model.number="limits.maxSendErrors"
         type="number"
         min="1"
@@ -133,7 +133,7 @@
       <p class="text-body-2 text-medium-emphasis mb-4">
         {{ $t('settings.textMessaging.webhookHelp') }}
       </p>
-      <v-text-field
+      <v-text-field data-setting="textMessaging-webhook-path"
         v-model="webhookPath"
         :label="$t('settings.textMessaging.webhookPath')"
         variant="outlined"
@@ -143,7 +143,7 @@
         :hint="$t('settings.textMessaging.webhookUrlHelp')"
         persistent-hint
       />
-      <v-text-field
+      <v-text-field data-setting="textMessaging-webhook-url"
         v-if="webhookUrlPreview"
         :model-value="webhookUrlPreview"
         :label="$t('settings.textMessaging.webhookUrl')"
@@ -162,7 +162,7 @@
           />
         </template>
       </v-text-field>
-      <v-text-field
+      <v-text-field data-setting="textMessaging-webhook-secret"
         v-model="webhookSigningSecret"
         :label="$t('settings.textMessaging.webhookSecret')"
         type="password"
@@ -184,7 +184,7 @@
         >
           {{ $t('globals.buttons.save') }}
         </v-btn>
-        <v-text-field
+        <v-text-field data-setting="textMessaging-test-to"
           v-model="testTo"
           :label="$t('settings.textMessaging.testTo')"
           density="comfortable"

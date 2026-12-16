@@ -27,7 +27,7 @@
       <div class="contact-layout">
         <aside class="contact-card" data-cy="contact-summary">
           <div class="contact-identity">
-            <contact-avatar :name="subscriber.name" :fallback="email" :size="44" />
+            <entity-avatar :record-id="subscriber.id" :status="subscriber.status" :name="subscriber.name" :fallback="email || subscriber.phone" :size="44" />
             <div class="contact-identity-text">
               <h1 class="text-subtitle-1 font-weight-semibold mb-0">{{ subscriber.name || email || subscriber.phone }}</h1>
               <p v-if="profile.company" class="text-body-2 text-medium-emphasis mb-0">{{ profile.company }}</p>
@@ -136,7 +136,7 @@
 </template>
 
 <script>
-import ContactAvatar from '../components/ContactAvatar.vue';
+import EntityAvatar from '../components/EntityAvatar.vue';
 import ContactBoards from '../components/ContactBoards.vue';
 import ContactCrmFields from '../components/ContactCrmFields.vue';
 import ContactNotes from '../components/ContactNotes.vue';
@@ -152,7 +152,7 @@ const TABS = ['activity', 'conversation', 'notes', 'tasks', 'details'];
 export default {
   name: 'SubscriberContact',
   components: {
-    ContactAvatar,
+    EntityAvatar,
     ContactBoards,
     ContactCrmFields,
     ContactNotes,

@@ -1,3 +1,4 @@
+import { camelCampaignKey } from './campaignFields.mjs';
 import PocketBase from 'pocketbase';
 import qs from 'qs';
 import dayjs from 'dayjs';
@@ -325,6 +326,10 @@ export const requestPasswordReset = async (email) => sendControlPlane(
   { disableToast: true },
 );
 
+export const confirmProfileEmail = (token, password) => sendControlPlane(
+  'POST', '/mailapi/auth/confirm-email', { token, current_password: password }, { disableToast: true },
+);
+
 export const resetPassword = async ({ token, email, password, password2 }) => sendControlPlane(
   'POST',
   '/mailapi/auth/reset',
@@ -452,6 +457,11 @@ export const queryLists = (params) => http.get(
 export const getList = async (idOrRecordId) => http.get(
   `/api/lists/${idOrRecordId}`,
   { loading: models.list },
+);
+
+export const getListAnalytics = (id, params) => http.get(
+  `/api/lists/${id}/analytics`,
+  { params },
 );
 
 export const createList = (data) => http.post(
@@ -636,6 +646,14 @@ export const blocklistSubscribersByQuery = (data) => http.put(
   { loading: models.subscribers },
 );
 
+export const clearSubscriberActivity = (id, kind) => http.delete(
+  `/api/subscribers/${id}/activity/${kind}`,
+);
+
+export const clearSubscriberActivityBulk = (kind, selection) => http.post(
+  `/api/subscribers/query/activity/${kind}`, selection,
+);
+
 export const deleteSubscribers = (params) => http.delete(
   '/api/subscribers',
   { params, loading: models.subscribers },
@@ -670,17 +688,14 @@ export const getCampaigns = async (params) => http.get('/api/campaigns', {
   params,
   loading: models.campaigns,
   store: models.campaigns,
-  camelCase: (keyPath) => !keyPath.startsWith('.results.*.headers'),
+  camelCase: camelCampaignKey,
 });
-
-// A channel's options go back to the server unchanged, so their keys stay as sent.
-const keepChannelFields = (keyPath) => !keyPath.startsWith('.attribs.channel_fields');
 
 // params: e.g. { no_body: true } to skip the (possibly large) HTML body.
 export const getCampaign = async (idOrRecordId, params = undefined) => http.get(`/api/campaigns/${idOrRecordId}`, {
   params,
   loading: models.campaigns,
-  camelCase: (keyPath) => !keyPath.startsWith('.headers') && keepChannelFields(keyPath),
+  camelCase: camelCampaignKey,
 });
 
 // getCampaignRaw returns the campaign exactly as the API sends it (snake_case
@@ -695,7 +710,7 @@ export const getCampaignStats = async () => http.get('/api/campaigns/running/sta
 export const createCampaign = async (data) => http.post(
   '/api/campaigns',
   data,
-  { loading: models.campaigns, camelCase: keepChannelFields },
+  { loading: models.campaigns, camelCase: camelCampaignKey },
 );
 
 export const getCampaignViewCounts = async (params) => http.get(
@@ -783,7 +798,7 @@ export const testCampaign = async (data) => http.post(
 export const updateCampaign = async (idOrRecordId, data) => http.put(
   `/api/campaigns/${idOrRecordId}`,
   data,
-  { loading: models.campaigns, camelCase: keepChannelFields },
+  { loading: models.campaigns, camelCase: camelCampaignKey },
 );
 
 export const changeCampaignStatus = async (idOrRecordId, status) => http.put(

@@ -3,7 +3,7 @@
     <v-progress-linear v-if="loading" indeterminate color="primary" class="mb-4" />
 
     <template v-if="!loading">
-      <v-switch
+      <v-switch data-setting="whatsapp-enabled"
         v-model="form.enabled"
         :label="$t('settings.whatsapp.enabled')"
         :disabled="!canManage"
@@ -14,7 +14,7 @@
         data-cy="whatsapp-enabled"
       />
 
-      <v-select
+      <v-select data-setting="whatsapp-provider"
         v-model="form.provider"
         :items="providerItems"
         :label="$t('settings.whatsapp.provider')"
@@ -27,7 +27,7 @@
 
       <template v-if="form.provider === 'cloud'">
         <p class="form-help mb-4">{{ $t('settings.whatsapp.cloudHelp') }}</p>
-        <v-text-field
+        <v-text-field :data-setting="`whatsapp-${field.key}`"
           v-for="field in cloudSecrets"
           :key="field.key"
           v-model="form[field.key]"
@@ -41,7 +41,7 @@
           density="comfortable"
           class="mb-4"
         />
-        <v-text-field
+        <v-text-field data-setting="whatsapp-phone-number-id"
           v-model="form.phone_number_id"
           :label="$t('settings.whatsapp.phoneNumberId')"
           :disabled="!canManage"
@@ -50,7 +50,7 @@
           class="mb-4"
           data-cy="whatsapp-phone_number_id"
         />
-        <v-text-field
+        <v-text-field data-setting="whatsapp-waba-id"
           v-model="form.waba_id"
           :label="$t('settings.whatsapp.wabaId')"
           :disabled="!canManage"
@@ -59,7 +59,7 @@
           class="mb-4"
           data-cy="whatsapp-waba_id"
         />
-        <v-text-field
+        <v-text-field data-setting="whatsapp-api-version"
           v-model="form.api_version"
           :label="$t('settings.whatsapp.apiVersion')"
           :disabled="!canManage"
@@ -75,7 +75,7 @@
       <template v-else>
         <v-alert type="warning" variant="tonal" class="mb-4" data-cy="whatsapp-whapi-risk">
           <p class="mb-2">{{ $t('settings.whatsapp.whapiRisk') }}</p>
-          <v-checkbox
+          <v-checkbox data-setting="whatsapp-whapi-risk-accept"
             v-model="form.whapi_risk_accepted"
             :label="$t('settings.whatsapp.whapiRiskAccept')"
             :disabled="!canManage"
@@ -93,7 +93,7 @@
           :text="saved.whapi_connection_note"
           data-cy="whatsapp-disconnected"
         />
-        <v-text-field
+        <v-text-field data-setting="whatsapp-whapi-token"
           v-model="form.whapi_token"
           :label="$t('settings.whatsapp.whapiToken')"
           :placeholder="saved.has_whapi_token ? $t('settings.whatsapp.secretSaved') : ''"
@@ -110,7 +110,7 @@
         </p>
       </template>
 
-      <v-text-field
+      <v-text-field data-setting="whatsapp-max-per-second"
         v-model.number="form.max_per_second"
         :label="$t('settings.whatsapp.maxPerSecond')"
         :hint="$t('settings.whatsapp.maxPerSecondHelp', { rate: saved.send_rate })"
@@ -134,7 +134,7 @@
 
       <template v-if="canManage">
         <v-divider class="my-6" />
-        <div class="text-subtitle-1 font-weight-medium mb-2">{{ $t('settings.whatsapp.consentTitle') }}</div>
+        <div data-setting="whatsapp-consent" class="text-subtitle-1 font-weight-medium mb-2">{{ $t('settings.whatsapp.consentTitle') }}</div>
         <p class="form-help mb-3">{{ $t('settings.whatsapp.consentHelp') }}</p>
         <v-alert type="warning" variant="tonal" density="comfortable" class="mb-3">
           {{ $t('settings.whatsapp.consentWarning') }}
@@ -145,13 +145,13 @@
         <template v-if="consent">
           <p class="mb-1" data-cy="whatsapp-consent-explicit">{{ $t('settings.whatsapp.consentExplicit', { n: consent.explicit }) }}</p>
           <p class="mb-2" data-cy="whatsapp-consent-inherited">{{ $t('settings.whatsapp.consentInherited', { n: consent.inherited }) }}</p>
-          <v-checkbox
+          <v-checkbox data-setting="whatsapp-consent-include-inherited"
             v-model="includeInherited"
             :label="$t('settings.whatsapp.consentIncludeInherited')"
             hide-details
             density="compact"
           />
-          <v-checkbox
+          <v-checkbox data-setting="whatsapp-consent-attest"
             v-model="attested"
             :label="$t('settings.whatsapp.consentAttest')"
             hide-details

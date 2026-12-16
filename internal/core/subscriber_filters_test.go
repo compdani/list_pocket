@@ -150,3 +150,13 @@ func TestCompileRejectsTagsAttribKey(t *testing.T) {
 		t.Fatal("expected error when filtering attribs.tags via attrib field")
 	}
 }
+
+func TestDashboardMembershipFilter(t *testing.T) {
+	c := &Core{}
+	for value, fragment := range map[string]string{"orphan": "NOT EXISTS (SELECT 1 FROM subscriber_lists", "unsubscribed": "EXISTS (SELECT 1 FROM campaign_unsubscribes", "other": ""} {
+		q, _, err := c.CompileSubscriberFilters(json.RawMessage(`{"logic":"and","rules":[{"field":"membership","op":"eq","value":"` + value + `"}]}`))
+		if (err == nil) != (fragment != "") || !strings.Contains(q, fragment) {
+			t.Fatalf("%s: %s %v", value, q, err)
+		}
+	}
+}

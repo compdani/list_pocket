@@ -19,17 +19,20 @@ func (testStore) NextCampaigns([]int64, []int64) ([]*models.Campaign, error)  { 
 func (testStore) NextSubscribers(int, int) ([]models.Subscriber, bool, error) { return nil, false, nil }
 func (testStore) GetCampaignLedgerMessageID(int, string) (string, error)      { return "", nil }
 func (testStore) GetCampaign(int) (*models.Campaign, error)                   { return nil, nil }
-func (testStore) GetAttachment(int) (models.Attachment, error)                { return models.Attachment{}, nil }
-func (testStore) UpdateCampaignStatus(int, string) error                      { return nil }
-func (testStore) ScheduleCampaignBatch(int, time.Time) error                  { return nil }
-func (testStore) UpdateCampaignCounts(int, int, int, int) error               { return nil }
-func (testStore) MarkCampaignLedgerSent(int, string) error                    { return nil }
-func (testStore) MarkCampaignLedgerSkipped(int, string) error                 { return nil }
-func (testStore) RollbackCampaignLedgerInflight(int, string) error            { return nil }
-func (testStore) ResetCampaignLedgerInflight(int) (int64, error)              { return 0, nil }
-func (testStore) FinalizeCampaignLedgerStats(int) error                       { return nil }
-func (testStore) MarkSMSUnsendable(string, string) (int64, error)             { return 0, nil }
-func (testStore) CreateLink(url string) (string, error)                       { return "linkrid01234501", nil }
+func (testStore) GetInlineImage(string, int) (models.Attachment, error) {
+	return models.Attachment{}, nil
+}
+func (testStore) GetAttachment(int) (models.Attachment, error)     { return models.Attachment{}, nil }
+func (testStore) UpdateCampaignStatus(int, string) error           { return nil }
+func (testStore) ScheduleCampaignBatch(int, time.Time) error       { return nil }
+func (testStore) UpdateCampaignCounts(int, int, int, int) error    { return nil }
+func (testStore) MarkCampaignLedgerSent(int, string) error         { return nil }
+func (testStore) MarkCampaignLedgerSkipped(int, string) error      { return nil }
+func (testStore) RollbackCampaignLedgerInflight(int, string) error { return nil }
+func (testStore) ResetCampaignLedgerInflight(int) (int64, error)   { return 0, nil }
+func (testStore) FinalizeCampaignLedgerStats(int) error            { return nil }
+func (testStore) MarkSMSUnsendable(string, string) (int64, error)  { return 0, nil }
+func (testStore) CreateLink(url string) (string, error)            { return "linkrid01234501", nil }
 func (testStore) CreateTransactionalMessage(msg models.TransactionalMessage) (models.TransactionalMessage, error) {
 	return msg, nil
 }
@@ -564,5 +567,53 @@ func TestRateTimerOvershootDoesNotAccumulate(t *testing.T) {
 	state.compensateTimer(now, start.Add(time.Second), 100)
 	if !state.last.Equal(now) {
 		t.Fatal("long stall caused catch-up burst")
+	}
+}
+
+func TestTestSendDoesNotTrackCampaignActivity(t *testing.T) {
+	m := New(Config{
+		UnsubURL:     "https://example.com/s/%s/%s",
+		LinkTrackURL: "https://example.com/l/%s/%s/%s",
+		ViewTrackURL: "https://example.com/v/%s/%s/px.png",
+	}, testStore{}, nil, log.New(io.Discard, "", 0))
+	camp := models.Campaign{
+		Base:        models.Base{RecordID: "campaign"},
+		ContentType: models.CampaignContentTypeVisual,
+		Body:        `<a href="{{ TrackLink "https://example.com/path" . }}">link</a>{{ TrackView }}{{ UnsubscribeURL }}`,
+	}
+	for _, isTest := range []bool{true, false} {
+		funcs := m.TemplateFuncs(&camp)
+		if isTest {
+			funcs = m.TestCampaignTemplateFuncs(&camp)
+		}
+		if err := camp.CompileTemplate(funcs); err != nil {
+			t.Fatal(err)
+		}
+		msg, err := m.NewCampaignMessage(&camp, models.Subscriber{Base: models.Base{RecordID: "subscriber"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := string(msg.Body())
+		if !strings.Contains(body, "https://example.com/s/campaign/subscriber") ||
+			strings.Contains(body, "https://example.com/l/") == isTest ||
+			strings.Contains(body, "https://example.com/v/") == isTest ||
+			strings.Contains(body, `href="https://example.com/path"`) != isTest {
+			t.Fatalf("test send=%v, unexpected body %s", isTest, body)
+		}
+	}
+}
+
+func TestTemplatedSender(t *testing.T) {
+	m := New(Config{}, nil, nil, log.Default())
+	c := models.Campaign{FromEmail: "{{ .Subscriber.Name }} <team@example.com>", ContentType: models.CampaignContentTypeVisual, Body: "Hello"}
+	if err := c.CompileTemplate(m.TemplateFuncs(&c)); err != nil {
+		t.Fatal(err)
+	}
+	msg, err := m.NewCampaignMessage(&c, models.Subscriber{Name: "News"})
+	if err != nil || msg.from != "News <team@example.com>" {
+		t.Fatal(msg.from, err)
+	}
+	if _, err := m.NewCampaignMessage(&c, models.Subscriber{Name: "News\r\nBcc: other@example.com"}); err == nil {
+		t.Fatal("invalid sender accepted")
 	}
 }

@@ -37,10 +37,15 @@
       @submit="onSearchSubmit"
     />
 
+    <div v-if="queryParams.type || queryParams.optin || queryParams.tags.length" class="d-flex flex-wrap ga-2 mb-3">
+      <v-chip v-if="queryParams.type" closable @click:close="queryParams.type = ''; onSearchSubmit()">{{ $t(`lists.types.${queryParams.type}`) }}</v-chip>
+      <v-chip v-if="queryParams.optin" closable @click:close="queryParams.optin = ''; onSearchSubmit()">{{ $t(`lists.optins.${queryParams.optin}`) }}</v-chip>
+      <v-chip v-for="tag in queryParams.tags" :key="tag" closable @click:close="queryParams.tags.splice(queryParams.tags.indexOf(tag), 1); onSearchSubmit()">{{ tag }}</v-chip>
+    </div>
     <bulk-action-bar
       :selected-count="bulk.checked.length"
       :total="lists.total"
-      :show-select-all="!bulk.all && lists.total > lists.perPage"
+      :show-select-all="!bulk.all && !queryParams.type && !queryParams.optin && !queryParams.tags.length && lists.total > lists.perPage"
       select-all-cy="select-all-lists"
       @select-all="onSelectAll"
     >
@@ -61,7 +66,7 @@
         :items-length="lists.total || 0"
         :loading="loading.listsFull"
         :page="queryParams.page"
-        :items-per-page="lists.perPage || 20"
+        :items-per-page="queryParams.perPage"
         :sort-by="tableSortBy"
         :model-value="bulk.checked"
         :empty-icon="'mdi-format-list-bulleted-square'"
@@ -77,10 +82,13 @@
         @update:page="onPageChange"
       >
         <template #[`item.name`]="{ item }">
-          <div>
-            <button type="button" class="link-button" @click.stop.prevent="showEditForm(item)">{{ item.name }}</button>
-            <div class="tag-list">
-              <v-chip v-for="t in item.tags" :key="t" class="list-tag-chip" size="small" variant="tonal">{{ t }}</v-chip>
+          <div class="d-flex align-start ga-2">
+            <entity-avatar :record-id="item.id" :name="item.name" :status="item.status" />
+            <div class="flex-grow-1" style="min-width: 0">
+              <router-link :to="{ name: 'list', params: { id: item.id } }">{{ item.name }}</router-link>
+              <div class="tag-list">
+                <v-chip v-for="t in item.tags" :key="t" class="list-tag-chip" :to="{ name: 'lists', query: { tags: t, status: queryParams.status } }" size="small" variant="tonal">{{ t }}</v-chip>
+              </div>
             </div>
           </div>
         </template>
@@ -92,10 +100,6 @@
               <v-icon :icon="item.optin === 'double' ? 'mdi-account-check-outline' : 'mdi-account-off-outline'" size="16" />
               {{ $t(`lists.optins.${item.optin}`) }}
             </v-chip>
-            <a v-if="item.optin === 'double'" class="text-caption send-optin" href="#" @click.prevent="$utils.confirm(null, () => createOptinCampaign(item))" data-cy="btn-send-optin-campaign">
-              <v-icon icon="mdi-rocket-launch-outline" size="16" />
-              {{ $t('lists.sendOptinCampaign') }}
-            </a>
           </div>
         </template>
 
@@ -123,54 +127,33 @@
         </template>
 
         <template #[`item.created_at`]="{ item }">
-          {{ $utils.niceDate(item.createdAt) }}
+          {{ $utils.niceDate(item.createdAt) || '—' }}
         </template>
 
         <template #[`item.updated_at`]="{ item }">
-          {{ $utils.niceDate(item.updatedAt) }}
+          {{ $utils.niceDate(item.updatedAt) || '—' }}
         </template>
 
         <template #[`item.actions`]="{ item }">
-          <div class="action-group">
-            <router-link
-              v-if="$can('campaigns:manage')"
-              :to="`/campaigns/new?list_record_id=${item.id}`"
-              class="action-button"
-              data-cy="btn-campaign"
-              :aria-label="$t('campaigns.new')"
-            >
-              <v-icon icon="mdi-rocket-launch-outline" size="18" />
-            </router-link>
-            <button
-              v-if="$can('lists:manage') || $canList(item.id, 'list:manage')"
-              type="button"
-              class="action-button"
-              @click.stop.prevent="showEditForm(item)"
-              data-cy="btn-edit"
-              :aria-label="$t('globals.buttons.edit')"
-            >
-              <v-icon icon="mdi-pencil-outline" size="18" />
-            </button>
-            <router-link
-              v-if="$can('subscribers:import')"
-              :to="{ name: 'import', query: { list_record_id: item.id } }"
-              class="action-button"
-              data-cy="btn-import"
-              :aria-label="$t('globals.buttons.import')"
-            >
-              <v-icon icon="mdi-file-upload-outline" size="18" />
-            </router-link>
-            <a
-              v-if="$can('lists:manage') || $canList(item.id, 'list:manage')"
-              href="#"
-              class="action-button action-button-danger"
-              @click.prevent="deleteList(item)"
-              data-cy="btn-delete"
-              :aria-label="$t('globals.buttons.delete')"
-            >
-              <v-icon icon="mdi-trash-can-outline" size="18" />
-            </a>
-          </div>
+          <row-actions
+            v-if="$can('campaigns:manage', 'campaigns:manage_all', 'subscribers:import', 'lists:manage', 'lists:manage_all') || $canList(item.id, 'list:manage')"
+            :label="item.name"
+          >
+            <v-list-item v-if="$can('lists:manage', 'lists:manage_all') || $canList(item.id, 'list:manage')"
+              prepend-icon="mdi-pencil-outline" :title="$t('globals.buttons.edit')" data-cy="btn-edit" @click="showEditForm(item)" />
+            <template v-if="$can('campaigns:manage', 'campaigns:manage_all')">
+              <v-list-item :to="`/campaigns/new?list_record_id=${item.id}`" prepend-icon="mdi-rocket-launch-outline"
+                :title="$t('campaigns.newCampaign')" data-cy="btn-campaign" />
+              <v-list-item v-if="item.optin === 'double'" prepend-icon="mdi-account-check-outline"
+                :title="$t('lists.sendOptinCampaign')" data-cy="btn-send-optin-campaign"
+                @click="$utils.confirm(null, () => createOptinCampaign(item))" />
+            </template>
+            <v-list-item v-if="$can('subscribers:import')" :to="{ name: 'import', query: { list_record_id: item.id } }"
+              prepend-icon="mdi-file-upload-outline" :title="$t('globals.terms.import')" data-cy="btn-import" />
+            <v-list-item v-if="$can('lists:manage', 'lists:manage_all') || $canList(item.id, 'list:manage')"
+              prepend-icon="mdi-trash-can-outline" :title="$t('globals.buttons.delete')" class="text-error"
+              data-cy="btn-delete" @click="deleteList(item)" />
+          </row-actions>
         </template>
 
         <template #no-data>
@@ -185,40 +168,53 @@
       </admin-data-table>
 
     <v-dialog
-      :model-value="isFormVisible"
+      v-model="isFormVisible"
       max-width="680"
       scrollable
-      @update:model-value="handleDialogModelUpdate"
     >
       <list-form
         v-if="isFormVisible"
         :data="listFormData"
         :is-editing="isEditing"
         @finished="formFinished"
-        @close="closeForm"
+        @close="isFormVisible = false"
       />
     </v-dialog>
   </section>
 </template>
 
 <script>
+import EntityAvatar from '../components/EntityAvatar.vue';
+import { tableQuery, useRouteQuery } from '../composables/useRouteQuery.mjs';
 import { mapState } from 'vuex';
 import EmptyPlaceholder from '../components/EmptyPlaceholder.vue';
 import PageHeader from '../components/PageHeader.vue';
 import QueryBar from '../components/QueryBar.vue';
 import BulkActionBar from '../components/BulkActionBar.vue';
+import RowActions from '../components/RowActions.vue';
 import AdminDataTable from '../components/AdminDataTable.vue';
 import ListForm from './ListForm.vue';
 import { events } from '../utils/events';
 
 export default {
+  setup() {
+    return {
+      routeQuery: useRouteQuery({
+        ...tableQuery(['created_at', 'name', 'type', 'status', 'updated_at', 'subscriber_count']),
+        query: '', tags: [], type: ['', 'public', 'private'], optin: ['', 'single', 'double'], status: ['active', 'archived', 'all'],
+      }),
+    };
+  },
+
   components: {
+    EntityAvatar,
     ListForm,
     EmptyPlaceholder,
     PageHeader,
     QueryBar,
     BulkActionBar,
     AdminDataTable,
+    RowActions,
   },
 
   data() {
@@ -228,23 +224,18 @@ export default {
       isEditing: false,
       isFormVisible: false,
       lists: [],
-      queryParams: {
-        page: 1,
-        query: '',
-        orderBy: 'id',
-        order: 'asc',
-        status: this.$route.query.status || 'active',
-      },
-
-      // Table bulk row selection states.
-      bulk: {
-        checked: [],
-        all: false,
-      },
+      queryParams: this.routeQuery.read(),
+      bulk: { checked: [], all: false },
     };
   },
 
   methods: {
+    restoreQuery(state) {
+      this.queryParams = state;
+      this.bulk.checked = [];
+      this.bulk.all = false;
+    },
+
     onPageChange(p) {
       this.queryParams.page = p;
       this.getLists();
@@ -308,42 +299,26 @@ export default {
       this.getLists(true);
     },
 
-    onFormClose() {
-      if (this.$route.params.id) {
-        this.$router.push({ name: 'lists' });
-      }
-    },
-
-    closeForm() {
-      this.isFormVisible = false;
-      this.onFormClose();
-    },
-
-    handleDialogModelUpdate(value) {
-      this.isFormVisible = value;
-      if (!value) {
-        this.onFormClose();
-      }
-    },
-
     filterStatuses(list) {
-      const out = { ...list.subscriberStatuses };
-      if (list.optin === 'single') {
-        delete out.unconfirmed;
-        delete out.confirmed;
-      }
-      return out;
+      const statuses = { confirmed: 0 };
+      if (list.optin === 'double') statuses.unconfirmed = 0;
+      return { ...statuses, unsubscribed: 0, ...list.subscriberStatuses };
     },
 
     // refreshMinimal also reloads the store's minimal lists (dropdowns on other
     // pages). Only mutations change them, so paging/sorting/search skip it.
     getLists(refreshMinimal = false) {
+      this.routeQuery.save(this.queryParams);
       this.$api.queryLists({
         page: this.queryParams.page,
+        per_page: this.queryParams.perPage,
         query: this.queryParams.query.replace(/[^\p{L}\p{N}\s]/gu, ' '),
         order_by: this.queryParams.orderBy,
         order: this.queryParams.order,
-        status: this.queryParams.status,
+        status: this.queryParams.status === 'all' ? '' : this.queryParams.status,
+        type: this.queryParams.type,
+        optin: this.queryParams.optin,
+        tag: this.queryParams.tags,
       }).then((resp) => {
         this.lists = resp;
       });
@@ -475,12 +450,13 @@ export default {
         { title: this.$t('globals.fields.name'), key: 'name', sortable: true },
         { title: this.$t('globals.fields.type'), key: 'type', sortable: true },
         { title: this.$t('globals.terms.subscribers'), key: 'subscriber_count', sortable: true },
-        { title: `${this.$t('globals.terms.subscribers')} ${this.$t('globals.terms.all').toLowerCase()}`, key: 'subscriber_statuses', sortable: false },
-        { title: this.$t('globals.fields.createdAt'), key: 'created_at', sortable: true },
-        { title: this.$t('globals.fields.updatedAt'), key: 'updated_at', sortable: true },
+        { title: this.$tc('globals.terms.subscriptions', 2), key: 'subscriber_statuses', sortable: false },
+        { title: this.$t('globals.fields.createdAt'), key: 'created_at', sortable: true, width: '14%' },
+        { title: this.$t('globals.fields.updatedAt'), key: 'updated_at', sortable: true, width: '14%' },
         {
           title: '',
           key: 'actions',
+          width: '52px',
           sortable: false,
           align: 'end',
         },
@@ -514,6 +490,10 @@ export default {
   },
 
   created() {
+    this.routeQuery.onChange((state) => {
+      this.restoreQuery(state);
+      this.getLists();
+    });
     events.$on('page.refresh', this.refreshAll);
   },
 
@@ -522,13 +502,7 @@ export default {
   },
 
   mounted() {
-    if (this.$route.params.id) {
-      this.$api.getList(this.$route.params.id).then((data) => {
-        this.showEditForm(data);
-      });
-    } else {
-      this.getLists();
-    }
+    this.getLists();
   },
 };
 </script>
@@ -552,17 +526,6 @@ export default {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-}
-
-.query-card {
-  background: linear-gradient(180deg, rgb(var(--v-theme-surface)) 0%, rgb(var(--v-theme-surface-light)) 100%);
-  border: 1px solid var(--lists-border);
-  border-radius: 16px;
-  box-shadow: 0 8px 20px rgba(15, 76, 129, 0.05);
-}
-
-.query-card-body {
-  padding: 16px;
 }
 
 .query-form {
@@ -605,80 +568,12 @@ export default {
   font-weight: 600;
 }
 
-:deep(.lists-table tbody td) {
-  padding-bottom: 16px !important;
-  padding-top: 16px !important;
-  vertical-align: top;
-}
-
 :deep(.lists-table tbody tr:hover) {
   background: rgb(var(--v-theme-surface-light));
 }
 
 :deep(.lists-table .v-data-table__tr--selected) {
   background: rgba(var(--v-theme-primary), 0.08);
-}
-
-.admin-table {
-  background: rgb(var(--v-theme-surface));
-  border-radius: 16px;
-  overflow: hidden;
-}
-
-.checkbox-col {
-  width: 44px;
-}
-
-.actions-col,
-.actions {
-  text-align: right;
-  white-space: nowrap;
-}
-
-.action-group {
-  align-items: center;
-  display: inline-flex;
-  gap: 6px;
-  justify-content: flex-end;
-}
-
-.action-button {
-  align-items: center;
-  background: rgb(var(--v-theme-surface-light));
-  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-  border-radius: 10px;
-  color: rgb(var(--v-theme-primary));
-  display: inline-flex;
-  height: 36px;
-  justify-content: center;
-  text-decoration: none;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-  width: 36px;
-}
-
-.action-button:hover {
-  background: rgba(var(--v-theme-primary), 0.08);
-  border-color: rgba(var(--v-theme-primary), 0.35);
-  color: rgb(var(--v-theme-primary));
-}
-
-.action-button:focus-visible {
-  box-shadow: 0 0 0 3px rgba(15, 91, 216, 0.18);
-  outline: none;
-}
-
-.action-button-danger {
-  color: rgb(var(--v-theme-error));
-}
-
-.action-button-danger:hover {
-  background: rgba(var(--v-theme-error), 0.12);
-  border-color: rgba(var(--v-theme-error), 0.35);
-  color: rgb(var(--v-theme-error));
-}
-
-.action-button :deep(.v-icon) {
-  font-size: 18px;
 }
 
 .sort-button {
@@ -721,11 +616,13 @@ export default {
   text-align: center;
 }
 
+.tag-list > a { max-width: 100%; }
+.tag-list:empty { display: none; }
 .tag-list {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 8px;
+  margin-top: 4px;
 }
 
 .list-tag-chip {
@@ -751,19 +648,6 @@ export default {
 .list-optin-chip.double {
   background: rgba(var(--v-theme-warning), 0.12);
   color: rgb(var(--v-theme-warning));
-}
-
-.send-optin {
-  align-items: center;
-  color: rgb(var(--v-theme-primary));
-  display: inline-flex;
-  gap: 4px;
-  margin-left: 6px;
-  text-decoration: none;
-}
-
-.send-optin:hover {
-  text-decoration: underline;
 }
 
 .link-button,

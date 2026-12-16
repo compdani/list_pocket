@@ -9,7 +9,7 @@
       <div class="card-head">
         <div class="toggle-field">
           <div class="text-subtitle-2">{{ $t('globals.buttons.enabled') }}</div>
-          <v-switch v-model="item.enabled" color="primary" hide-details inset name="enabled" />
+          <v-switch data-setting="messengers-enabled" v-model="item.enabled" color="primary" hide-details inset name="enabled" />
         </div>
         <v-btn
           variant="text"
@@ -24,7 +24,7 @@
       <div :class="{ 'section-disabled': !item.enabled }">
         <v-row>
           <v-col cols="12" md="4">
-            <v-text-field
+            <v-text-field data-setting="messengers-name"
               :ref="`messengerName${n}`"
               v-model="item.name"
               :hint="$t('settings.messengers.nameHelp')"
@@ -36,7 +36,7 @@
             />
           </v-col>
           <v-col cols="12" md="8">
-            <v-text-field
+            <v-text-field data-setting="messengers-url"
               v-model="item.root_url"
               :hint="$t('settings.messengers.urlHelp')"
               :label="$t('settings.messengers.url')"
@@ -51,7 +51,7 @@
 
         <v-row>
           <v-col cols="12" md="6">
-            <v-text-field
+            <v-text-field data-setting="messengers-username"
               v-model="item.username"
               :label="$t('settings.messengers.username')"
               maxlength="200"
@@ -59,7 +59,7 @@
             />
           </v-col>
           <v-col cols="12" md="6">
-            <v-text-field
+            <v-text-field data-setting="messengers-password"
               v-model="item.password"
               :hint="$t('globals.messages.passwordChange')"
               :label="$t('settings.messengers.password')"
@@ -76,7 +76,7 @@
 
         <v-row>
           <v-col cols="12" md="4">
-            <v-text-field
+            <v-text-field data-setting="messengers-max-conns"
               v-model.number="item.max_conns"
               :hint="$t('settings.messengers.maxConnsHelp')"
               :label="$t('settings.messengers.maxConns')"
@@ -89,7 +89,7 @@
             />
           </v-col>
           <v-col cols="12" md="4">
-            <v-text-field
+            <v-text-field data-setting="messengers-retries"
               v-model.number="item.max_msg_retries"
               :hint="$t('settings.messengers.retriesHelp')"
               :label="$t('settings.messengers.retries')"
@@ -102,7 +102,7 @@
             />
           </v-col>
           <v-col cols="12" md="4">
-            <v-text-field
+            <v-text-field data-setting="messengers-timeout"
               v-model="item.timeout"
               :hint="$t('settings.messengers.timeoutHelp')"
               :label="$t('settings.messengers.timeout')"
@@ -116,7 +116,7 @@
       </div>
     </v-card>
 
-    <v-btn color="primary" prepend-icon="mdi-plus" @click="addMessenger">
+    <v-btn data-setting="messengers-add" color="primary" prepend-icon="mdi-plus" @click="addMessenger">
       {{ $t('globals.buttons.addNew') }}
     </v-btn>
   </div>

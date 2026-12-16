@@ -41,14 +41,24 @@ export function shortStamp(value, now = new Date(), locale = undefined) {
   return date.toLocaleDateString(locale, opts);
 }
 
+export function avatarHue(recordId) {
+  let hash = 2166136261;
+  for (const ch of String(recordId)) {
+    hash = Math.imul(hash ^ ch.codePointAt(0), 16777619);
+  }
+  return (hash >>> 0) % 360;
+}
+
 export function initials(name, fallback = '') {
-  const source = String(name || fallback || '').trim();
+  const source = String(name || '').trim() || String(fallback || '').trim();
   if (!source) {
     return '?';
   }
   const words = source.split(/[\s@._-]+/).filter(Boolean);
-  const letters = words.length > 1 ? words[0][0] + words[1][0] : (words[0] || source).slice(0, 2);
-  return letters.toUpperCase();
+  const letters = words.length > 1
+    ? Array.from(words[0])[0] + Array.from(words[1])[0]
+    : Array.from(words[0] || source).slice(0, 2).join('');
+  return Array.from(letters.toUpperCase()).slice(0, 2).join('');
 }
 
 export function conversationName(conversation) {

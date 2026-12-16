@@ -68,6 +68,11 @@ type clientAuthResp struct {
 	Record map[string]any `json:"record,omitempty"`
 }
 
+type pendingLogin struct {
+	RecordID string
+	TokenKey string
+}
+
 type twofaChallengeResp struct {
 	Status string `json:"status"`
 	Token  string `json:"token"`
@@ -195,8 +200,12 @@ func (a *App) AuthLogin(re *pbcore.RequestEvent) error {
 			return apperr.Internal(a.i18n.T("globals.messages.internalError"))
 		}
 
-		// Set the token.
-		tmptokens.Set(token, twofaTokenTTL, user.RecordID)
+		// Bind pending logins to the same session generation as issued tokens.
+		rec, err := re.App.FindRecordById("users", user.RecordID)
+		if err != nil {
+			return apperr.BadRequest(a.i18n.T("users.invalidRequest"))
+		}
+		tmptokens.Set(token, twofaTokenTTL, pendingLogin{user.RecordID, rec.TokenKey()})
 
 		return okJSON(re, twofaChallengeResp{
 			Status: "twofa_required",
@@ -314,7 +323,12 @@ func (a *App) AuthForgotPassword(re *pbcore.RequestEvent) error {
 	}
 
 	// If the password login is disabled, do not proceed, but show success message to prevent email enumeration.
-	if !user.PasswordLogin || user.Status != auth.UserStatusEnabled {
+	if !user.PasswordLogin || user.Status != auth.UserStatusEnabled || a.emailMsgr == nil {
+		return re.JSON(http.StatusOK, success)
+	}
+
+	// Keep the same public response even if several IPs target one mailbox.
+	if a.resetMailLimit.reserve(user.RecordID, time.Now(), 3, time.Hour, time.Minute) > 0 {
 		return re.JSON(http.StatusOK, success)
 	}
 
@@ -435,13 +449,17 @@ func (a *App) AuthVerifyTwoFA(re *pbcore.RequestEvent) error {
 		return apperr.BadRequest(a.i18n.T("users.invalidRequest"))
 	}
 
-	userRecordID, ok := data.(string)
+	challenge, ok := data.(pendingLogin)
 	if !ok {
 		return apperr.BadRequest(a.i18n.T("users.invalidRequest"))
 	}
 
 	// Get the user.
-	user, err := a.core.GetUser(userRecordID, "", "")
+	rec, err := re.App.FindRecordById("users", challenge.RecordID)
+	if err != nil || rec.TokenKey() != challenge.TokenKey || !rec.GetBool("password_login") {
+		return apperr.BadRequest(a.i18n.T("users.invalidRequest"))
+	}
+	user, err := a.core.GetUser(challenge.RecordID, "", "")
 	if err != nil {
 		return apperr.BadRequest(a.i18n.T("users.invalidRequest"))
 	}
@@ -458,7 +476,9 @@ func (a *App) AuthVerifyTwoFA(re *pbcore.RequestEvent) error {
 	}
 
 	// Invalidate the token.
-	tmptokens.Delete(token)
+	if _, err := tmptokens.Get(token); err != nil {
+		return apperr.BadRequest(a.i18n.T("users.invalidRequest"))
+	}
 
 	return a.writeClientAuth(re, user, next)
 }

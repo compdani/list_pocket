@@ -121,6 +121,10 @@ func validateFilterNode(n *SubscriberFilterNode, depth int) error {
 		if !isOneOf(op, "eq", "contains", "starts_with", "ends_with") {
 			return apperr.BadRequest("invalid " + field + " operator")
 		}
+	case "membership":
+		if op != "eq" {
+			return apperr.BadRequest("invalid membership operator")
+		}
 	case "status":
 		if !isOneOf(op, "eq", "neq") {
 			return apperr.BadRequest("invalid status operator")
@@ -171,6 +175,17 @@ func (c *Core) compileFilterNode(n *SubscriberFilterNode) (string, []any, error)
 		return compileAttribRule(n)
 	case "email", "name", "phone":
 		return compileTextFieldRule(n)
+	case "membership":
+		value, err := parseScalarString(n.Value)
+		if err == nil {
+			switch value {
+			case "orphan":
+				return "NOT EXISTS (SELECT 1 FROM subscriber_lists sl WHERE sl.subscriber_id=subscribers.id)", nil, nil
+			case "unsubscribed":
+				return "EXISTS (SELECT 1 FROM campaign_unsubscribes cu WHERE cu.subscriber_id=subscribers.id)", nil, nil
+			}
+		}
+		return "", nil, apperr.BadRequest("invalid membership value")
 	case "status":
 		return compileStatusRule(n)
 	case "list":

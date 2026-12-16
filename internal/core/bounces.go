@@ -55,7 +55,7 @@ func sqliteBounceRowToModel(row sqliteBounceRow) models.Bounce {
 
 // QueryBounces retrieves paginated bounce entries based on the given params.
 // It also returns the total number of bounce records in the DB.
-func (c *Core) QueryBounces(campID, subID int, source, orderBy, order string, offset, limit int) ([]models.Bounce, int, error) {
+func (c *Core) QueryBounces(campID, subID int, source, typ, orderBy, order string, offset, limit int) ([]models.Bounce, int, error) {
 	var (
 		campRecordID string
 		subRecordID  string
@@ -81,12 +81,12 @@ func (c *Core) QueryBounces(campID, subID int, source, orderBy, order string, of
 		}
 	}
 
-	return c.queryBouncesSQLite(campRecordID, subRecordID, source, orderBy, order, offset, limit)
+	return c.queryBouncesSQLite(campRecordID, subRecordID, source, typ, orderBy, order, offset, limit)
 }
 
 // GetBounce retrieves bounce entries based on the given params.
 func (c *Core) GetBounce(id string) (models.Bounce, error) {
-	out, _, err := c.queryBouncesSQLite("", "", "", "id", SortAsc, 0, 1, id)
+	out, _, err := c.queryBouncesSQLite("", "", "", "", "id", SortAsc, 0, 1, id)
 	if err != nil {
 		return models.Bounce{}, err
 	}
@@ -155,7 +155,7 @@ func (c *Core) DeleteBounces(ids []string, all bool) error {
 	return nil
 }
 
-func (c *Core) queryBouncesSQLite(campRecordID, subRecordID, source, orderBy, order string, offset, limit int, onlyIDs ...string) ([]models.Bounce, int, error) {
+func (c *Core) queryBouncesSQLite(campRecordID, subRecordID, source, typ, orderBy, order string, offset, limit int, onlyIDs ...string) ([]models.Bounce, int, error) {
 	if !strSliceContains(orderBy, bounceQuerySortFields) {
 		orderBy = "created_at"
 	}
@@ -217,6 +217,10 @@ func (c *Core) queryBouncesSQLite(campRecordID, subRecordID, source, orderBy, or
 		args = append(args, source)
 	}
 
+	if typ != "" {
+		where += " AND b.type = ?"
+		args = append(args, typ)
+	}
 	total := -1
 	if limit > 0 {
 		total = 0

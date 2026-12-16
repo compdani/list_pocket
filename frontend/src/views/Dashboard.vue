@@ -20,8 +20,8 @@
         </template>
 
         <template v-else>
-          <router-link :to="{ name: 'lists' }" class="overview-card" data-cy="lists">
-            <div class="metric-head">
+          <article class="overview-card" data-cy="lists">
+            <router-link :to="{ name: 'lists', query: { status: 'all' } }" class="metric-head">
               <p class="metric-value">
                 <span class="metric-icon"><v-icon icon="mdi-format-list-bulleted-square" size="20" /></span>
                 {{ $utils.niceNumber(counts.lists.total) }}
@@ -29,29 +29,37 @@
               <p class="metric-label">
                 {{ $tc('globals.terms.list', counts.lists.total) }}
               </p>
-            </div>
+            </router-link>
             <ul class="metric-breakdown">
               <li>
-                <span class="metric-count">{{ $utils.niceNumber(counts.lists.public) }}</span>
-                {{ $t('lists.types.public') }}
+                <router-link :to="{ name: 'lists', query: { type: 'public', status: 'all' } }">
+                  <span class="metric-count">{{ $utils.niceNumber(counts.lists.public) }}</span>
+                  {{ $t('lists.types.public') }}
+                </router-link>
               </li>
               <li>
-                <span class="metric-count">{{ $utils.niceNumber(counts.lists.private) }}</span>
-                {{ $t('lists.types.private') }}
+                <router-link :to="{ name: 'lists', query: { type: 'private', status: 'all' } }">
+                  <span class="metric-count">{{ $utils.niceNumber(counts.lists.private) }}</span>
+                  {{ $t('lists.types.private') }}
+                </router-link>
               </li>
               <li>
-                <span class="metric-count">{{ $utils.niceNumber(counts.lists.optinSingle) }}</span>
-                {{ $t('lists.optins.single') }}
+                <router-link :to="{ name: 'lists', query: { optin: 'single', status: 'all' } }">
+                  <span class="metric-count">{{ $utils.niceNumber(counts.lists.optinSingle) }}</span>
+                  {{ $t('lists.optins.single') }}
+                </router-link>
               </li>
               <li>
-                <span class="metric-count">{{ $utils.niceNumber(counts.lists.optinDouble) }}</span>
-                {{ $t('lists.optins.double') }}
+                <router-link :to="{ name: 'lists', query: { optin: 'double', status: 'all' } }">
+                  <span class="metric-count">{{ $utils.niceNumber(counts.lists.optinDouble) }}</span>
+                  {{ $t('lists.optins.double') }}
+                </router-link>
               </li>
             </ul>
-          </router-link>
+          </article>
 
-          <router-link :to="{ name: 'campaigns' }" class="overview-card" data-cy="campaigns">
-            <div class="metric-head">
+          <article class="overview-card" data-cy="campaigns">
+            <router-link :to="{ name: 'campaigns' }" class="metric-head">
               <p class="metric-value">
                 <span class="metric-icon"><v-icon icon="mdi-rocket-launch-outline" size="20" /></span>
                 {{ $utils.niceNumber(counts.campaigns.total) }}
@@ -59,18 +67,20 @@
               <p class="metric-label">
                 {{ $tc('globals.terms.campaign', counts.campaigns.total) }}
               </p>
-            </div>
+            </router-link>
             <ul class="metric-breakdown">
               <li v-for="(num, status) in counts.campaigns.byStatus || {}" :key="status">
-                <span class="metric-count" :data-cy="`campaigns-${status}`">{{ $utils.niceNumber(num) }}</span>
-                {{ $t(`campaigns.status.${status}`) }}
-                <span v-if="status === 'running' && Number(num) > 0" class="running-indicator" aria-hidden="true" />
+                <router-link :to="{ name: 'campaigns', query: { status } }">
+                  <span class="metric-count" :data-cy="`campaigns-${status}`">{{ $utils.niceNumber(num) }}</span>
+                  {{ $t(`campaigns.status.${status}`) }}
+                  <span v-if="status === 'running' && Number(num) > 0" class="running-indicator" aria-hidden="true" />
+                </router-link>
               </li>
             </ul>
-          </router-link>
+          </article>
 
-          <router-link :to="{ name: 'subscribers' }" class="overview-card" data-cy="subscribers">
-            <div class="metric-head">
+          <article class="overview-card" data-cy="subscribers">
+            <router-link :to="{ name: 'subscribers' }" class="metric-head">
               <p class="metric-value">
                 <span class="metric-icon"><v-icon icon="mdi-account-multiple" size="20" /></span>
                 {{ $utils.niceNumber(counts.subscribers.total) }}
@@ -78,24 +88,30 @@
               <p class="metric-label">
                 {{ $tc('globals.terms.subscriber', counts.subscribers.total) }}
               </p>
-            </div>
+            </router-link>
 
             <ul class="metric-breakdown">
               <li>
-                <span class="metric-count">{{ $utils.niceNumber(counts.subscribers.blocklisted) }}</span>
-                {{ $t('subscribers.status.blocklisted') }}
+                <router-link :to="{ name: 'subscribers', query: { status: 'blocklisted' } }">
+                  <span class="metric-count">{{ $utils.niceNumber(counts.subscribers.blocklisted) }}</span>
+                  {{ $t('subscribers.status.blocklisted') }}
+                </router-link>
               </li>
               <li>
-                <span class="metric-count">{{ $utils.niceNumber(counts.subscribers.orphans) }}</span>
-                {{ $t('dashboard.orphanSubs') }}
+                <router-link :to="{ name: 'subscribers', query: { status: 'orphan' } }">
+                  <span class="metric-count">{{ $utils.niceNumber(counts.subscribers.orphans) }}</span>
+                  {{ $t('dashboard.orphanSubs') }}
+                </router-link>
               </li>
               <li>
-                <span class="metric-count">{{ $utils.niceNumber(counts.unsubscribes || 0) }}</span>
-                {{ $t('analytics.unsubscribes') }}
+                <router-link :to="{ name: 'subscribers', query: { status: 'unsubscribed' } }">
+                  <span class="metric-count">{{ $utils.niceNumber(counts.unsubscribes || 0) }}</span>
+                  {{ $t('analytics.unsubscribes') }}
+                </router-link>
               </li>
             </ul>
 
-          </router-link>
+          </article>
 
           <router-link :to="{ name: 'campaigns' }" class="overview-card">
 
@@ -404,6 +420,8 @@ export default {
   margin-bottom: 16px;
 }
 
+.overview-card a { color: inherit; text-decoration: none; }
+.overview-card a:hover { text-decoration: underline; }
 .overview-card {
   background: rgb(var(--v-theme-surface));
   border: 1px solid var(--dashboard-border);

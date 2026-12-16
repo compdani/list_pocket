@@ -18,6 +18,9 @@ import (
 
 type serverConfig struct {
 	RootURL            string             `json:"root_url"`
+	FromEmails         []string           `json:"from_emails"`
+	DisabledSenders    []string           `json:"disabled_senders"`
+	HasDefaultPool     bool               `json:"has_default_pool"`
 	FromEmail          string             `json:"from_email"`
 	SMTPSenders        []smtpSenderConfig `json:"smtp_senders"`
 	PublicSubscription struct {
@@ -131,20 +134,23 @@ func (a *App) GetServerConfig(re *pbcore.RequestEvent) error {
 	if err != nil {
 		return err
 	}
+	out.FromEmails = settings.AppFromEmails
 	enabledSMTP := make([]models.SMTPSettings, 0, len(settings.SMTP))
 	for _, item := range settings.SMTP {
 		if !item.Enabled {
+			out.DisabledSenders = append(out.DisabledSenders, item.FromAddresses...)
 			continue
 		}
-		enabledSMTP = append(enabledSMTP, item)
-		if item.Name != "" {
-			out.SMTPSenders = append(out.SMTPSenders, smtpSenderConfig{
-				Messenger:        item.Name,
-				Name:             item.Name,
-				FromAddresses:    item.FromAddresses,
-				DefaultFromEmail: item.DefaultFromEmail,
-			})
+		if item.InDefaultPool == nil || *item.InDefaultPool {
+			out.HasDefaultPool = true
 		}
+		enabledSMTP = append(enabledSMTP, item)
+		out.SMTPSenders = append(out.SMTPSenders, smtpSenderConfig{
+			Messenger:        item.Name,
+			Name:             item.Name,
+			FromAddresses:    item.FromAddresses,
+			DefaultFromEmail: item.DefaultFromEmail,
+		})
 	}
 	if len(enabledSMTP) == 1 {
 		out.SMTPSenders = append([]smtpSenderConfig{{

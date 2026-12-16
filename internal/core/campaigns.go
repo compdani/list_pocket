@@ -583,6 +583,8 @@ func (c *Core) UpdateCampaignStatus(recordID string, status string) (models.Camp
 		if cm.Status != models.CampaignStatusRunning && cm.Status != models.CampaignStatusPaused {
 			errMsg = c.i18n.T("campaigns.onlyActiveCancel")
 		}
+	default:
+		return models.Campaign{}, apperr.BadRequest(c.i18n.T("globals.messages.invalidValue"))
 	}
 
 	if len(errMsg) > 0 {
@@ -592,7 +594,7 @@ func (c *Core) UpdateCampaignStatus(recordID string, status string) (models.Camp
 	res, err := c.db.Exec(`UPDATE campaigns SET
 		status=(CASE WHEN send_at IS NOT NULL AND send_at != '' AND ? = 'running' THEN 'scheduled' ELSE ? END),
 		updated=(strftime('%Y-%m-%d %H:%M:%fZ'))
-		WHERE id = ?`, status, status, cm.RecordID)
+		WHERE id = ? AND status = ?`, status, status, cm.RecordID, cm.Status)
 	if err != nil {
 		c.log.Printf("error updating campaign status: %v", err)
 
@@ -917,7 +919,7 @@ func (c *Core) CampaignHasLists(recordID string, listIDs []int) (bool, error) {
 	}
 
 	q := `SELECT EXISTS (
-		SELECT 1 FROM campaign_lists WHERE campaign_id = ? AND list_id IN (` + sqlitePlaceholders(len(listIDs)) + `)
+		SELECT 1 FROM campaign_lists cl JOIN lists l ON l.id=cl.list_id WHERE cl.campaign_id = ? AND l.rowid IN (` + sqlitePlaceholders(len(listIDs)) + `)
 	);`
 	args := []any{recordID}
 	for _, lid := range listIDs {
@@ -1469,6 +1471,10 @@ func (c *Core) updateCampaignSQLite(recordID string, o models.Campaign, listIDs 
 			return err
 		}
 
+		// Fail closed if a draft was scheduled or started while the edit was in flight.
+		if rec.GetString("status") != o.Status {
+			return apperr.BadRequest(c.i18n.T("campaigns.cantUpdate"))
+		}
 		rec.Set("name", o.Name)
 		rec.Set("subject", o.Subject)
 		rec.Set("from_email", o.FromEmail)

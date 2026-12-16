@@ -16,7 +16,7 @@
             <div class="actions">
                 <button type="submit" class="button" id="btn-unsub">{{ L.T "public.unsub" }}</button>
                 {{ if .Data.AllowPreferences }}
-                <a class="button button-outline" href="?manage=true">{{ L.T "public.manageLists" }}</a>
+                <a class="button button-outline" href="{{ .Data.ManageURL }}">{{ L.T "public.manageLists" }}</a>
                 {{ end }}
             </div>
 
@@ -99,36 +99,22 @@
 </section>
 
 {{ if or .Data.AllowExport .Data.AllowWipe }}
-<form id="data-form" class="data-form" method="post" action="" data-confirm-wipe="{{ L.T "public.privacyConfirmWipe" }}">
-    <section>
-        <h3>{{ L.T "public.privacyTitle" }}</h3>
-        {{ if .Data.AllowExport }}
-        <label class="check-option" for="privacy-export">
-            <input id="privacy-export" type="radio" name="data-action" value="export"
-                data-action="/subscription/export/{{ .Data.SubUUID }}" required />
-            <span>
-                <strong>{{ L.T "public.privacyExport" }}</strong>
-                <span class="description">{{ L.T "public.privacyExportHelp" }}</span>
-            </span>
-        </label>
-        {{ end }}
-
-        {{ if .Data.AllowWipe }}
-        <label class="check-option" for="privacy-wipe">
-            <input id="privacy-wipe" type="radio" name="data-action" value="wipe"
-                data-action="/subscription/wipe/{{ .Data.SubUUID }}" required />
-            <span>
-                <strong>{{ L.T "public.privacyWipe" }}</strong>
-                <span class="description">{{ L.T "public.privacyWipeHelp" }}</span>
-            </span>
-        </label>
-        {{ end }}
-
-        <div class="actions">
-            <button type="submit" class="button button-outline">{{ L.T "globals.buttons.continue" }}</button>
-        </div>
-    </section>
-</form>
+<section class="data-form">
+    <h3>{{ L.T "public.privacyTitle" }}</h3>
+    {{ if .Data.AllowExport }}
+    <form method="post" action="{{ .Data.ExportURL }}">
+        <p>{{ L.T "public.privacyExportHelp" }}</p>
+        <button type="submit" class="button button-outline">{{ L.T "public.privacyExport" }}</button>
+    </form>
+    {{ end }}
+    {{ if .Data.AllowWipe }}
+    <form method="post" action="{{ .Data.WipeURL }}">
+        <p>{{ L.T "public.privacyWipeHelp" }}</p>
+        <button type="submit" class="button button-outline">{{ L.T "public.privacyWipe" }}</button>
+    </form>
+    {{ end }}
+    <p class="hint">{{ L.T "public.privacyCodeRequired" }}</p>
+</section>
 {{ end }}
 
 {{ template "footer" .}}

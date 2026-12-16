@@ -883,7 +883,7 @@ func (c *Core) ConfirmOptionSubscription(subUUID string, listUUIDs []string, met
 		        ELSE COALESCE(meta, '{}')
 		    END),
 		    updated=strftime('%Y-%m-%d %H:%M:%fZ', 'now')
-		WHERE subscriber_id = (SELECT id FROM subscribers WHERE uuid = ? OR id = ?)
+		WHERE status = 'unconfirmed' AND subscriber_id = (SELECT id FROM subscribers WHERE uuid = ? OR id = ?)
 		  AND list_id IN (
 		      SELECT id FROM lists WHERE uuid IN (`+sqlitePlaceholders(len(listUUIDs))+`)
 		  )`, execArgs...); err != nil {

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/compdani/list_pocket/internal/auth"
+	"github.com/compdani/list_pocket/internal/manager"
 	"github.com/compdani/list_pocket/internal/notifs"
 	"github.com/compdani/list_pocket/internal/phoneutil"
 	"github.com/compdani/list_pocket/models"
@@ -506,6 +507,7 @@ func (a *App) CreateCampaign(re *pbcore.RequestEvent) error {
 		o.ArchiveTemplateID = o.TemplateID
 	}
 
+	o.Status = models.CampaignStatusDraft
 	out, err := a.core.CreateCampaign(o.Campaign, o.ListIDs, mediaRecordIDs)
 	if err != nil {
 		a.log.Printf("create campaign: core create failed name=%q error=%v", o.Name, err)
@@ -537,6 +539,11 @@ func (a *App) UpdateCampaign(re *pbcore.RequestEvent) error {
 	}
 	user := auth.GetUserRE(re)
 
+	if cm.Status == models.CampaignStatusScheduled {
+		if err := a.checkCampaignSend(user, recordID); err != nil {
+			return err
+		}
+	}
 	if !canEditCampaign(cm.Status) {
 		return apperr.BadRequest(a.i18n.T("campaigns.cantUpdate"))
 	}
@@ -573,6 +580,7 @@ func (a *App) UpdateCampaign(re *pbcore.RequestEvent) error {
 		o = c
 	}
 
+	o.Status = cm.Status // The status endpoint exclusively owns transitions.
 	out, err := a.core.UpdateCampaign(recordID, o.Campaign, o.ListIDs, mediaRecordIDs)
 	if err != nil {
 		return err
@@ -601,6 +609,11 @@ func (a *App) UpdateCampaignStatus(re *pbcore.RequestEvent) error {
 		return err
 	}
 
+	if startsDelivery(req.Status) {
+		if err := a.checkCampaignSend(auth.GetUserRE(re), recordID); err != nil {
+			return err
+		}
+	}
 	// Update the campaign status in the DB.
 	a.log.Printf("change campaign status: request record_id=%q target_status=%q", recordID, req.Status)
 	out, err := a.core.UpdateCampaignStatus(recordID, req.Status)
@@ -684,7 +697,7 @@ func (a *App) RecoverCampaign(re *pbcore.RequestEvent) error {
 		return err
 	}
 
-	if err := a.checkCampaignPerm(auth.PermTypeManage, recordID, re); err != nil {
+	if err := a.checkCampaignSend(auth.GetUserRE(re), recordID); err != nil {
 		return err
 	}
 
@@ -852,7 +865,7 @@ func (a *App) TestCampaign(re *pbcore.RequestEvent) error {
 	}
 
 	// Check if the user has access to the campaign.
-	if err := a.checkCampaignPerm(auth.PermTypeManage, recordID, re); err != nil {
+	if err := a.checkCampaignSend(auth.GetUserRE(re), recordID); err != nil {
 		return err
 	}
 
@@ -957,11 +970,17 @@ func (a *App) TestCampaign(re *pbcore.RequestEvent) error {
 	}
 	camp.MediaIDs = mediaRowIDs
 
-	// Send the test messages.
-	for _, s := range subs {
-		sub := s
-
-		if err := a.sendTestMessage(sub, &camp); err != nil {
+	if err := camp.CompileTemplate(a.manager.TestCampaignTemplateFuncs(&camp)); err != nil {
+		return apperr.Internal(a.i18n.Ts("templates.errorCompiling", "error", err.Error()))
+	}
+	var images manager.InlineImages
+	for _, sub := range subs {
+		msg, err := a.manager.NewCampaignMessage(&camp, sub)
+		if err != nil {
+			return apperr.NotFound(a.i18n.Ts("templates.errorRendering", "error", err.Error()))
+		}
+		a.manager.EmbedImages(&msg, &images)
+		if err := a.manager.PushCampaignMessage(msg); err != nil {
 			a.log.Printf("error sending test message: %v", err)
 			return apperr.Internal(a.i18n.Ts("campaigns.errorSendTest", "error", err.Error()))
 		}
@@ -1038,23 +1057,6 @@ func (a *App) GetCampaignViewAnalytics(re *pbcore.RequestEvent) error {
 	return okJSON(re, out)
 }
 
-// sendTestMessage takes a campaign and a subscriber and sends out a sample campaign message.
-func (a *App) sendTestMessage(sub models.Subscriber, camp *models.Campaign) error {
-	if err := camp.CompileTemplate(a.manager.TemplateFuncs(camp)); err != nil {
-		a.log.Printf("error compiling template: %v", err)
-		return apperr.Internal(a.i18n.Ts("templates.errorCompiling", "error", err.Error()))
-	}
-
-	// Create a sample campaign message.
-	msg, err := a.manager.NewCampaignMessage(camp, sub)
-	if err != nil {
-		a.log.Printf("error rendering message: %v", err)
-		return apperr.NotFound(a.i18n.Ts("templates.errorRendering", "error", err.Error()))
-	}
-
-	return a.manager.PushCampaignMessage(msg)
-}
-
 // The answer is cached per messenger for a short time: transactional sends
 // call this per message, and decoding the full settings each time is wasted.
 func (a *App) defaultCampaignFromEmail(messenger string) string {
@@ -1128,6 +1130,8 @@ func (a *App) validateCampaignFields(c campReq) (campReq, error) {
 		// Accept any non-empty trimmed value (leave real E.164 formatting
 		// to the user / provider). Blank means fall back to the provider
 		// default configured on the messaging settings.
+		c.FromEmail = strings.TrimSpace(c.FromEmail)
+	} else if strings.Contains(c.FromEmail, "{{") {
 		c.FromEmail = strings.TrimSpace(c.FromEmail)
 	} else if c.FromEmail == "" {
 		c.FromEmail = a.defaultCampaignFromEmail(c.Messenger)
@@ -1237,6 +1241,8 @@ func (a *App) validateCampaignFields(c campReq) (campReq, error) {
 
 func (a *App) validateCampaignFieldsForTest(c campReq) (campReq, error) {
 	if models.ChannelFor(c.Messenger).TextPipeline {
+		c.FromEmail = strings.TrimSpace(c.FromEmail)
+	} else if strings.Contains(c.FromEmail, "{{") {
 		c.FromEmail = strings.TrimSpace(c.FromEmail)
 	} else if c.FromEmail == "" {
 		c.FromEmail = a.defaultCampaignFromEmail(c.Messenger)

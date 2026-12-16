@@ -974,6 +974,9 @@ func (a *App) DecideFlowApproval(re *pbcore.RequestEvent) error {
 			return apperr.BadRequest("edited data isn't valid JSON")
 		}
 	}
+	if err := a.checkSendApproval(re, pathParam(re, "id"), in.Approved, edited); err != nil {
+		return err
+	}
 	if err := a.flows.engine.Decide(pathParam(re, "id"), in.Approved, edited, flowActor(re)); err != nil {
 		return apperr.BadRequest(err.Error())
 	}

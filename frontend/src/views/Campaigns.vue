@@ -3,7 +3,7 @@
     <page-header :title="$t('globals.terms.campaigns')" :count="campaigns.total">
       <template #actions>
         <v-btn
-          v-if="$can('campaigns:manage')"
+          v-if="$can('campaigns:manage', 'campaigns:manage_all')"
           :to="{ name: 'campaign', params: { id: 'new' } }"
           color="primary"
           variant="flat"
@@ -13,7 +13,7 @@
           {{ $t('globals.buttons.new') }}
         </v-btn>
         <v-btn
-          v-if="$can('campaigns:manage') && hasQuoMessenger"
+          v-if="$can('campaigns:manage', 'campaigns:manage_all') && hasQuoMessenger"
           :to="{ name: 'campaign', params: { id: 'new' }, query: { channel: 'sms' } }"
           variant="tonal"
           color="primary"
@@ -22,7 +22,7 @@
         >
           {{ $t('campaigns.newSmsCampaign') }}
         </v-btn>
-        <template v-if="$can('campaigns:manage')">
+        <template v-if="$can('campaigns:manage', 'campaigns:manage_all')">
           <v-btn
             v-for="channel in pluginChannelList"
             :key="channel.id"
@@ -54,7 +54,7 @@
           :placeholder="$t('globals.terms.tags')"
           class="query-tags"
           variant="outlined"
-          density="comfortable"
+          density="compact"
           multiple
           chips
           closable-chips
@@ -65,10 +65,13 @@
       </template>
     </query-bar>
 
+    <v-chip v-if="queryParams.status" closable class="mb-3" @click:close="queryParams.status = ''; onSearchSubmit()">
+      {{ $t(`campaigns.status.${queryParams.status}`) }}
+    </v-chip>
     <bulk-action-bar
       :selected-count="bulk.checked.length"
       :total="campaigns.total"
-      :show-select-all="!bulk.all && campaigns.total > campaigns.perPage"
+      :show-select-all="!bulk.all && !queryParams.status && !queryParams.tags.length && campaigns.total > campaigns.perPage"
       select-all-cy="select-all-campaigns"
       @select-all="onSelectAll"
     >
@@ -89,7 +92,7 @@
       :items-length="campaigns.total || 0"
       :loading="loading.campaigns"
       :page="queryParams.page"
-      :items-per-page="campaigns.perPage || 20"
+      :items-per-page="queryParams.perPage"
       :sort-by="tableSortBy"
       :model-value="bulk.checked"
       class="admin-data-table campaigns-table"
@@ -128,28 +131,31 @@
       </template>
 
       <template #[`item.name`]="{ item }">
-        <div>
-          <div>
-            <v-chip v-if="item.type === 'optin'" size="small" class="mr-2">
-              {{ $t('lists.optin') }}
-            </v-chip>
-            <router-link :to="{ name: 'campaign', params: { id: item.id } }">
-              {{ item.name }}
+        <div class="d-flex align-start ga-2">
+          <entity-avatar :record-id="item.id" :name="item.name" :status="item.status" />
+          <div class="flex-grow-1" style="min-width: 0">
+            <div>
+              <v-chip v-if="item.type === 'optin'" size="small" class="mr-2">
+                {{ $t('lists.optin') }}
+              </v-chip>
+              <router-link :to="{ name: 'campaign', params: { id: item.id } }">
+                {{ item.name }}
+              </router-link>
               <copy-text :text="item.name" hide-text />
-            </router-link>
-          </div>
-          <div class="text-caption text-medium-emphasis mt-1">
-            <copy-text :text="item.subject" />
-          </div>
-          <div class="mt-1">
-            <v-chip
-              v-for="t in item.tags"
-              :key="t"
-              size="small"
-              class="mr-1"
-            >
-              {{ t }}
-            </v-chip>
+            </div>
+            <div class="text-caption text-medium-emphasis mt-1">
+              <copy-text :text="item.subject" />
+            </div>
+            <div class="mt-1">
+              <v-chip
+                v-for="t in item.tags"
+                :key="t"
+                size="small"
+                class="mr-1"
+              >
+                {{ t }}
+              </v-chip>
+            </div>
           </div>
         </div>
       </template>
@@ -258,13 +264,8 @@
       </template>
 
       <template #[`item.actions`]="{ item }">
-        <v-menu location="bottom end">
-          <template #activator="{ props }">
-            <v-btn v-bind="props" icon="mdi-dots-vertical" variant="text" size="small" :aria-label="$t('globals.buttons.more')" />
-          </template>
-          <v-card class="campaign-action-menu pa-1" min-width="220">
-        <div class="actions">
-          <template v-if="$can('campaigns:manage')">
+        <row-actions :label="item.name">
+          <template v-if="$can('campaigns:manage', 'campaigns:manage_all')">
             <v-tooltip v-if="canStart(item)" :text="$t('campaigns.start')" location="top">
               <template #activator="{ props }">
                 <v-list-item
@@ -315,7 +316,7 @@
 
             <v-list-item
               :aria-label="$t('campaigns.start')" :title="$t('campaigns.start')"
-              v-if="!canCancel(item) && !canSchedule(item) && !canStart(item)"
+              v-if="$can('campaigns:send') && !canCancel(item) && !canSchedule(item) && !canStart(item)"
               prepend-icon="mdi-rocket-launch-outline"
               disabled
             />
@@ -346,7 +347,7 @@
             </template>
           </v-tooltip>
 
-          <v-tooltip v-if="$can('campaigns:manage')" :text="$t('globals.buttons.clone')" location="top">
+          <v-tooltip v-if="$can('campaigns:manage', 'campaigns:manage_all')" :text="$t('globals.buttons.clone')" location="top">
             <template #activator="{ props }">
               <v-list-item
                 :aria-label="$t('globals.buttons.clone')" :title="$t('globals.buttons.clone')"
@@ -366,20 +367,19 @@
             </v-tooltip>
           </router-link>
 
-          <v-tooltip v-if="$can('campaigns:manage')" :text="$t('globals.buttons.delete')" location="top">
+          <v-tooltip v-if="$can('campaigns:manage', 'campaigns:manage_all')" :text="$t('globals.buttons.delete')" location="top">
             <template #activator="{ props }">
               <v-list-item
                 :aria-label="$t('globals.buttons.delete')" :title="$t('globals.buttons.delete')"
                 v-bind="props"
                 prepend-icon="mdi-trash-can-outline"
                 @click="$utils.confirm($t('campaigns.confirmDelete', { name: item.name }), () => deleteCampaign(item))"
+                class="text-error"
                 data-cy="btn-delete"
               />
             </template>
           </v-tooltip>
-        </div>
-          </v-card>
-        </v-menu>
+        </row-actions>
       </template>
 
       <template #no-data>
@@ -387,8 +387,8 @@
           v-if="!loading.campaigns"
           icon="mdi-rocket-launch-outline"
           :label="$t('globals.messages.emptyState')"
-          :action-label="$can('campaigns:manage') ? $t('globals.buttons.new') : ''"
-          :action-to="$can('campaigns:manage') ? { name: 'campaign', params: { id: 'new' } } : null"
+          :action-label="$can('campaigns:manage', 'campaigns:manage_all') ? $t('globals.buttons.new') : ''"
+          :action-to="$can('campaigns:manage', 'campaigns:manage_all') ? { name: 'campaign', params: { id: 'new' } } : null"
         />
       </template>
     </admin-data-table>
@@ -408,6 +408,8 @@
 </template>
 
 <script>
+import EntityAvatar from '../components/EntityAvatar.vue';
+import { tableQuery, useRouteQuery } from '../composables/useRouteQuery.mjs';
 import dayjs from 'dayjs';
 import { mapState } from 'vuex';
 import { pb } from '../api';
@@ -417,14 +419,25 @@ import EmptyPlaceholder from '../components/EmptyPlaceholder.vue';
 import PageHeader from '../components/PageHeader.vue';
 import QueryBar from '../components/QueryBar.vue';
 import BulkActionBar from '../components/BulkActionBar.vue';
+import RowActions from '../components/RowActions.vue';
 import AdminDataTable from '../components/AdminDataTable.vue';
 import { events } from '../utils/events';
 import { messengersInGroup, pluginChannels, SMS_GROUP } from '../utils/channels';
 
 export default {
+  setup() {
+    return {
+      routeQuery: useRouteQuery({
+        ...tableQuery(['created_at', 'name', 'status', 'updated_at', 'subject'], 'desc'),
+        query: '', tags: [], status: ['', 'draft', 'scheduled', 'running', 'paused', 'finished', 'cancelled'],
+      }),
+    };
+  },
+
   campaignStatsTopic: 'events/campaign-stats',
 
   components: {
+    EntityAvatar,
     CampaignPreview,
     EmptyPlaceholder,
     CopyText,
@@ -432,31 +445,27 @@ export default {
     QueryBar,
     BulkActionBar,
     AdminDataTable,
+    RowActions,
   },
 
   data() {
     return {
       previewItem: null,
-      queryParams: {
-        page: 1,
-        query: '',
-        tags: [],
-        orderBy: 'created_at',
-        order: 'desc',
-      },
+      queryParams: this.routeQuery.read(),
       campaignTagOptions: [],
       campaignStatsData: {},
       campaignStatsRefreshTimer: null,
-
-      // Table bulk row selection states.
-      bulk: {
-        checked: [],
-        all: false,
-      },
+      bulk: { checked: [], all: false },
     };
   },
 
   methods: {
+    restoreQuery(state) {
+      this.queryParams = state;
+      this.bulk.checked = [];
+      this.bulk.all = false;
+    },
+
     normalizeTagsArray(values = []) {
       const seen = new Set();
       return (Array.isArray(values) ? values : [])
@@ -487,10 +496,10 @@ export default {
 
     // Campaign statuses.
     canStart(c) {
-      return c.status === 'draft' && !c.sendAt;
+      return this.$can('campaigns:send') && c.status === 'draft' && !c.sendAt;
     },
     canSchedule(c) {
-      return c.status === 'draft' && c.sendAt;
+      return this.$can('campaigns:send') && c.status === 'draft' && c.sendAt;
     },
     canPause(c) {
       return c.status === 'running';
@@ -499,7 +508,7 @@ export default {
       return c.status === 'running' || c.status === 'paused';
     },
     canResume(c) {
-      return c.status === 'paused';
+      return this.$can('campaigns:send') && c.status === 'paused';
     },
     isSheduled(c) {
       return c.status === 'scheduled' || c.sendAt !== null;
@@ -597,10 +606,13 @@ export default {
     getCampaigns() {
       const tags = this.normalizeTagsArray(this.queryParams.tags);
       this.queryParams.tags = tags;
+      this.routeQuery.save(this.queryParams);
       this.$api.getCampaigns({
         page: this.queryParams.page,
+        per_page: this.queryParams.perPage,
         query: this.queryParams.query.replace(/[^\p{L}\p{N}\s]/gu, ' '),
         tag: tags,
+        status: this.queryParams.status || undefined,
         order_by: this.queryParams.orderBy,
         order: this.queryParams.order,
         no_body: true,
@@ -824,6 +836,10 @@ export default {
   },
 
   created() {
+    this.routeQuery.onChange((state) => {
+      this.restoreQuery(state);
+      this.getCampaigns();
+    });
     events.$on('page.refresh', this.getCampaigns);
   },
 
@@ -866,42 +882,10 @@ export default {
   min-width: 0;
 }
 
-.actions {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  justify-content: end;
-}
-
-.actions a { color: inherit; text-decoration: none; }
-
-.actions :deep(.v-btn) {
-  color: rgb(var(--v-theme-primary));
-}
-
-.actions :deep([data-cy="btn-delete"]) {
-  color: rgb(var(--v-theme-error));
-}
-
-.header-content h1 {
-  line-height: 1.25;
-  margin: 0;
-}
-
 .header-actions {
   align-items: center;
   display: flex;
   justify-content: flex-end;
-}
-
-.query-card {
-  background: linear-gradient(180deg, rgb(var(--v-theme-surface)) 0%, rgb(var(--v-theme-surface-light)) 100%);
-  border: 1px solid var(--campaigns-border);
-  border-radius: 16px;
-}
-
-.query-card-body {
-  padding: 16px;
 }
 
 .query-form {
@@ -954,18 +938,6 @@ export default {
   border-bottom: 1px solid var(--campaigns-border-strong) !important;
   color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
   font-weight: 600;
-}
-
-:deep(.campaigns-table tbody td) {
-  padding-bottom: 14px !important;
-  padding-top: 14px !important;
-  vertical-align: top;
-}
-
-:deep(.campaigns-table table) { min-width: 900px; table-layout: fixed; }
-
-:deep(.campaigns-table td:nth-child(3)) {
-  min-width: 0;
 }
 
 :deep(.campaigns-table tbody tr:hover) {

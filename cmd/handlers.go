@@ -49,11 +49,12 @@ func registerHandlers(se *router.Router[*pbcore.RequestEvent], a *App) {
 	se.GET(path.Join(uriAdmin, ""), serveAdminSPAFallback(a))
 	se.GET(path.Join(uriAdmin, "/{path...}"), serveAdminSPAFallback(a))
 
-	authAPI := se.Group("/mailapi/auth")
+	authAPI := se.Group("/mailapi/auth").BindFunc(a.limitRequests(&a.authLimit))
 	authAPI.POST("/login", asHandler(a.AuthLogin))
 	authAPI.POST("/twofa", asHandler(a.AuthVerifyTwoFA))
 	authAPI.POST("/forgot", asHandler(a.AuthForgotPassword))
 	authAPI.POST("/reset", asHandler(a.AuthResetPassword))
+	authAPI.POST("/confirm-email", asHandler(a.ConfirmProfileEmail))
 
 	pmRE := a.auth.PermRE
 	// Compression skips the SSE endpoints (see skipCompression).
@@ -186,6 +187,8 @@ func registerHandlers(se *router.Router[*pbcore.RequestEvent], a *App) {
 	api.DELETE("/inbound-email-spam-rules/{id}", asHandler(pmRE(a.DeleteInboundSpamRule, "inbox:manage")))
 	api.DELETE("/maintenance/inbound-emails/spam", asHandler(pmRE(a.GCSpamInboundEmails, "inbox:manage")))
 	api.GET("/subscribers/{id}/bounces", asHandler(pmRE(a.GetSubscriberBounces, "bounces:get")))
+	api.DELETE("/subscribers/{id}/activity/{kind}", asHandler(pmRE(a.ClearSubscriberActivity, "subscribers:manage")))
+	api.POST("/subscribers/query/activity/{kind}", asHandler(pmRE(a.ClearSubscriberActivity, "subscribers:manage")))
 	api.DELETE("/subscribers/{id}/bounces", asHandler(pmRE(a.DeleteSubscriberBounces, "bounces:manage")))
 	api.POST("/subscribers", asHandler(pmRE(a.CreateSubscriber, "subscribers:manage")))
 	api.PUT("/subscribers/{id}", asHandler(pmRE(a.UpdateSubscriber, "subscribers:manage")))
@@ -229,6 +232,7 @@ func registerHandlers(se *router.Router[*pbcore.RequestEvent], a *App) {
 
 	api.GET("/lists", asHandler(a.GetLists))
 	api.GET("/lists/{id}", asHandler(a.GetList))
+	api.GET("/lists/{id}/analytics", asHandler(a.GetListAnalytics))
 	api.POST("/lists", asHandler(pmRE(a.CreateList, "lists:manage_all")))
 	api.PUT("/lists/{id}", asHandler(a.UpdateList))
 	api.DELETE("/lists", asHandler(a.DeleteLists))
@@ -299,7 +303,7 @@ func registerHandlers(se *router.Router[*pbcore.RequestEvent], a *App) {
 	api.POST("/tx", asHandler(pmRE(a.SendTxMessage, "tx:send")))
 
 	api.GET("/profile", asHandler(a.GetUserProfile))
-	api.PUT("/profile", asHandler(a.UpdateUserProfile))
+	api.PUT("/profile", asHandler(a.UpdateUserProfile)).BindFunc(a.limitRequests(&a.profileLimit))
 	api.GET("/users", asHandler(pmRE(a.GetUsers, "users:get")))
 	api.GET("/users/{id}", asHandler(pmRE(a.GetUser, "users:get")))
 	api.POST("/users", asHandler(pmRE(a.CreateUser, "users:manage")))
@@ -309,8 +313,8 @@ func registerHandlers(se *router.Router[*pbcore.RequestEvent], a *App) {
 	api.POST("/logout", asHandler(a.Logout))
 
 	api.GET("/users/{id}/twofa/totp", asHandler(a.GenerateTOTPQR))
-	api.PUT("/users/{id}/twofa", asHandler(a.EnableTOTP))
-	api.DELETE("/users/{id}/twofa", asHandler(a.DisableTOTP))
+	api.PUT("/users/{id}/twofa", asHandler(a.EnableTOTP)).BindFunc(a.limitRequests(&a.profileLimit))
+	api.DELETE("/users/{id}/twofa", asHandler(a.DisableTOTP)).BindFunc(a.limitRequests(&a.profileLimit))
 
 	api.GET("/roles/users", asHandler(pmRE(a.GetUserRoles, "roles:get")))
 	api.GET("/roles/lists", asHandler(pmRE(a.GeListRoles, "roles:get")))
@@ -350,35 +354,35 @@ func registerHandlers(se *router.Router[*pbcore.RequestEvent], a *App) {
 
 	public.GET("/mailapi/lang/{lang}", asHandler(a.GetI18nLang)).Bind(compressMiddleware())
 	public.GET("/mailapi/public/lists", asHandler(a.GetPublicLists))
-	public.POST("/mailapi/public/subscription", asHandler(a.PublicSubscription))
+	public.POST("/mailapi/public/subscription", asHandler(a.PublicSubscription)).BindFunc(a.limitRequests(&a.publicSubLimit))
 	public.GET("/mailapi/public/captcha/altcha", asHandler(a.AltchaChallenge))
 	if a.cfg.EnablePublicArchive {
 		public.GET("/mailapi/public/archive", asHandler(a.GetCampaignArchives)).Bind(compressMiddleware())
 	}
 
 	public.GET("/subscription/form", asHandler(a.SubscriptionFormPage))
-	public.POST("/subscription/form", asHandler(a.SubscriptionForm))
-	public.GET("/subscription/{campUUID}/{subUUID}", asHandler(noIndexRE(a.hasUUIDRE(a.hasSubRE(a.SubscriptionPage), "campUUID", "subUUID"))))
-	public.POST("/subscription/{campUUID}/{subUUID}", asHandler(a.hasUUIDRE(a.hasSubRE(a.SubscriptionPrefs), "campUUID", "subUUID")))
-	public.GET("/subscription/optin/{subUUID}", asHandler(noIndexRE(a.hasUUIDRE(a.hasSubRE(a.OptinPage), "subUUID"))))
-	public.POST("/subscription/optin/{subUUID}", asHandler(a.hasUUIDRE(a.hasSubRE(a.OptinPage), "subUUID")))
-	public.POST("/subscription/export/{subUUID}", asHandler(a.hasUUIDRE(a.hasSubRE(a.SelfExportSubscriberData), "subUUID")))
-	public.POST("/subscription/wipe/{subUUID}", asHandler(a.hasUUIDRE(a.hasSubRE(a.WipeSubscriberData), "subUUID")))
+	public.POST("/subscription/form", asHandler(a.SubscriptionForm)).BindFunc(a.limitRequests(&a.publicSubLimit))
+	public.GET("/subscription/{campUUID}/{subUUID}", asHandler(noIndexRE(a.hasUUIDRE(a.hasSubRE(a.SubscriptionPage), "campUUID", "subUUID")))).BindFunc(a.subscriberLink(true))
+	public.POST("/subscription/{campUUID}/{subUUID}", asHandler(a.hasUUIDRE(a.hasSubRE(a.SubscriptionPrefs), "campUUID", "subUUID"))).BindFunc(a.subscriberLink(true))
+	public.GET("/subscription/optin/{subUUID}", asHandler(noIndexRE(a.hasUUIDRE(a.hasSubRE(a.OptinPage), "subUUID")))).BindFunc(a.subscriberLink(true))
+	public.POST("/subscription/optin/{subUUID}", asHandler(a.hasUUIDRE(a.hasSubRE(a.OptinPage), "subUUID"))).BindFunc(a.subscriberLink(true))
+	public.POST("/subscription/export/{subID}", asHandler(a.hasRecordIDRE(a.hasSubRE(a.privacyAction("export", a.SelfExportSubscriberData)), "subID"))).BindFunc(a.subscriberLink(false), a.limitRequests(&a.privacyIPLimit))
+	public.POST("/subscription/wipe/{subID}", asHandler(a.hasRecordIDRE(a.hasSubRE(a.privacyAction("wipe", a.WipeSubscriberData)), "subID"))).BindFunc(a.subscriberLink(false), a.limitRequests(&a.privacyIPLimit))
 
-	public.GET("/s/{campID}/{subID}", asHandler(noIndexRE(a.hasRecordIDRE(a.hasSubRE(a.SubscriptionPage), "campID", "subID"))))
-	public.POST("/s/{campID}/{subID}", asHandler(a.hasRecordIDRE(a.hasSubRE(a.SubscriptionPrefs), "campID", "subID")))
-	public.GET("/o/{subID}", asHandler(noIndexRE(a.hasRecordIDRE(a.hasSubRE(a.OptinPage), "subID"))))
-	public.POST("/o/{subID}", asHandler(a.hasRecordIDRE(a.hasSubRE(a.OptinPage), "subID")))
+	public.GET("/s/{campID}/{subID}", asHandler(noIndexRE(a.hasRecordIDRE(a.hasSubRE(a.SubscriptionPage), "campID", "subID")))).BindFunc(a.subscriberLink(true))
+	public.POST("/s/{campID}/{subID}", asHandler(a.hasRecordIDRE(a.hasSubRE(a.SubscriptionPrefs), "campID", "subID"))).BindFunc(a.subscriberLink(true))
+	public.GET("/o/{subID}", asHandler(noIndexRE(a.hasRecordIDRE(a.hasSubRE(a.OptinPage), "subID")))).BindFunc(a.subscriberLink(true))
+	public.POST("/o/{subID}", asHandler(a.hasRecordIDRE(a.hasSubRE(a.OptinPage), "subID"))).BindFunc(a.subscriberLink(true))
 
-	public.GET("/link/{linkUUID}/{campUUID}/{subUUID}", asHandler(noIndexRE(a.hasUUIDRE(a.LinkRedirect, "linkUUID", "campUUID", "subUUID"))))
-	public.GET("/l/{linkID}/{campID}/{subID}", asHandler(noIndexRE(a.hasRecordIDRE(a.LinkRedirect, "linkID", "campID", "subID"))))
+	public.GET("/link/{linkUUID}/{campUUID}/{subUUID}", asHandler(noIndexRE(a.hasUUIDRE(a.LinkRedirect, "linkUUID", "campUUID", "subUUID")))).BindFunc(a.subscriberLink(true))
+	public.GET("/l/{linkID}/{campID}/{subID}", asHandler(noIndexRE(a.hasRecordIDRE(a.LinkRedirect, "linkID", "campID", "subID")))).BindFunc(a.subscriberLink(true))
 	public.GET("/tx/link/{linkUUID}/{msgUUID}", asHandler(noIndexRE(a.hasUUIDRE(a.TxLinkRedirect, "linkUUID", "msgUUID"))))
 	public.GET("/tx/{msgUUID}/px.png", asHandler(noIndexRE(a.hasUUIDRE(a.RegisterTxMessageView, "msgUUID"))))
-	public.GET("/campaign/{campUUID}/{subUUID}", asHandler(noIndexRE(a.hasUUIDRE(a.ViewCampaignMessage, "campUUID", "subUUID"))))
-	public.GET("/campaign/{campUUID}/{subUUID}/px.png", asHandler(noIndexRE(a.hasUUIDRE(a.RegisterCampaignView, "campUUID", "subUUID"))))
+	public.GET("/campaign/{campUUID}/{subUUID}", asHandler(noIndexRE(a.hasUUIDRE(a.ViewCampaignMessage, "campUUID", "subUUID")))).BindFunc(a.subscriberLink(true))
+	public.GET("/campaign/{campUUID}/{subUUID}/px.png", asHandler(noIndexRE(a.hasUUIDRE(a.RegisterCampaignView, "campUUID", "subUUID")))).BindFunc(a.subscriberLink(true))
 
-	public.GET("/m/{campID}/{subID}", asHandler(noIndexRE(a.hasRecordIDRE(a.ViewCampaignMessage, "campID", "subID"))))
-	public.GET("/v/{campID}/{subID}/px.png", asHandler(noIndexRE(a.hasRecordIDRE(a.RegisterCampaignView, "campID", "subID"))))
+	public.GET("/m/{campID}/{subID}", asHandler(noIndexRE(a.hasRecordIDRE(a.ViewCampaignMessage, "campID", "subID")))).BindFunc(a.subscriberLink(true))
+	public.GET("/v/{campID}/{subID}/px.png", asHandler(noIndexRE(a.hasRecordIDRE(a.RegisterCampaignView, "campID", "subID")))).BindFunc(a.subscriberLink(true))
 
 	if a.cfg.EnablePublicArchive {
 		gz := compressMiddleware()

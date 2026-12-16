@@ -36,6 +36,7 @@ export function defaultOpForField(field) {
       return 'has_any';
     case 'attrib':
       return 'eq';
+    case 'membership':
     case 'status':
       return 'eq';
     case 'list':
@@ -49,6 +50,7 @@ export function defaultValueForField(field) {
   if (field === 'tag' || field === 'list') {
     return [];
   }
+  if (field === 'membership') return 'orphan';
   if (field === 'status') {
     return 'enabled';
   }
@@ -84,6 +86,8 @@ export function operatorsForField(field) {
         { value: 'starts_with', title: 'Starts with' },
         { value: 'ends_with', title: 'Ends with' },
       ];
+    case 'membership':
+      return [{ value: 'eq', title: 'Is' }];
     case 'status':
       return [
         { value: 'eq', title: 'Is' },
@@ -266,7 +270,10 @@ export function hydrateFilterBuilder(raw) {
       value: node.value !== undefined ? node.value : defaultValueForField(node.field || 'tag'),
     };
   };
-  if (!parsed.rules) {
+  const valid = (node, depth) => node && typeof node === 'object'
+    && (Array.isArray(node.rules) ? depth < 2 && node.rules.every((rule) => valid(rule, depth + 1))
+      : typeof node.field === 'string' && typeof node.op === 'string');
+  if (!Array.isArray(parsed?.rules) || !valid(parsed, 0)) {
     return emptyFilterGroup();
   }
   return {

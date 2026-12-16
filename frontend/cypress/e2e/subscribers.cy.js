@@ -146,7 +146,7 @@ describe('Subscribers', () => {
     const rows = {};
 
     // Open the edit popup and edit the default lists.
-    cy.get('[data-cy=btn-edit]').each(($el, n) => {
+    cy.get('tbody [data-cy=row-actions]').each(($el, n) => {
       const email = `email-${n}@EMAIL.com`;
       const phone = `+15555550${n}${n}`;
       const firstName = `name-${n}`;
@@ -154,6 +154,7 @@ describe('Subscribers', () => {
 
       // Open the edit modal.
       cy.wrap($el).click();
+      cy.get('[data-cy=btn-edit]:visible').click();
 
       // Get the ID from the header and proceed to fill the form.
       let id = 0;
@@ -204,7 +205,8 @@ describe('Subscribers', () => {
   it('Deletes subscribers', () => {
     // Delete all visible lists.
     cy.get('tbody tr').each(() => {
-      cy.get('tbody a[data-cy=btn-delete]').first().click();
+      cy.get('tbody [data-cy=row-actions]').first().click();
+      cy.get('[data-cy=btn-delete]:visible').click();
       cy.get('.modal button.is-primary').click();
     });
 

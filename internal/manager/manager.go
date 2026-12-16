@@ -3,6 +3,7 @@ package manager
 import (
 	"errors"
 	"fmt"
+	"github.com/compdani/list_pocket/internal/subscriberlinks"
 	"html/template"
 	"log"
 	"net/textproto"
@@ -37,6 +38,7 @@ type Store interface {
 	NextSubscribers(campID, limit int) ([]models.Subscriber, bool, error)
 	GetCampaignLedgerMessageID(campaignID int, subscriberRecordID string) (string, error)
 	GetCampaign(campID int) (*models.Campaign, error)
+	GetInlineImage(src string, remaining int) (models.Attachment, error)
 	GetAttachment(mediaID int) (models.Attachment, error)
 	UpdateCampaignStatus(campID int, status string) error
 	ScheduleCampaignBatch(campID int, sendAt time.Time) error
@@ -137,11 +139,13 @@ type CampaignMessage struct {
 	unsubURL  string
 	messageID string
 
-	pipe *pipe
+	inline []models.Attachment
+	pipe   *pipe
 }
 
 // Config has parameters for configuring the manager.
 type Config struct {
+	Links *subscriberlinks.Signer
 	// Number of subscribers to pull from the DB in a single iteration.
 	BatchSize             int
 	Concurrency           int
@@ -496,21 +500,23 @@ func (m *Manager) TemplateFuncs(c *models.Campaign) template.FuncMap {
 			}
 
 			return template.HTML(fmt.Sprintf(`<img src="%s" alt="" />`,
-				fmt.Sprintf(m.cfg.ViewTrackURL, msg.Campaign.RecordID, subSeg)))
+				m.cfg.Links.Sign(fmt.Sprintf(m.cfg.ViewTrackURL, msg.Campaign.RecordID, subSeg))))
 		},
 		"UnsubscribeURL": func(msg *CampaignMessage) string {
 			return msg.unsubURL
 		},
 		"ManageURL": func(msg *CampaignMessage) string {
-			return msg.unsubURL + "?manage=true"
+			return m.cfg.Links.Sign(fmt.Sprintf(m.cfg.UnsubURL, msg.Campaign.RecordID, msg.Subscriber.RecordID) + "?manage=true")
 		},
-		"OptinURL": func(msg *CampaignMessage) string {
-			// Add list IDs.
-			// TODO: Show private lists list on optin e-mail
-			return fmt.Sprintf(m.cfg.OptinURL, msg.Subscriber.RecordID, "")
+		"OptinURL": func(msg *CampaignMessage, selection ...string) string {
+			query := ""
+			if len(selection) > 0 {
+				query = strings.ReplaceAll(selection[0], "&amp;", "&")
+			}
+			return m.cfg.Links.Sign(fmt.Sprintf(m.cfg.OptinURL, msg.Subscriber.RecordID, query))
 		},
 		"MessageURL": func(msg *CampaignMessage) string {
-			return fmt.Sprintf(m.cfg.MessageURL, c.RecordID, msg.Subscriber.RecordID)
+			return m.cfg.Links.Sign(fmt.Sprintf(m.cfg.MessageURL, c.RecordID, msg.Subscriber.RecordID))
 		},
 		"ArchiveURL": func() string {
 			return m.cfg.ArchiveURL
@@ -521,6 +527,15 @@ func (m *Manager) TemplateFuncs(c *models.Campaign) template.FuncMap {
 	}
 	maps.Copy(f, fns)
 
+	return f
+}
+
+// TestCampaignTemplateFuncs keeps personalized campaign URLs but renders direct
+// links and no pixel so test deliveries cannot inflate campaign analytics.
+func (m *Manager) TestCampaignTemplateFuncs(c *models.Campaign) template.FuncMap {
+	f := m.TemplateFuncs(c)
+	f["TrackLink"] = m.tplFuncs["TrackLink"]
+	f["TrackView"] = m.tplFuncs["TrackView"]
 	return f
 }
 
@@ -700,6 +715,10 @@ func (m *Manager) worker(campQ <-chan CampaignMessage, msgQ <-chan models.Messag
 				Messenger:   msg.Campaign.Messenger,
 			}
 
+			if len(msg.inline) > 0 {
+				out.Attachments = append(out.Attachments[:len(out.Attachments):len(out.Attachments)], msg.inline...)
+			}
+
 			h := textproto.MIMEHeader{}
 			if spec.EmailHeaders {
 				if mid := strings.TrimSpace(msg.messageID); mid != "" {
@@ -868,7 +887,7 @@ func (m *Manager) trackLink(url, campUUID, subUUID string) string {
 	url = strings.ReplaceAll(url, "&amp;", "&")
 
 	if uu, ok := m.links.Get(url); ok {
-		return fmt.Sprintf(m.cfg.LinkTrackURL, uu, campUUID, subUUID)
+		return m.cfg.Links.Sign(fmt.Sprintf(m.cfg.LinkTrackURL, uu, campUUID, subUUID))
 	}
 
 	// Register link.
@@ -882,7 +901,7 @@ func (m *Manager) trackLink(url, campUUID, subUUID string) string {
 
 	m.links.Add(url, uu)
 
-	return fmt.Sprintf(m.cfg.LinkTrackURL, uu, campUUID, subUUID)
+	return m.cfg.Links.Sign(fmt.Sprintf(m.cfg.LinkTrackURL, uu, campUUID, subUUID))
 }
 
 func (m *Manager) trackTxLink(url, msgUUID string) string {

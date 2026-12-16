@@ -147,6 +147,18 @@ with any Timezone listed [here](https://en.wikipedia.org/wiki/List_of_tz_databas
 
 ## SMTP
 
+### Sender addresses and routing
+
+In **Settings → General**, enter each From address and press Enter. The first address is the global default. A selected SMTP server can supply its own default. The campaign picker also offers the addresses configured on enabled servers.
+
+For the `email` messenger, List Pocket checks the rendered From address against the addresses in **Settings → SMTP**. It first looks for an exact mailbox, then the same domain, ignoring case. The first configured server wins ties. For example, a server listing `news@example.org` can also handle `offers@example.org`. A subdomain such as `alerts.eu.example.org` requires a separate match.
+
+Unmatched mail goes to a random enabled server in the default pool. Turn off **Include in the default SMTP pool** to reserve a server for matching senders and explicit selection by name. Selecting a named server bypasses automatic routing. If the pool is empty, unmatched mail fails. Check password resets, confirmations and transactional senders before removing the last default server.
+
+### Inline campaign images
+
+Turn on **Embed images inline** in the campaign content editor to attach uploaded PNG, JPEG, GIF and WebP images to HTML email. The limit is 1 MiB of image data per campaign run before MIME encoding. Repeated references share the same attachment. External, missing, unsupported and over-budget images retain their URLs. Browser previews and archives continue to load the original URLs. Send a test email to check the result.
+
 ### Retries
 The `Settings -> SMTP -> Retries` denotes the number of times a message that fails at the moment of sending is retried silently using different connections from the SMTP pool. If these attempts fail, the campaign manager records the error and applies its batch retry rules.
 

@@ -5,7 +5,7 @@
         <div>
           <div class="text-subtitle-2">{{ $t('settings.bounces.enable') }}</div>
         </div>
-        <v-switch
+        <v-switch data-setting="bounces-enable"
           v-model="data['bounce.enabled']"
           color="primary"
           hide-details
@@ -20,7 +20,7 @@
           {{ $t(`bounces.${typ}`) }}
         </v-col>
         <v-col cols="12" md="5">
-          <v-text-field
+          <v-text-field data-setting="bounces-count"
             v-model.number="data['bounce.actions'][typ].count"
             :disabled="!data['bounce.enabled']"
             :hint="$t('settings.bounces.countHelp')"
@@ -35,7 +35,7 @@
           />
         </v-col>
         <v-col cols="12" md="5">
-          <v-select
+          <v-select data-setting="bounces-action"
             v-model="data['bounce.actions'][typ].action"
             :disabled="!data['bounce.enabled']"
             :items="bounceActionOptions"
@@ -56,7 +56,7 @@
             {{ $t('globals.buttons.learnMore') }}
           </a>
         </div>
-        <v-switch
+        <v-switch data-setting="bounces-enable-webhooks"
           v-model="data['bounce.webhooks_enabled']"
           :disabled="!data['bounce.enabled']"
           color="primary"
@@ -70,7 +70,7 @@
       <div v-if="data['bounce.webhooks_enabled']" class="settings-section compact mt-4">
         <div class="toggle-field compact">
           <div class="text-subtitle-2">{{ $t('settings.bounces.enableSES') }}</div>
-          <v-switch
+          <v-switch data-setting="bounces-enable-ses"
             v-model="data['bounce.ses_enabled']"
             color="primary"
             hide-details
@@ -80,7 +80,7 @@
           />
         </div>
 
-        <v-textarea
+        <v-textarea data-setting="bounces-ses-topic-arns"
           v-if="data['bounce.ses_enabled']"
           v-model="data['bounce.ses_topic_arns']"
           :label="$t('settings.bounces.sesTopicArns')"
@@ -98,7 +98,7 @@
           <v-col cols="12" md="3">
             <div class="toggle-field compact">
               <div class="text-subtitle-2">{{ $t('settings.bounces.enableSendgrid') }}</div>
-              <v-switch
+              <v-switch data-setting="bounces-enable-sendgrid"
                 v-model="data['bounce.sendgrid_enabled']"
                 color="primary"
                 hide-details
@@ -109,7 +109,7 @@
             </div>
           </v-col>
           <v-col cols="12" md="9">
-            <v-text-field
+            <v-text-field data-setting="bounces-sendgrid-key"
               v-model="data['bounce.sendgrid_key']"
               :disabled="!data['bounce.sendgrid_enabled']"
               :hint="$t('globals.messages.passwordChange')"
@@ -125,7 +125,7 @@
           <v-col cols="12" md="3">
             <div class="toggle-field compact">
               <div class="text-subtitle-2">{{ $t('settings.bounces.enablePostmark') }}</div>
-              <v-switch
+              <v-switch data-setting="bounces-enable-postmark"
                 v-model="data['bounce.postmark'].enabled"
                 color="primary"
                 hide-details
@@ -136,7 +136,7 @@
             </div>
           </v-col>
           <v-col cols="12" md="4">
-            <v-text-field
+            <v-text-field data-setting="bounces-postmark-username"
               v-model="data['bounce.postmark'].username"
               :disabled="!data['bounce.postmark'].enabled"
               :hint="$t('settings.bounces.postmarkUsernameHelp')"
@@ -146,7 +146,7 @@
             />
           </v-col>
           <v-col cols="12" md="5">
-            <v-text-field
+            <v-text-field data-setting="bounces-postmark-password"
               v-model="data['bounce.postmark'].password"
               :disabled="!data['bounce.postmark'].enabled"
               :hint="$t('globals.messages.passwordChange')"
@@ -162,7 +162,7 @@
           <v-col cols="12" md="3">
             <div class="toggle-field compact">
               <div class="text-subtitle-2">{{ $t('settings.bounces.enableForwardemail') }}</div>
-              <v-switch
+              <v-switch data-setting="bounces-enable-forwardemail"
                 v-model="data['bounce.forwardemail'].enabled"
                 color="primary"
                 hide-details
@@ -173,7 +173,7 @@
             </div>
           </v-col>
           <v-col cols="12" md="9">
-            <v-text-field
+            <v-text-field data-setting="bounces-forwardemail-key"
               v-model="data['bounce.forwardemail'].key"
               :disabled="!data['bounce.forwardemail'].enabled"
               :hint="$t('globals.messages.passwordChange')"
@@ -189,7 +189,7 @@
           <v-col cols="12" md="3">
             <div class="toggle-field compact">
               <div class="text-subtitle-2">{{ $t('settings.bounces.enableBrevo') }}</div>
-              <v-switch
+              <v-switch data-setting="bounces-enable-brevo"
                 v-model="data['bounce.brevo'].enabled"
                 color="primary"
                 hide-details
@@ -200,7 +200,7 @@
             </div>
           </v-col>
           <v-col cols="12" md="6">
-            <v-text-field
+            <v-text-field data-setting="bounces-brevo-token"
               v-model="data['bounce.brevo'].token"
               :disabled="!data['bounce.brevo'].enabled"
               :hint="$t('settings.bounces.brevoTokenHelp')"
@@ -227,7 +227,7 @@
     <v-card variant="outlined" class="pa-5">
       <div class="toggle-field">
         <div class="text-subtitle-2">{{ $t('settings.bounces.enableMailbox') }}</div>
-        <v-switch
+        <v-switch data-setting="bounces-enable-mailbox"
           v-if="data['bounce.mailboxes']"
           v-model="data['bounce.mailboxes'][0].enabled"
           :disabled="!data['bounce.enabled']"
@@ -249,7 +249,7 @@
           <div :class="{ 'section-disabled': !item.enabled }">
             <v-row>
               <v-col cols="12" md="3">
-                <v-select
+                <v-select data-setting="bounces-type"
                   v-model="item.type"
                   :items="mailboxTypeOptions"
                   :label="$t('settings.bounces.type')"
@@ -257,7 +257,7 @@
                 />
               </v-col>
               <v-col cols="12" md="6">
-                <v-text-field
+                <v-text-field data-setting="bounces-host"
                   v-model="item.host"
                   :hint="$t('settings.mailserver.hostHelp')"
                   :label="$t('settings.mailserver.host')"
@@ -268,7 +268,7 @@
                 />
               </v-col>
               <v-col cols="12" md="3">
-                <v-text-field
+                <v-text-field data-setting="bounces-port"
                   v-model.number="item.port"
                   :hint="$t('settings.mailserver.portHelp')"
                   :label="$t('settings.mailserver.port')"
@@ -284,7 +284,7 @@
 
             <v-row>
               <v-col cols="12" md="3">
-                <v-select
+                <v-select data-setting="bounces-auth-protocol"
                   v-model="item.auth_protocol"
                   :items="getMailboxAuthOptions(item.type)"
                   :label="$t('settings.mailserver.authProtocol')"
@@ -292,7 +292,7 @@
                 />
               </v-col>
               <v-col cols="12" md="4">
-                <v-text-field
+                <v-text-field data-setting="bounces-username"
                   v-model="item.username"
                   :disabled="item.auth_protocol === 'none'"
                   :label="$t('settings.mailserver.username')"
@@ -302,7 +302,7 @@
                 />
               </v-col>
               <v-col cols="12" md="5">
-                <v-text-field
+                <v-text-field data-setting="bounces-password"
                   v-model="item.password"
                   :disabled="item.auth_protocol === 'none'"
                   :hint="$t('settings.mailserver.passwordHelp')"
@@ -323,7 +323,7 @@
                     <div class="text-subtitle-2">{{ $t('settings.mailserver.tls') }}</div>
                     <div class="text-body-2 text-medium-emphasis">{{ $t('settings.mailserver.tlsHelp') }}</div>
                   </div>
-                  <v-switch v-model="item.tls_enabled" color="primary" hide-details inset name="item.tls_enabled" />
+                  <v-switch data-setting="bounces-tls" v-model="item.tls_enabled" color="primary" hide-details inset name="item.tls_enabled" />
                 </div>
               </v-col>
               <v-col cols="12" md="4">
@@ -332,7 +332,7 @@
                     <div class="text-subtitle-2">{{ $t('settings.mailserver.skipTLS') }}</div>
                     <div class="text-body-2 text-medium-emphasis">{{ $t('settings.mailserver.skipTLSHelp') }}</div>
                   </div>
-                  <v-switch
+                  <v-switch data-setting="bounces-skip-tls"
                     v-model="item.tls_skip_verify"
                     :disabled="!item.tls_enabled"
                     color="primary"
@@ -343,7 +343,7 @@
                 </div>
               </v-col>
               <v-col cols="12" md="4">
-                <v-text-field
+                <v-text-field data-setting="bounces-scan-interval"
                   v-model="item.scan_interval"
                   :hint="$t('settings.bounces.scanIntervalHelp')"
                   :label="$t('settings.bounces.scanInterval')"

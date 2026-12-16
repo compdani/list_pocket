@@ -61,6 +61,7 @@ func (a *App) GetSettings(re *pbcore.RequestEvent) error {
 		return err
 	}
 
+	s.PrivacyOptinThrottleMinutes = optinMinutes(s.PrivacyOptinThrottleMinutes)
 	// Empty out passwords.
 	for i := range s.SMTP {
 		s.SMTP[i].Password = strings.Repeat(pwdMask, utf8.RuneCountInString(s.SMTP[i].Password))
@@ -88,10 +89,27 @@ func (a *App) UpdateSettings(re *pbcore.RequestEvent) error {
 		return err
 	}
 
+	if n := set.PrivacyOptinThrottleMinutes; n < 0 || n > 1440 {
+		return apperr.BadRequest(a.i18n.T("settings.privacy.invalidThrottle"))
+	}
+	set.PrivacyOptinThrottleMinutes = optinMinutes(set.PrivacyOptinThrottleMinutes)
+
 	// Get the existing settings.
 	cur, err := a.core.GetSettings()
 	if err != nil {
 		return err
+	}
+
+	if set.AppFromEmails == nil && set.AppFromEmail != "" {
+		set.AppFromEmails = []string{set.AppFromEmail}
+	}
+	set.AppFromEmails, _, err = a.sanitizeSMTPFromEmails(set.AppFromEmails, "")
+	if err != nil {
+		return apperr.BadRequest(err.Error())
+	}
+	set.AppFromEmail = ""
+	if len(set.AppFromEmails) > 0 {
+		set.AppFromEmail = set.AppFromEmails[0]
 	}
 
 	// Validate and sanitize postback Messenger names along with SMTP names
@@ -345,6 +363,30 @@ func (a *App) UpdateSettingsByKey(re *pbcore.RequestEvent) error {
 		return err
 	}
 
+	if key == "app.from_emails" || key == "app.from_email" {
+		var list []string
+		if key == "app.from_email" {
+			var single string
+			if json.Unmarshal(b, &single) != nil {
+				return apperr.BadRequest(a.i18n.T("globals.messages.invalidData"))
+			}
+			list = []string{single}
+		} else if json.Unmarshal(b, &list) != nil {
+			return apperr.BadRequest(a.i18n.T("globals.messages.invalidData"))
+		}
+		list, _, err := a.sanitizeSMTPFromEmails(list, "")
+		if err != nil {
+			return apperr.BadRequest(err.Error())
+		}
+		key = "app.from_emails"
+		b, _ = json.Marshal(list)
+	}
+	if key == "privacy.optin_throttle_minutes" {
+		var n int
+		if json.Unmarshal(b, &n) != nil || n < 1 || n > 1440 {
+			return apperr.BadRequest(a.i18n.T("settings.privacy.invalidThrottle"))
+		}
+	}
 	// Update the value in the DB.
 	if err := a.core.UpdateSettingsByKey(key, b); err != nil {
 		return err

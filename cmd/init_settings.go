@@ -54,6 +54,16 @@ func initSettings(ko *config.Conf) {
 	if err := json.Unmarshal(s, &out); err != nil {
 		lo.Fatalf("error unmarshalling settings from DB: %v", err)
 	}
+	// Upgrade legacy flat settings without dropping unrelated keys or secrets.
+	if syncFromEmails(out) {
+		b, err := json.Marshal(out)
+		if err != nil {
+			lo.Fatal(err)
+		}
+		if err := setPBSettings(pb, b); err != nil {
+			lo.Fatalf("error migrating sender addresses: %v", err)
+		}
+	}
 	if err := ko.LoadMap(out); err != nil {
 		lo.Fatalf("error parsing settings from DB: %v", err)
 	}
@@ -80,6 +90,24 @@ func initSettings(ko *config.Conf) {
 	}
 }
 
+func syncFromEmails(m map[string]any) bool {
+	legacy, _ := m["app.from_email"].(string)
+	if list, ok := m["app.from_emails"].([]any); ok {
+		first := ""
+		if len(list) > 0 {
+			first, _ = list[0].(string)
+		}
+		m["app.from_email"] = first
+		return first != legacy
+	}
+	list := []any{}
+	if legacy != "" {
+		list = append(list, legacy)
+	}
+	m["app.from_emails"] = list
+	return true
+}
+
 func isLegacyPBSettingsBlob(raw []byte) bool {
 	var m map[string]any
 	if err := json.Unmarshal(raw, &m); err != nil {
@@ -96,16 +124,17 @@ func isLegacyPBSettingsBlob(raw []byte) bool {
 
 func makeDefaultPBSettings(ko *config.Conf) ([]byte, error) {
 	s := models.Settings{
-		AppLang:                    "en",
-		UploadProvider:             "filesystem",
-		UploadFilesystemUploadURI:  "/uploads",
-		UploadFilesystemUploadPath: "uploads",
-		UploadExtensions:           []string{},
-		AppNotifyEmails:            []string{},
-		PrivacyExportable:          []string{},
-		DomainBlocklist:            []string{},
-		DomainAllowlist:            []string{},
-		SecurityCORSOrigins:        []string{},
+		AppLang:                     "en",
+		UploadProvider:              "filesystem",
+		UploadFilesystemUploadURI:   "/uploads",
+		UploadFilesystemUploadPath:  "uploads",
+		UploadExtensions:            []string{},
+		AppNotifyEmails:             []string{},
+		PrivacyExportable:           []string{},
+		PrivacyOptinThrottleMinutes: defaultOptinMinutes,
+		DomainBlocklist:             []string{},
+		DomainAllowlist:             []string{},
+		SecurityCORSOrigins:         []string{},
 		SMTP: []models.SMTPSettings{
 			{
 				Enabled:          true,
@@ -292,6 +321,12 @@ func patchPBSettings(pb *pocketbase.PocketBase, key string, value json.RawMessag
 	}
 	m[key] = out
 
+	if key == "app.from_email" {
+		delete(m, "app.from_emails")
+	}
+	if key == "app.from_email" || key == "app.from_emails" {
+		syncFromEmails(m)
+	}
 	b, err := json.Marshal(m)
 	if err != nil {
 		return err

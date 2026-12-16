@@ -12,6 +12,7 @@ import (
 )
 
 type pipe struct {
+	images       InlineImages
 	camp         *models.Campaign
 	rate         *ratecounter.RateCounter
 	wg           sync.WaitGroup // messages admitted and not yet settled
@@ -340,6 +341,7 @@ func (p *pipe) newMessage(s models.Subscriber) (CampaignMessage, error) {
 		return msg, err
 	}
 
+	p.m.EmbedImages(&msg, &p.images)
 	msg.pipe = p
 	p.inflight.Add(1)
 	p.wg.Add(1)

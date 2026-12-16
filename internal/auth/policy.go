@@ -17,6 +17,14 @@ func (o *Auth) registerAuthPolicy() {
 		return e.ForbiddenError("Use the application password reset flow.", nil)
 	}})
 
+	// Email changes use the application mailer, reauthentication and session rotation.
+	o.pb.OnRecordRequestEmailChangeRequest(o.authCol).BindFunc(func(e *pbcore.RecordRequestEmailChangeRequestEvent) error {
+		return e.ForbiddenError("Use the application profile.", nil)
+	})
+	o.pb.OnRecordConfirmEmailChangeRequest(o.authCol).BindFunc(func(e *pbcore.RecordConfirmEmailChangeRequestEvent) error {
+		return e.ForbiddenError("Use the application profile.", nil)
+	})
+
 	o.pb.OnRecordAuthRequest(o.authCol).Bind(&hook.Handler[*pbcore.RecordAuthRequestEvent]{
 		Id: "listpocket-auth-policy",
 		Func: func(e *pbcore.RecordAuthRequestEvent) error {

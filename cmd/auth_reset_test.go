@@ -32,7 +32,8 @@ func (m *resetMailCapture) Push(msg models.Message) error {
 func (m *resetMailCapture) Flush() error { return nil }
 func (m *resetMailCapture) Close() error { return nil }
 
-func TestResetUsesNativeTokenAndRequiresLogin(t *testing.T) {
+func newProfileTestApp(t *testing.T) (*App, *pocketbase.PocketBase, *pbcore.Record, *resetMailCapture) {
+	t.Helper()
 	a := newSetupTestApp(t)
 	pb := pocketbase.NewWithConfig(pocketbase.Config{DefaultDataDir: t.TempDir()})
 	if err := pb.Bootstrap(); err != nil {
@@ -69,6 +70,17 @@ func TestResetUsesNativeTokenAndRequiresLogin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return a, pb, rec, capture
+}
+
+func TestResetUsesNativeTokenAndRequiresLogin(t *testing.T) {
+	a, pb, rec, capture := newProfileTestApp(t)
+	logger := a.log
+	u, err := a.core.GetUser(rec.Id, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var db *pbdb.DB
 	forgot := func() error {
 		e := &pbcore.RequestEvent{App: pb}
 		e.Request = httptest.NewRequest("POST", "/mailapi/auth/forgot", strings.NewReader(`{"email":"alice@example.com"}`))

@@ -7,10 +7,10 @@
         <p class="text-body-2 text-medium-emphasis">{{ $t('settings.ai.defaultHelp') }}</p>
         <v-row dense class="mt-2">
           <v-col cols="12" md="4">
-            <v-select v-model="choice.provider" :items="providerItems" :label="$t('settings.ai.provider')" :disabled="!canManage" density="compact" variant="outlined" hide-details data-cy="ai-provider" @update:model-value="choice.model = ''" />
+            <v-select data-setting="ai-provider" v-model="choice.provider" :items="providerItems" :label="$t('settings.ai.provider')" :disabled="!canManage" density="compact" variant="outlined" hide-details data-cy="ai-provider" @update:model-value="choice.model = ''" />
           </v-col>
           <v-col cols="12" md="5">
-            <v-combobox v-model="choice.model" :items="modelItems" :label="$t('settings.ai.model')" :disabled="!canManage" :loading="loadingModels" density="compact" variant="outlined" hide-details data-cy="ai-model" />
+            <v-combobox data-setting="ai-model" v-model="choice.model" :items="modelItems" :label="$t('settings.ai.model')" :disabled="!canManage" :loading="loadingModels" density="compact" variant="outlined" hide-details data-cy="ai-model" />
           </v-col>
           <v-col cols="12" md="3" class="d-flex align-center">
             <v-btn v-if="canManage" color="primary" variant="flat" class="text-none" :loading="saving" :disabled="!canSaveChoice" data-cy="ai-save-default" @click="saveDefault">{{ $t('globals.buttons.save') }}</v-btn>
@@ -22,7 +22,7 @@
       <v-divider class="mb-6" />
 
       <section class="mb-6">
-        <h3 class="text-subtitle-1 mb-1">{{ $t('settings.ai.planTitle') }}</h3>
+        <h3 data-setting="ai-plan" class="text-subtitle-1 mb-1">{{ $t('settings.ai.planTitle') }}</h3>
         <p class="text-body-2 mb-1">{{ $t('settings.ai.planHelp') }}</p>
         <p class="text-caption text-medium-emphasis">{{ state.note }}</p>
 
@@ -56,12 +56,14 @@
       <v-alert v-if="message" :type="message.kind" variant="tonal" density="compact" class="mb-4" closable @click:close="message = null">{{ message.text }}</v-alert>
 
       <details v-if="canManage">
-        <summary class="text-subtitle-2 mb-2">{{ $t('settings.ai.importTitle') }}</summary>
+        <summary data-setting="ai-import" class="text-subtitle-2 mb-2">{{ $t('settings.ai.importTitle') }}</summary>
         <p class="text-body-2 text-medium-emphasis">{{ $t('settings.ai.importHelp') }}</p>
         <v-textarea v-model="importText" rows="4" density="compact" variant="outlined" hide-details placeholder='{"client_id":"oaiapp_…","refresh_token":"…"}' class="mb-2" />
         <v-btn size="small" variant="outlined" class="text-none" :disabled="!importText.trim()" @click="importCreds">{{ $t('settings.ai.import') }}</v-btn>
       </details>
     </template>
+    <v-divider class="my-6" />
+    <ai-builder />
   </div>
 </template>
 
@@ -69,6 +71,7 @@
 import {
   computed, getCurrentInstance, onBeforeUnmount, onMounted, ref,
 } from 'vue';
+import AiBuilder from './AIBuilder.vue';
 import { agentGet, agentPost, agentPut } from '../../agent/client';
 
 const POLL_MS = 2000;

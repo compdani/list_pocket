@@ -1,6 +1,6 @@
 <template>
   <div class="settings-section">
-    <v-text-field
+    <v-text-field data-setting="performance-concurrency"
       v-model.number="data['app.concurrency']"
       :hint="$t('settings.performance.concurrencyHelp')"
       :label="$t('settings.performance.concurrency')"
@@ -12,7 +12,7 @@
       type="number"
     />
 
-    <v-text-field
+    <v-text-field data-setting="performance-message-rate"
       v-model.number="data['app.message_rate']"
       :hint="$t('settings.performance.messageRateHelp')"
       :label="$t('settings.performance.messageRate')"
@@ -24,7 +24,7 @@
       type="number"
     />
 
-    <v-text-field
+    <v-text-field data-setting="performance-batch-size"
       v-model.number="data['app.batch_size']"
       :hint="$t('settings.performance.batchSizeHelp')"
       :label="$t('settings.performance.batchSize')"
@@ -36,7 +36,7 @@
       type="number"
     />
 
-    <v-text-field
+    <v-text-field data-setting="performance-max-err-threshold"
       v-model.number="data['app.max_send_errors']"
       :hint="$t('settings.performance.maxErrThresholdHelp')"
       :label="$t('settings.performance.maxErrThreshold')"
@@ -55,7 +55,7 @@
             <div class="text-subtitle-2">{{ $t('settings.performance.slidingWindow') }}</div>
             <div class="text-body-2 text-medium-emphasis">{{ $t('settings.performance.slidingWindowHelp') }}</div>
           </div>
-          <v-switch
+          <v-switch data-setting="performance-sliding-window"
             v-model="data['app.message_sliding_window']"
             color="primary"
             hide-details
@@ -66,7 +66,7 @@
       </v-col>
 
       <v-col cols="12" md="3">
-        <v-text-field
+        <v-text-field data-setting="performance-sliding-window-rate"
           v-model.number="data['app.message_sliding_window_rate']"
           :disabled="!data['app.message_sliding_window']"
           :hint="$t('settings.performance.slidingWindowRateHelp')"
@@ -81,7 +81,7 @@
       </v-col>
 
       <v-col cols="12" md="3">
-        <v-text-field
+        <v-text-field data-setting="performance-sliding-window-duration"
           v-model="data['app.message_sliding_window_duration']"
           :disabled="!data['app.message_sliding_window']"
           :hint="$t('settings.performance.slidingWindowDurationHelp')"

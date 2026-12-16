@@ -1038,6 +1038,60 @@ paths:
                   data:
                     $ref: "#/components/schemas/List"
 
+  "/lists/{id}/analytics":
+    get:
+      operationId: getListAnalytics
+      tags: [Lists]
+      description: |
+        Returns membership activity for up to 366 inclusive UTC days, defaulting to the last 30.
+        Additions include pending memberships. Unsubscribes use the latest update of currently
+        unsubscribed memberships. Weekly buckets start on the requested first day.
+        Campaign readers also receive all-time campaigns targeting the list. With analytics
+        access, views count opens across their audiences, excluding suspected privacy opens.
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string}}
+        - {in: query, name: from, schema: {type: string, format: date}}
+        - {in: query, name: to, schema: {type: string, format: date}}
+        - {in: query, name: interval, schema: {type: string, enum: [day, week, month], default: day}}
+        - {in: query, name: page, schema: {type: integer, minimum: 1}}
+        - {in: query, name: per_page, schema: {type: integer, minimum: 1, maximum: 50}}
+      responses:
+        "200":
+          description: List activity and permitted campaign data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      activity:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            date: {type: string, format: date}
+                            subscriptions: {type: integer}
+                            unsubscribes: {type: integer}
+                            views: {type: integer}
+                      campaigns:
+                        type: object
+                        properties:
+                          total: {type: integer}
+                          per_page: {type: integer}
+                          results:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                id: {type: string}
+                                name: {type: string}
+                                status: {type: string}
+                                created: {type: string}
+        "400": {description: Invalid range, interval or pagination}
+        "403": {description: List access denied}
+        "404": {description: Unknown list}
   "/lists/{id}":
     get:
       description: retrieves lists with additional metadata like subscriber counts. This may be slow.
@@ -3399,6 +3453,15 @@ components:
     SMTPSettings:
       type: object
       properties:
+        in_default_pool:
+          type: boolean
+          default: true
+        from_addresses:
+          type: array
+          items:
+            type: string
+        default_from_email:
+          type: string
         uuid:
           type: string
         enabled:
@@ -3507,6 +3570,10 @@ components:
           type: string
         app.favicon_url:
           type: string
+        app.from_emails:
+          type: array
+          items:
+            type: string
         app.from_email:
           type: string
         app.notify_emails:
@@ -3537,6 +3604,15 @@ components:
           type: string
         app.message_sliding_window_rate:
           type: integer
+        privacy.require_signed_links:
+          type: boolean
+          description: Reject legacy unsigned subscriber links before the fixed upgrade grace period ends.
+        privacy.optin_throttle_minutes:
+          type: integer
+          minimum: 1
+          maximum: 1440
+          default: 30
+          description: Minimum minutes between opt-in emails per address, with a maximum of three per rolling 24 hours.
         privacy.individual_tracking:
           type: boolean
         privacy.unsubscribe_header:

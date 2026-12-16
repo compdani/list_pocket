@@ -60,11 +60,6 @@ func initSMTPMessengers() []manager.Messenger {
 		lo.Fatalf("error initializing e-mail messenger: %v", err)
 	}
 
-	// If it's just one server, return the default "email" messenger.
-	if len(servers) == 1 {
-		return []manager.Messenger{msgr}
-	}
-
 	// If there are multiple servers, prepend the group "email" to be the first one.
 	out = append([]manager.Messenger{msgr}, out...)
 

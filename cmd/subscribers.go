@@ -6,6 +6,7 @@ package main
 import (
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"fmt"
 	pbcore "ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/list_pocket/internal/apperr"
@@ -14,6 +15,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/compdani/list_pocket/internal/auth"
 	corepkg "github.com/compdani/list_pocket/internal/core"
@@ -61,9 +63,10 @@ func hasSubscriberFilters(filters json.RawMessage) bool {
 type subOptin struct {
 	models.Subscriber
 
-	OptinURL string
-	UnsubURL string
-	Lists    []models.List
+	OptinURL  string
+	UnsubURL  string
+	ManageURL string
+	Lists     []models.List
 }
 
 var (
@@ -449,6 +452,9 @@ func (a *App) SubscriberSendOptin(re *pbcore.RequestEvent) error {
 
 	// Trigger the opt-in confirmation e-mail hook.
 	if _, err := a.fnOptinNotify(out, nil); err != nil {
+		if errors.Is(err, errOptinThrottled) {
+			return apperr.New(http.StatusTooManyRequests, a.i18n.T("subscribers.optinThrottled"))
+		}
 		return apperr.Internal(a.i18n.T("subscribers.errorSendingOptin"))
 	}
 
@@ -959,6 +965,8 @@ func formatSQLExp(q string) string {
 	return q
 }
 
+var errOptinThrottled = errors.New("opt-in confirmation throttled")
+
 // makeOptinNotifyHook returns an enclosed callback that sends optin confirmation e-mails.
 // This is plugged into the 'core' package to send optin confirmations when a new subscriber is
 // created via `core.CreateSubscriber()`.
@@ -966,7 +974,8 @@ func formatSQLExp(q string) string {
 // The lookup and URL building run synchronously; the SMTP send is handed to
 // async (when non-nil) so sign-ups don't wait on the mail server. Send errors
 // are then only logged.
-func makeOptinNotifyHook(unsubHeader bool, u *UrlConfig, db *pbdb.DB, i *i18n.I18n, async func(func())) func(sub models.Subscriber, listIDs []int) (int, error) {
+func makeOptinNotifyHook(unsubHeader bool, cooldownMinutes int, u *UrlConfig, db *pbdb.DB, i *i18n.I18n, async func(func())) func(sub models.Subscriber, listIDs []int) (int, error) {
+	var mailLimit rollingLimit
 	return func(sub models.Subscriber, listIDs []int) (int, error) {
 		if models.IsPlaceholderEmail(sub.Email) {
 			return 0, nil
@@ -1023,8 +1032,10 @@ func makeOptinNotifyHook(unsubHeader bool, u *UrlConfig, db *pbdb.DB, i *i18n.I1
 		for _, l := range out.Lists {
 			qListIDs.Add("l", l.UUID)
 		}
-		out.OptinURL = fmt.Sprintf(u.OptinURL, sub.RecordID, qListIDs.Encode())
-		out.UnsubURL = fmt.Sprintf(u.UnsubURL, models.PreviewTrackingRecordID, sub.RecordID)
+		out.OptinURL = u.Links.Sign(fmt.Sprintf(u.OptinURL, sub.RecordID, qListIDs.Encode()))
+		base := fmt.Sprintf(u.UnsubURL, models.PreviewTrackingRecordID, sub.RecordID)
+		out.UnsubURL = u.Links.Sign(base)
+		out.ManageURL = u.Links.Sign(base + "?manage=true")
 
 		// Unsub headers.
 		hdr := textproto.MIMEHeader{}
@@ -1032,9 +1043,14 @@ func makeOptinNotifyHook(unsubHeader bool, u *UrlConfig, db *pbdb.DB, i *i18n.I1
 
 		// Attach List-Unsubscribe headers?
 		if unsubHeader {
-			unsubURL := fmt.Sprintf(u.UnsubURL, models.PreviewTrackingRecordID, sub.RecordID)
+			unsubURL := out.UnsubURL
 			hdr.Set("List-Unsubscribe-Post", "List-Unsubscribe=One-Click")
 			hdr.Set("List-Unsubscribe", `<`+unsubURL+`>`)
+		}
+
+		// Reserve before handing mail to the asynchronous queue.
+		if !mailLimit.allowOptin(sub.Email, cooldownMinutes, time.Now()) {
+			return len(lists), errOptinThrottled
 		}
 
 		// Send the e-mail.

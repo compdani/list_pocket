@@ -642,8 +642,12 @@ func (a *App) flowTools() []tools.Tool {
 			}},
 		{name: "campaigns.start", approval: true, description: "Start sending a draft or paused campaign to its whole audience. A person always approves this first.",
 			schema: toolSchema(map[string]any{"campaign": strProp("Campaign record ID")}, "campaign"),
-			fn: func(_ context.Context, args map[string]any) (any, error) {
-				out, err := a.core.UpdateCampaignStatus(argStr(args, "campaign"), models.CampaignStatusRunning)
+			callFn: func(_ context.Context, call tools.Call) (any, error) {
+				id := argStr(call.Args, "campaign")
+				if err := a.checkWorkflowSender(call.ExecutionID, id); err != nil {
+					return nil, err
+				}
+				out, err := a.core.UpdateCampaignStatus(id, models.CampaignStatusRunning)
 				if err != nil {
 					return nil, err
 				}

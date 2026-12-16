@@ -19,6 +19,8 @@
           </p>
         </div>
 
+        <settings-search v-if="form" :index="searchIndex" @select="selectSetting" />
+
         <v-btn
           v-if="$can('settings:manage') && !['ai', 'whatsapp', 'textMessaging'].includes(tab)"
           type="submit"
@@ -34,11 +36,12 @@
       </div>
 
       <v-card v-if="form" variant="outlined" :class="['settings-shell', { 'settings-shell--mobile': mobileSettings }]">
-        <v-select v-if="mobileSettings" v-model="tab" :items="settingsTabs" item-title="label" item-value="key" :label="$t('settings.title')" hide-details class="settings-picker" />
+        <v-select v-if="mobileSettings" :model-value="tab" @update:model-value="selectTab" :items="settingsTabs" item-title="label" item-value="key" :label="$t('settings.title')" hide-details class="settings-picker" />
         <v-tabs
           v-else
           direction="vertical"
-          v-model="tab"
+          :model-value="tab"
+          @update:model-value="selectTab"
           color="primary"
           density="comfortable"
           class="settings-tabs"
@@ -63,13 +66,13 @@
               <performance-settings :form="form" :key="key" />
             </v-window-item>
             <v-window-item value="privacy">
-              <privacy-settings :form="form" :key="key" />
+              <privacy-settings :target="target" :form="form" :key="key" />
             </v-window-item>
             <v-window-item value="security">
               <security-settings :form="form" :key="key" />
             </v-window-item>
             <v-window-item value="smtp">
-              <smtp-settings :form="form" :key="key" />
+              <smtp-settings :target="target" :form="form" :key="key" />
             </v-window-item>
             <v-window-item value="textMessaging">
               <text-messaging-settings />
@@ -87,7 +90,7 @@
               <messenger-settings :form="form" :key="key" />
             </v-window-item>
             <v-window-item value="appearance">
-              <appearance-settings :form="form" :key="key" />
+              <appearance-settings :target="target" :form="form" :key="key" />
             </v-window-item>
             <v-window-item v-for="item in pluginTabs" :key="item.key" :value="item.key">
               <component :is="item.component" v-bind="item.props" />
@@ -103,6 +106,8 @@
 import { mapState } from 'vuex';
 import { useDisplay } from 'vuetify';
 import { defineAsyncComponent } from 'vue';
+import SettingsSearch from './settings/SettingsSearch.vue';
+import { settingsIndex, parentAnchor } from './settings/search.mjs';
 import GeneralSettings from './settings/general.vue';
 
 // Only the default tab ships with the page; the rest load when first opened
@@ -137,6 +142,7 @@ const SETTINGS_TAB_KEYS = [
 export default {
   setup() { const { smAndDown } = useDisplay(); return { mobileSettings: smAndDown }; },
   components: {
+    SettingsSearch,
     GeneralSettings,
     PerformanceSettings,
     PrivacySettings,
@@ -158,10 +164,81 @@ export default {
       formChanged: false,
       form: null,
       tab: 'general',
+      target: null,
     };
   },
 
   methods: {
+    selectTab(tab) {
+      if (!tab) return;
+      this.tab = tab;
+      if (this.$route.hash) this.$router.replace({ query: this.$route.query, hash: '' });
+    },
+
+    selectSetting(row, q) {
+      const hash = `#${row.id}`;
+      if (hash === this.$route.hash) {
+        this.revealSetting(row);
+      } else {
+        this.$router.replace({ query: { ...this.$route.query, q }, hash });
+      }
+    },
+
+    revealSetting(row) {
+      this.stopReveal?.();
+      this.stopReveal = null;
+      this.target = row ? { ...row } : null;
+      if (!row) return;
+      this.tab = row.tab;
+      // Lazy tabs and teleported SMTP dialogs mount independently. Wait for
+      // the requested control rather than guessing a network delay.
+      let timer;
+      let frame;
+      const observer = new MutationObserver(locate);
+      const stop = () => {
+        observer.disconnect();
+        clearTimeout(timer);
+        cancelAnimationFrame(frame);
+      };
+      this.stopReveal = stop;
+      const find = (anchor) => {
+        if (!anchor) return null;
+        const attr = row.tab.startsWith('plugin:') ? 'data-cy' : 'data-setting';
+        const scope = row.tab.startsWith('plugin:') ? this.$el.querySelector('.v-window-item--active') : document;
+        if (!scope) return null;
+        const fields = scope.querySelectorAll(`[${attr}="${CSS.escape(anchor)}"]`);
+        return fields[anchor === 'smtp-enabled' ? row.index : 0];
+      };
+      const highlight = (node) => {
+        stop();
+        const field = node.closest('.toggle-field, .section-head') || node.closest('.v-input') || node;
+        if (field.tagName === 'SUMMARY') field.parentElement.open = true;
+        field.scrollIntoView({ block: 'center', behavior: 'instant' });
+        const control = field.querySelector('input:not(:disabled):not([type=hidden]), textarea:not(:disabled)') || field;
+        if (control.tabIndex < 0 && !control.hasAttribute('tabindex')) control.tabIndex = -1;
+        control.focus({ preventScroll: true });
+        field.setAttribute('data-setting-highlight', '');
+        setTimeout(() => field.removeAttribute('data-setting-highlight'), 2000);
+      };
+      function locate() {
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(() => {
+          const node = find(row.anchor);
+          if (node?.getClientRects().length) highlight(node);
+        });
+      }
+      this.$nextTick(() => {
+        if (this.stopReveal !== stop) return;
+        observer.observe(document.body, { childList: true, subtree: true });
+        locate();
+        timer = setTimeout(() => {
+          const fallback = find(parentAnchor(row.anchor || '')) || this.$el.querySelector('.settings-body');
+          if (fallback) highlight(fallback);
+          else stop();
+        }, 2500);
+      });
+    },
+
     normalizeSettings(data) {
       const d = data || {};
 
@@ -426,8 +503,17 @@ export default {
         { key: 'bounces', label: this.$t('settings.bounces.name') },
         { key: 'messengers', label: this.$t('settings.messengers.name') },
         { key: 'appearance', label: this.$t('settings.appearance.name') },
-        ...this.pluginTabs.map(({ key, label }) => ({ key, label })),
+        ...this.pluginTabs,
       ];
+    },
+
+    searchIndex() {
+      return settingsIndex(this.settingsTabs, (key) => this.$t(key), this.form?.smtp?.length || 1, this.$can('settings:manage'));
+    },
+
+    linkedSetting() {
+      if (!this.form || !this.$route.hash) return null;
+      return this.searchIndex.find((row) => row.id === this.$route.hash.slice(1)) || null;
     },
 
     // Serializing the whole settings form on every keystroke was costly, so
@@ -460,10 +546,16 @@ export default {
   },
 
   beforeUnmount() {
+    this.stopReveal?.();
+    this.stopReveal = null;
     clearTimeout(this.formChangedTimer);
   },
 
   watch: {
+    linkedSetting(row, previous) {
+      if (row?.id !== previous?.id) this.revealSetting(row);
+    },
+
     tab(t) {
       this.$utils.setPref('settings.tab', t);
     },
@@ -480,17 +572,30 @@ export default {
 </script>
 
 <style scoped>
+:global([data-setting-highlight]) {
+  outline: 2px solid rgb(var(--v-theme-primary));
+  outline-offset: 3px;
+  border-radius: 6px;
+  background: rgba(var(--v-theme-primary), 0.08);
+}
+
 .settings-page {
   position: relative;
+}
+
+.settings-body :deep(.v-messages__message),
+.settings-body :deep(.form-help) {
+  hyphens: manual;
+  overflow-wrap: anywhere;
 }
 
 .settings-header {
   position: sticky;
   top: 64px;
-  z-index: 2;
+  z-index: 5;
   background: rgb(var(--v-theme-surface-light));
   padding-block: 12px;
-  align-items: flex-start;
+  align-items: center;
   display: flex;
   gap: 16px;
   justify-content: space-between;
@@ -526,8 +631,8 @@ export default {
   }
 
   .settings-header {
-    align-items: stretch;
-    flex-direction: column;
+    flex-wrap: wrap;
+    gap: 8px;
   }
 }
 </style>

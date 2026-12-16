@@ -77,7 +77,7 @@ var (
 
 var (
 	regexpSpaces        = regexp.MustCompile(`[\s]+`)
-	listQuerySortFields = []string{"name", "status", "created_at", "updated_at", "subscriber_count"}
+	listQuerySortFields = []string{"name", "type", "status", "created_at", "updated_at", "subscriber_count"}
 )
 
 // New returns a new instance of the core.

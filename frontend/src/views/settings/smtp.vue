@@ -28,7 +28,7 @@
         <div class="server-card__actions">
           <div class="toggle-field">
             <div class="text-caption">{{ $t('globals.buttons.enabled') }}</div>
-            <v-switch
+            <v-switch data-setting="smtp-enabled"
               v-model="item.enabled"
               color="primary"
               hide-details
@@ -122,7 +122,7 @@
           <div :class="{ 'section-disabled': !activeItem.enabled }">
             <v-row>
               <v-col cols="12" md="8">
-                <v-text-field
+                <v-text-field data-setting="smtp-host"
                   v-model="activeItem.host"
                   :hint="$t('settings.mailserver.hostHelp')"
                   :label="$t('settings.mailserver.host')"
@@ -133,7 +133,7 @@
                 />
               </v-col>
               <v-col cols="12" md="4">
-                <v-text-field
+                <v-text-field data-setting="smtp-port"
                   v-model.number="activeItem.port"
                   :hint="$t('settings.mailserver.portHelp')"
                   :label="$t('settings.mailserver.port')"
@@ -149,7 +149,7 @@
 
             <v-row>
               <v-col cols="12" md="4">
-                <v-select
+                <v-select data-setting="smtp-auth-protocol"
                   v-model="activeItem.auth_protocol"
                   :items="authProtocolOptions"
                   :label="$t('settings.mailserver.authProtocol')"
@@ -157,7 +157,7 @@
                 />
               </v-col>
               <v-col cols="12" md="4">
-                <v-text-field
+                <v-text-field data-setting="smtp-username"
                   ref="smtpUsernameInput"
                   v-model="activeItem.username"
                   :disabled="activeItem.auth_protocol === 'none'"
@@ -168,7 +168,7 @@
                 />
               </v-col>
               <v-col cols="12" md="4">
-                <v-text-field
+                <v-text-field data-setting="smtp-password"
                   v-model="activeItem.password"
                   :disabled="activeItem.auth_protocol === 'none'"
                   :hint="$t('settings.mailserver.passwordHelp')"
@@ -198,7 +198,7 @@
 
             <v-row>
               <v-col cols="12" md="6">
-                <v-text-field
+                <v-text-field data-setting="smtp-name"
                   v-model="activeItem.name"
                   :hint="$t('settings.mailserver.nameHelp')"
                   :label="$t('globals.fields.name')"
@@ -209,7 +209,7 @@
                 />
               </v-col>
               <v-col cols="12" md="6">
-                <v-text-field
+                <v-text-field data-setting="smtp-from-email"
                   v-model="activeItem.default_from_email"
                   :label="$t('settings.general.fromEmail')"
                   maxlength="200"
@@ -219,7 +219,17 @@
               </v-col>
             </v-row>
 
-            <v-combobox
+            <v-switch data-setting="smtp-default-pool"
+              :model-value="activeItem.in_default_pool !== false"
+              :label="$t('settings.smtp.defaultPool')"
+              :hint="$t('settings.smtp.defaultPoolHelp')"
+              persistent-hint
+              color="primary"
+              class="mb-4"
+              @update:model-value="activeItem.in_default_pool = $event"
+            />
+
+            <v-combobox data-setting="smtp-from-address"
               v-model="activeItem.from_addresses"
               :items="activeItem.from_addresses"
               :label="$t('campaigns.fromAddress')"
@@ -238,7 +248,7 @@
 
             <v-row>
               <v-col cols="12" md="6">
-                <v-text-field
+                <v-text-field data-setting="smtp-helo-host"
                   v-model="activeItem.hello_hostname"
                   :hint="$t('settings.smtp.heloHostHelp')"
                   :label="$t('settings.smtp.heloHost')"
@@ -248,7 +258,7 @@
                 />
               </v-col>
               <v-col cols="12" md="3">
-                <v-select
+                <v-select data-setting="smtp-tls"
                   v-model="activeItem.tls_type"
                   :items="tlsOptions"
                   :hint="$t('settings.mailserver.tlsHelp')"
@@ -265,7 +275,7 @@
                     <div class="text-subtitle-2">{{ $t('settings.mailserver.skipTLS') }}</div>
                     <div class="text-body-2 text-medium-emphasis">{{ $t('settings.mailserver.skipTLSHelp') }}</div>
                   </div>
-                  <v-switch
+                  <v-switch data-setting="smtp-skip-tls"
                     v-model="activeItem.tls_skip_verify"
                     :disabled="activeItem.tls_type === 'none'"
                     color="primary"
@@ -279,7 +289,7 @@
 
             <v-row>
               <v-col cols="12" md="3">
-                <v-text-field
+                <v-text-field data-setting="smtp-max-conns"
                   v-model.number="activeItem.max_conns"
                   :hint="$t('settings.mailserver.maxConnsHelp')"
                   :label="$t('settings.mailserver.maxConns')"
@@ -292,7 +302,7 @@
                 />
               </v-col>
               <v-col cols="12" md="3">
-                <v-text-field
+                <v-text-field data-setting="smtp-retries"
                   v-model.number="activeItem.max_msg_retries"
                   :hint="$t('settings.smtp.retriesHelp')"
                   :label="$t('settings.smtp.retries')"
@@ -305,7 +315,7 @@
                 />
               </v-col>
               <v-col cols="12" md="3">
-                <v-text-field
+                <v-text-field data-setting="smtp-idle-timeout"
                   v-model="activeItem.idle_timeout"
                   :hint="$t('settings.mailserver.idleTimeoutHelp')"
                   :label="$t('settings.mailserver.idleTimeout')"
@@ -316,7 +326,7 @@
                 />
               </v-col>
               <v-col cols="12" md="3">
-                <v-text-field
+                <v-text-field data-setting="smtp-wait-timeout"
                   v-model="activeItem.wait_timeout"
                   :hint="$t('settings.mailserver.waitTimeoutHelp')"
                   :label="$t('settings.mailserver.waitTimeout')"
@@ -330,6 +340,7 @@
 
             <div class="mt-4">
               <v-btn
+                data-setting="smtp-set-custom-headers"
                 v-if="activeItem.email_headers.length === 0 && !activeItem.showHeaders"
                 variant="text"
                 prepend-icon="mdi-plus"
@@ -338,7 +349,7 @@
                 {{ $t('settings.smtp.setCustomHeaders') }}
               </v-btn>
 
-              <v-textarea
+              <v-textarea data-setting="smtp-set-custom-headers"
                 v-if="activeItem.email_headers.length > 0 || activeItem.showHeaders"
                 v-model="activeItem.strEmailHeaders"
                 :hint="$t('settings.smtp.customHeadersHelp')"
@@ -359,7 +370,7 @@
                   {{ activeItem.default_from_email || settings['app.from_email'] }}
                 </div>
 
-                <v-text-field
+                <v-text-field data-setting="smtp-to-email"
                   ref="testEmailInput"
                   v-model="testEmail"
                   :label="$t('settings.smtp.toEmail')"
@@ -439,6 +450,7 @@ const smtpTemplates = {
 
 export default {
   props: {
+    target: { type: Object, default: null },
     form: {
       type: Object, default: () => {},
     },
@@ -490,11 +502,23 @@ export default {
     },
   },
 
+  watch: {
+    target: {
+      immediate: true,
+      handler(row) {
+        if (row?.tab !== 'smtp' || row.anchor === 'smtp-enabled') return;
+        this.openEditor(row.index, false);
+        if (row.anchor === 'smtp-to-email') this.showTestForm(row.index);
+      },
+    },
+  },
+
   methods: {
     addSMTP() {
       this.data.smtp.push({
         name: '',
         enabled: true,
+        in_default_pool: true,
         host: '',
         hello_hostname: '',
         port: 587,
@@ -517,12 +541,13 @@ export default {
       });
     },
 
-    openEditor(index) {
+    openEditor(index, focusUsername = true) {
       this.activeIndex = index;
       this.smtpTestItem = null;
       this.errMsg = '';
       this.testEmail = '';
       this.isEditorOpen = true;
+      if (!focusUsername) return;
 
       this.$nextTick(() => {
         this.$refs.smtpUsernameInput?.focus?.();

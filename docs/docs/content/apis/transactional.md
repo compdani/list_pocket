@@ -21,7 +21,7 @@ Allows sending transactional messages to one or more subscribers via a preconfig
 | subscriber_record_ids | string\[\] |          | PocketBase subscriber record IDs (preferred over `subscriber_ids`).              |
 | subscriber_mode   | string     |          | Subscriber lookup mode: `default`, `fallback`, or `external`               |
 | template_id       | number     | Yes      | ID of the transactional template to be used for the message.               |
-| from_email        | string     |          | Optional sender email.                                                     |
+| from_email        | string     |          | Optional sender email. The `email` messenger routes by mailbox, then domain, then default pool.                                                     |
 | subject           | string     |          | Optional subject. If empty, the subject defined on the template is used    |
 | data              | JSON       |          | Optional nested JSON map. Available in the template as `{{ .Tx.Data.* }}`. |
 | headers           | JSON\[\]   |          | Optional array of email headers.                                           |

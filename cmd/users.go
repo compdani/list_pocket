@@ -237,6 +237,14 @@ func (a *App) UpdateUser(re *pbcore.RequestEvent) error {
 		return err
 	}
 
+	// Self-service credential changes must go through the profile flow.
+	if recordID == auth.GetUserRE(re).RecordID && (u.Password.String != "" || !strings.EqualFold(email, oldUser.Email.String) || u.PasswordLogin != oldUser.PasswordLogin || u.Type != oldUser.Type) {
+		return apperr.Forbidden(a.i18n.T("users.useProfile"))
+	}
+
+	// The role editor does not submit two-factor settings.
+	u.TwofaType, u.TwofaKey = oldUser.TwofaType, oldUser.TwofaKey
+
 	// Write auth credentials/status to PocketBase first.
 	if _, err := a.auth.UpsertUserAuthRecord(u, oldUser.Username); err != nil {
 		return err
@@ -323,50 +331,6 @@ func (a *App) GetUserProfile(re *pbcore.RequestEvent) error {
 	return okJSON(re, user)
 }
 
-// UpdateUserProfile update's the current user's profile.
-func (a *App) UpdateUserProfile(re *pbcore.RequestEvent) error {
-	// Get the authenticated user.
-	user := auth.GetUserRE(re)
-
-	// Incoming params.
-	u := auth.User{}
-	if err := bindJSON(re, &u); err != nil {
-		return err
-	}
-	u.PasswordLogin = user.PasswordLogin
-	u.Name = strings.TrimSpace(u.Name)
-	email := strings.TrimSpace(u.Email.String)
-
-	// Validate fields.
-	if user.PasswordLogin {
-		if !utils.ValidateEmail(email) {
-			return apperr.BadRequest(a.i18n.Ts("globals.messages.invalidFields", "name", "email"))
-		}
-		u.Email = null.String{String: email, Valid: true}
-	}
-
-	if u.PasswordLogin && u.Password.String != "" {
-		if !strHasLen(u.Password.String, 8, stdInputMaxLen) {
-			return apperr.BadRequest(a.i18n.Ts("globals.messages.invalidFields", "name", "password"))
-		}
-	}
-
-	// Update the user in the DB.
-	out, err := a.core.UpdateUserProfile(user.RecordID, u)
-	if err != nil {
-		return err
-	}
-
-	// Blank out the password hash in the response.
-	out.Password = null.String{}
-
-	if err := a.auth.SyncUser(out); err != nil {
-		return err
-	}
-
-	return okJSON(re, out)
-}
-
 // EnableTOTP enables TOTP 2FA for a user after verifying the code.
 func (a *App) EnableTOTP(re *pbcore.RequestEvent) error {
 	var (
@@ -387,6 +351,10 @@ func (a *App) EnableTOTP(re *pbcore.RequestEvent) error {
 	// If TOTP is already enabled, don't allow re-enabling.
 	if u.TwofaType == models.TwofaTypeTOTP {
 		return apperr.BadRequest(a.i18n.T("users.twoFAAlreadyEnabled"))
+	}
+
+	if !validProfilePassword(re.Auth, re.Request.FormValue("current_password")) {
+		return apperr.Forbidden(a.i18n.T("users.invalidPassword"))
 	}
 
 	// Verify the TOTP code.
@@ -421,7 +389,7 @@ func (a *App) DisableTOTP(re *pbcore.RequestEvent) error {
 	}
 
 	// Verify the password.
-	if _, err := a.auth.LoginUser(u.Username, password); err != nil {
+	if !validProfilePassword(re.Auth, password) {
 		return apperr.Forbidden(a.i18n.T("users.invalidPassword"))
 	}
 

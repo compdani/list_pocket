@@ -21,6 +21,7 @@ type InboxQueryParams struct {
 	SpamStatus string // filter by spam_status value (empty = non-spam only, "all" = all)
 	StartDate  *time.Time
 	EndDate    *time.Time
+	OrderBy    string
 	SortOrder  string // "desc" (default) or "asc"
 }
 
@@ -83,7 +84,11 @@ func (c *Core) GetInboundEmailInbox(ctx context.Context, params InboxQueryParams
 		return []models.InboundEmailSummary{}, 0, nil
 	}
 
-	orderClause := fmt.Sprintf("ORDER BY e.received_at %s, e.rowid %s", sortDir, sortDir)
+	column := map[string]string{"from_address": "e.from_address", "subject": "e.subject", "subscriber_name": "s.name", "spam_status": "e.spam_status"}[params.OrderBy]
+	if column == "" {
+		column = "e.received_at"
+	}
+	orderClause := fmt.Sprintf("ORDER BY %s %s, e.rowid %s", column, sortDir, sortDir)
 	listQuery := fmt.Sprintf(`
 		SELECT
 			e.id AS record_id,

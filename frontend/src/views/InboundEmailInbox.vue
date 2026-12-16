@@ -56,6 +56,7 @@
       :items-length="total"
       :loading="loading"
       :page="page"
+      :sort-by="sortBy"
       :items-per-page="perPage"
       class="admin-data-table inbox-table"
       item-value="id"
@@ -257,13 +258,20 @@ import {
   deleteInboundSpamRule,
 } from '../api/index.js';
 import EmailBodyFrame from '../components/EmailBodyFrame.vue';
+import { useRouteQuery, tableQuery } from '../composables/useRouteQuery.mjs';
 import { debounce } from '../utils/visiblePoll.mjs';
 
 const emails = ref([]);
 const total = ref(0);
 const loading = ref(false);
-const page = ref(1);
-const perPage = 50;
+const routeQuery = useRouteQuery({
+  ...tableQuery(['receivedAt', 'fromAddress', 'subject', 'subscriberName', 'spamStatus'], 'desc', 50),
+  search: '', spam_status: ['', 'all', 'spam', 'suspected', 'confirmed_spam'],
+});
+const initial = routeQuery.read();
+const page = ref(initial.page);
+const perPage = ref(initial.perPage);
+const sortBy = ref([{ key: initial.orderBy, order: initial.order }]);
 
 const detailDialog = ref(false);
 const selectedEmail = ref(null);
@@ -272,8 +280,8 @@ const spamRules = ref([]);
 const loadingRules = ref(false);
 
 const filters = reactive({
-  search: '',
-  spam_status: '',
+  search: initial.search,
+  spam_status: initial.spam_status,
 });
 
 const spamStatusOptions = [
@@ -285,11 +293,11 @@ const spamStatusOptions = [
 ];
 
 const tableHeaders = [
-  { title: 'From', key: 'fromAddress', sortable: false, width: '220px' },
-  { title: 'Subject', key: 'subject', sortable: false, width: '300px' },
-  { title: 'Subscriber', key: 'subscriberName', sortable: false },
-  { title: 'Received', key: 'receivedAt', sortable: false },
-  { title: 'Status', key: 'spamStatus', sortable: false },
+  { title: 'From', key: 'fromAddress', sortable: true, width: '220px' },
+  { title: 'Subject', key: 'subject', sortable: true, width: '300px' },
+  { title: 'Subscriber', key: 'subscriberName', sortable: true },
+  { title: 'Received', key: 'receivedAt', sortable: true },
+  { title: 'Status', key: 'spamStatus', sortable: true },
   { title: '', key: 'hasAttachments', sortable: false, width: '40px' },
   { title: '', key: 'actions', sortable: false, width: '48px' },
 ];
@@ -312,12 +320,15 @@ let fetchSeq = 0;
 
 async function fetchEmails({ force = false } = {}) {
   const params = {
-    limit: perPage,
-    offset: (page.value - 1) * perPage,
+    limit: perPage.value,
+    offset: (page.value - 1) * perPage.value,
+    order_by: sortBy.value[0].key.replace(/[A-Z]/g, (c) => '_' + c.toLowerCase()),
+    sort: sortBy.value[0].order,
   };
   if (filters.search) params.search = filters.search;
   if (filters.spam_status !== '') params.spam_status = filters.spam_status;
 
+  routeQuery.save({ ...filters, page: page.value, perPage: perPage.value, orderBy: sortBy.value[0].key, order: params.sort });
   const key = JSON.stringify(params);
   if (!force && inflight && key === inflightKey) return inflight;
 
@@ -389,7 +400,18 @@ function onSearchChange(value) {
   searchChanged();
 }
 
-function onTableOptionsChange({ page: p }) {
+routeQuery.onChange((state) => {
+  searchChanged.cancel();
+  page.value = state.page;
+  perPage.value = state.perPage;
+  filters.search = state.search;
+  filters.spam_status = state.spam_status;
+  sortBy.value = [{ key: state.orderBy, order: state.order }];
+  fetchEmails();
+});
+
+function onTableOptionsChange({ page: p, sortBy: sort }) {
+  if (sort?.length) sortBy.value = sort;
   if (p) page.value = p;
   fetchEmails();
 }

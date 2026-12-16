@@ -64,7 +64,7 @@
           data-cy="conversation-row"
           @click="select(row.key)"
         >
-          <contact-avatar :name="row.name" :fallback="row.email || row.address" />
+          <entity-avatar :record-id="row.key" :size="36" :name="row.name" :fallback="row.email || row.address" />
           <span class="inbox-row-main">
             <span class="inbox-row-top">
               <span class="inbox-row-name">{{ nameOf(row) }}</span>
@@ -98,7 +98,7 @@
             size="small"
             @click="select('')"
           />
-          <contact-avatar :name="contact?.name" :fallback="contact?.email || headAddress" />
+          <entity-avatar :record-id="contact?.id || selectedKey" :status="contact?.status" :size="36" :name="contact?.name" :fallback="contact?.email || headAddress" />
           <div class="inbox-thread-title">
             <div class="text-subtitle-1 font-weight-medium text-truncate">
               {{ contact?.name || contact?.email || headAddress }}
@@ -138,7 +138,7 @@
     <aside v-if="selectedKey" class="inbox-side" :aria-label="$t('crm.tab.details')">
       <template v-if="contact">
         <div class="text-center mb-4">
-          <contact-avatar :name="contact.name" :fallback="contact.email" :size="56" />
+          <entity-avatar :record-id="contact.id" :status="contact.status" :name="contact.name" :fallback="contact.email" :size="56" />
           <div class="text-subtitle-2 mt-2">{{ contact.name || contact.email }}</div>
           <v-btn
             :to="{ name: 'subscriber', params: { id: contact.id } }"
@@ -176,10 +176,11 @@
 import {
   computed, getCurrentInstance, onBeforeUnmount, onMounted, ref, watch,
 } from 'vue';
+import { useRouteQuery } from '../composables/useRouteQuery.mjs';
 import { useRoute, useRouter } from 'vue-router';
 import { useStore } from 'vuex';
 import { getConversations, setConversationClosed } from '../api';
-import ContactAvatar from '../components/ContactAvatar.vue';
+import EntityAvatar from '../components/EntityAvatar.vue';
 import ContactCrmFields from '../components/ContactCrmFields.vue';
 import ContactNotes from '../components/ContactNotes.vue';
 import ContactTasks from '../components/ContactTasks.vue';
@@ -203,9 +204,16 @@ const total = ref(0);
 const unread = ref(0);
 const loading = ref(false);
 const loadingMore = ref(false);
-const view = ref('open');
-const channelFilter = ref('');
-const search = ref('');
+const routeQuery = useRouteQuery({ view: viewOptions, channel: '', search: '' });
+const initial = routeQuery.read();
+const view = ref(initial.view);
+const channelFilter = ref(initial.channel);
+const search = ref(initial.search);
+routeQuery.onChange((state) => {
+  view.value = state.view;
+  channelFilter.value = state.channel;
+  search.value = state.search;
+});
 const thread = ref(null);
 const threadRef = ref(null);
 const closedOverride = ref(null);
@@ -250,6 +258,7 @@ function query(offset) {
 }
 
 async function fetchList({ quiet = false } = {}) {
+  if (!quiet) routeQuery.save({ view: view.value, channel: channelFilter.value, search: search.value });
   requestSeq += 1;
   const seq = requestSeq;
   if (!quiet) {

@@ -11,6 +11,7 @@ type SMTPSettings struct {
 	Username         string              `json:"username"`
 	Password         string              `json:"password,omitempty"`
 	EmailHeaders     []map[string]string `json:"email_headers"`
+	InDefaultPool    *bool               `json:"in_default_pool,omitempty"`
 	FromAddresses    []string            `json:"from_addresses"`
 	DefaultFromEmail string              `json:"default_from_email"`
 	MaxConns         int                 `json:"max_conns"`
@@ -27,6 +28,7 @@ type Settings struct {
 	AppRootURL                    string   `json:"app.root_url"`
 	AppLogoURL                    string   `json:"app.logo_url"`
 	AppFaviconURL                 string   `json:"app.favicon_url"`
+	AppFromEmails                 []string `json:"app.from_emails"`
 	AppFromEmail                  string   `json:"app.from_email"`
 	AppNotifyEmails               []string `json:"app.notify_emails"`
 	EnablePublicSubPage           bool     `json:"app.enable_public_subscription_page"`
@@ -47,17 +49,19 @@ type Settings struct {
 	AppMessageSlidingWindowDuration string `json:"app.message_sliding_window_duration"`
 	AppMessageSlidingWindowRate     int    `json:"app.message_sliding_window_rate"`
 
-	PrivacyIndividualTracking bool     `json:"privacy.individual_tracking"`
-	PrivacyDisableTracking    bool     `json:"privacy.disable_tracking"`
-	PrivacyUnsubHeader        bool     `json:"privacy.unsubscribe_header"`
-	PrivacyAllowBlocklist     bool     `json:"privacy.allow_blocklist"`
-	PrivacyAllowPreferences   bool     `json:"privacy.allow_preferences"`
-	PrivacyAllowExport        bool     `json:"privacy.allow_export"`
-	PrivacyAllowWipe          bool     `json:"privacy.allow_wipe"`
-	PrivacyExportable         []string `json:"privacy.exportable"`
-	PrivacyRecordOptinIP      bool     `json:"privacy.record_optin_ip"`
-	DomainBlocklist           []string `json:"privacy.domain_blocklist"`
-	DomainAllowlist           []string `json:"privacy.domain_allowlist"`
+	PrivacyIndividualTracking   bool     `json:"privacy.individual_tracking"`
+	PrivacyDisableTracking      bool     `json:"privacy.disable_tracking"`
+	PrivacyUnsubHeader          bool     `json:"privacy.unsubscribe_header"`
+	PrivacyAllowBlocklist       bool     `json:"privacy.allow_blocklist"`
+	PrivacyAllowPreferences     bool     `json:"privacy.allow_preferences"`
+	PrivacyAllowExport          bool     `json:"privacy.allow_export"`
+	PrivacyAllowWipe            bool     `json:"privacy.allow_wipe"`
+	PrivacyExportable           []string `json:"privacy.exportable"`
+	PrivacyRequireSignedLinks   bool     `json:"privacy.require_signed_links"`
+	PrivacyOptinThrottleMinutes int      `json:"privacy.optin_throttle_minutes"`
+	PrivacyRecordOptinIP        bool     `json:"privacy.record_optin_ip"`
+	DomainBlocklist             []string `json:"privacy.domain_blocklist"`
+	DomainAllowlist             []string `json:"privacy.domain_allowlist"`
 
 	SecurityCaptcha struct {
 		Altcha struct {

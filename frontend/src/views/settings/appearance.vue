@@ -22,12 +22,12 @@
             {{ $t('settings.appearance.adminHelp') }}
           </p>
 
-          <div class="editor-field">
+          <div class="editor-field" data-setting="appearance-admin-css">
             <label class="text-subtitle-2 mb-2 d-block">{{ $t('settings.appearance.customCSS') }}</label>
             <code-editor v-model="data['appearance.admin.custom_css']" lang="css" name="body" key="editor-admin-css" />
           </div>
 
-          <div class="editor-field">
+          <div class="editor-field" data-setting="appearance-admin-js">
             <label class="text-subtitle-2 mb-2 d-block">{{ $t('settings.appearance.customJS') }}</label>
             <code-editor
               v-model="data['appearance.admin.custom_js']"
@@ -45,12 +45,12 @@
             {{ $t('settings.appearance.publicHelp') }}
           </p>
 
-          <div class="editor-field">
+          <div class="editor-field" data-setting="appearance-public-css">
             <label class="text-subtitle-2 mb-2 d-block">{{ $t('settings.appearance.customCSS') }}</label>
             <code-editor v-model="data['appearance.public.custom_css']" lang="css" name="body" key="editor-public-css" />
           </div>
 
-          <div class="editor-field">
+          <div class="editor-field" data-setting="appearance-public-js">
             <label class="text-subtitle-2 mb-2 d-block">{{ $t('settings.appearance.customJS') }}</label>
             <code-editor
               v-model="data['appearance.public.custom_js']"
@@ -74,6 +74,7 @@ export default {
   },
 
   props: {
+    target: { type: Object, default: null },
     form: {
       type: Object, default: () => {},
     },
@@ -87,10 +88,16 @@ export default {
   },
 
   mounted() {
-    this.tab = this.$utils.getPref('settings.apperanceTab') || 'admin';
+    this.tab = this.target?.tab === 'appearance'
+      ? this.target.anchor.split('-')[1]
+      : this.$utils.getPref('settings.apperanceTab') || 'admin';
   },
 
   watch: {
+    target(row) {
+      if (row?.tab === 'appearance') this.tab = row.anchor.split('-')[1];
+    },
+
     tab(t) {
       this.$utils.setPref('settings.apperanceTab', t);
     },

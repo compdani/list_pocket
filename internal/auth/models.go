@@ -54,6 +54,7 @@ const (
 	PermCampaignsGet          = "campaigns:get"
 	PermCampaignsGetAll       = "campaigns:get_all"
 	PermCampaignsGetAnalytics = "campaigns:get_analytics"
+	PermCampaignsSend         = "campaigns:send"
 	PermCampaignsManage       = "campaigns:manage"
 	PermCampaignsManageAll    = "campaigns:manage_all"
 	PermBouncesGet            = "bounces:get"
@@ -248,24 +249,18 @@ func (u *User) GetPermittedLists(types PermType) (bool, []string) {
 		}
 	}
 
+	var out []string
 	if get {
-		// If the user has per-list permissions, return that. Otherwise, let the
-		// 'manage' permission check run.
-		if len(u.GetListIDs) > 0 {
-			out := make([]string, len(u.GetListIDs))
-			copy(out, u.GetListIDs)
-			return false, out
+		out = append(out, u.GetListIDs...)
+	}
+	if manage {
+		for _, id := range u.ManageListIDs {
+			if !get || !u.hasListPerm(PermListGet, id) {
+				out = append(out, id)
+			}
 		}
 	}
-
-	if manage {
-		// User has per-list permissions.
-		out := make([]string, len(u.ManageListIDs))
-		copy(out, u.ManageListIDs)
-		return false, out
-	}
-
-	return false, nil
+	return false, out
 }
 
 // FilterListsByPerm returns list IDs filtered by either of the given perms.
@@ -299,18 +294,8 @@ func (u *User) FilterListsByPerm(types PermType, listIDs []string) []string {
 
 	out := make([]string, 0, len(listIDs))
 	for _, id := range listIDs {
-		// Check if it exists in the map.
-		if l, ok := u.ListPermissionsMap[id]; ok {
-			// Check if any of the given permission exists for it.
-			if get {
-				if _, ok := l[PermListGet]; ok {
-					out = append(out, id)
-				}
-			} else if manage {
-				if _, ok := l[PermListManage]; ok {
-					out = append(out, id)
-				}
-			}
+		if (get && u.hasListPerm(PermListGet, id)) || (manage && u.hasListPerm(PermListManage, id)) {
+			out = append(out, id)
 		}
 	}
 
