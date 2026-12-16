@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -55,9 +56,11 @@ type aiBuilderStatusAttachment struct {
 }
 
 type aiBuilderGenerateReq struct {
-	Context           aiBuilderContext            `json:"context"`
-	Current           aiBuilderCurrent            `json:"current"`
-	Instructions      string                      `json:"instructions"`
+	Context      aiBuilderContext `json:"context"`
+	Current      aiBuilderCurrent `json:"current"`
+	Instructions string           `json:"instructions"`
+	// Template is filled in by the server, never taken from the client.
+	Template          *aiBuilderTemplateInfo      `json:"template,omitempty"`
 	StatusAttachments []aiBuilderStatusAttachment `json:"statusAttachments,omitempty"`
 	SystemPrompt      string                      `json:"systemPrompt,omitempty"`
 	Model             string                      `json:"model,omitempty"`
@@ -612,16 +615,96 @@ func aiBuilderOpenAIResponsesTextFormat() map[string]any {
 }
 
 func aiBuilderUserPayload(req aiBuilderGenerateReq) map[string]any {
-	return map[string]any{
+	rules := []string{
+		"contentType must match the editor context unless there is a critical reason.",
+		"For visual or grapes_mjml contentType, put source JSON/MJML in body.",
+		"Return concise subject and preheader.",
+		"Reference files (if any) are separate from campaign image URLs; use them only as context.",
+	}
+	if rule := req.Template.rule(); rule != "" {
+		rules = append(rules, rule)
+	}
+	out := map[string]any{
 		"context":      req.Context,
 		"current":      req.Current,
 		"instructions": req.Instructions,
-		"rules": []string{
-			"contentType must match the editor context unless there is a critical reason.",
-			"For visual or grapes_mjml contentType, put source JSON/MJML in body.",
-			"Return concise subject and preheader.",
-			"Reference files (if any) are separate from campaign image URLs; use them only as context.",
-		},
+		"rules":        rules,
+	}
+	if req.Template != nil {
+		out["template"] = req.Template
+	}
+	return out
+}
+
+// aiBuilderTemplateInfo tells the model what surrounds the body it writes:
+// whether the campaign's template already has an unsubscribe footer, or
+// whether the body is itself a template.
+type aiBuilderTemplateInfo struct {
+	// Role is "template" when the template editor is editing a template,
+	// "campaign" when the body goes inside a template, and "standalone" when
+	// no template wraps the body (visual campaigns, or no template at all).
+	Role               string `json:"role"`
+	Name               string `json:"name,omitempty"`
+	Type               string `json:"type,omitempty"`
+	IsDefault          bool   `json:"isDefault,omitempty"`
+	HasUnsubscribeLink bool   `json:"hasUnsubscribeLink"`
+}
+
+var aiBuilderUnsubscribeTag = regexp.MustCompile(`UnsubscribeURL|ManageURL|{{\s*(unsubscribe|update_profile)\s*}}`)
+
+func (t *aiBuilderTemplateInfo) rule() string {
+	if t == nil {
+		return ""
+	}
+	switch t.Role {
+	case "template":
+		rule := "You are editing a reusable template, not a campaign. Keep a footer with an {{ UnsubscribeURL }} link."
+		if t.Type == "campaign" {
+			rule += ` Keep {{ template "content" . }} exactly once, where each campaign's own content goes.`
+		}
+		return rule
+	case "campaign":
+		if t.HasUnsubscribeLink {
+			return fmt.Sprintf("The campaign uses the template %q, which already has a footer with the unsubscribe link. Write only the main message: no footer and no unsubscribe link.", t.Name)
+		}
+		return fmt.Sprintf("The campaign uses the template %q, which has no unsubscribe link. Write the main message, then end the body with a short footer that links to {{ UnsubscribeURL }}, unless current.body already has one.", t.Name)
+	case "standalone":
+		return "No template wraps this body, so it is the whole email. Keep its header and footer, and make sure it ends with a footer that links to {{ UnsubscribeURL }}."
+	}
+	return ""
+}
+
+// aiBuilderTemplateFor works out what wraps the body being generated: the
+// template chosen in the campaign editor, else the default template a send
+// would fall back to.
+func (a *App) aiBuilderTemplateFor(req aiBuilderGenerateReq) *aiBuilderTemplateInfo {
+	if strings.TrimSpace(req.Context.Origin) == "template_editor" {
+		return &aiBuilderTemplateInfo{Role: "template", Type: strings.TrimSpace(req.Context.TemplateType)}
+	}
+	if req.Context.EditorMode == "visual" || req.Context.ContentType == "visual" {
+		// Visual campaigns are compiled without their template body.
+		return &aiBuilderTemplateInfo{Role: "standalone"}
+	}
+	if a == nil || a.pb == nil {
+		return nil
+	}
+
+	var rec *pbcore.Record
+	if id := strings.TrimSpace(req.Current.TemplateID); id != "" {
+		rec, _ = a.pb.FindRecordById("templates", id)
+	}
+	if rec == nil {
+		rec, _ = a.pb.FindFirstRecordByFilter("templates", "is_default=true && type={:type}", dbx.Params{"type": "campaign"})
+	}
+	if rec == nil || strings.TrimSpace(rec.GetString("body")) == "" {
+		return &aiBuilderTemplateInfo{Role: "standalone"}
+	}
+	return &aiBuilderTemplateInfo{
+		Role:               "campaign",
+		Name:               rec.GetString("name"),
+		Type:               rec.GetString("type"),
+		IsDefault:          strings.TrimSpace(req.Current.TemplateID) == "",
+		HasUnsubscribeLink: aiBuilderUnsubscribeTag.MatchString(rec.GetString("body")),
 	}
 }
 
@@ -906,6 +989,7 @@ func (a *App) CreateAICampaignBuilderJob(re *pbcore.RequestEvent) error {
 		req.Context.EditorMode = strings.TrimSpace(req.Context.ContentType)
 	}
 	req.SystemPrompt = a.getAIBuilderSystemPrompt(req.Context.EditorMode)
+	req.Template = a.aiBuilderTemplateFor(req)
 	model, timeout, _ := a.getAIBuilderSettingsValues()
 	req.Model = model
 	req.TimeoutSeconds = timeout
