@@ -25,6 +25,7 @@ type store struct {
 	db      *pbdb.DB
 	core    *core.Core
 	media   media.Store
+	rootURL string
 	log     *log.Logger
 	events  *events.Events
 	verbose bool
@@ -65,11 +66,12 @@ type sqliteStoreSubscriberRow struct {
 	Status    string `db:"status"`
 }
 
-func newManagerStore(db *pbdb.DB, c *core.Core, m media.Store, l *log.Logger, ev *events.Events, verbose bool) *store {
+func newManagerStore(db *pbdb.DB, c *core.Core, m media.Store, rootURL string, l *log.Logger, ev *events.Events, verbose bool) *store {
 	return &store{
 		db:      db,
 		core:    c,
 		media:   m,
+		rootURL: rootURL,
 		log:     l,
 		events:  ev,
 		verbose: verbose,

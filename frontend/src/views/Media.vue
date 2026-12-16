@@ -37,6 +37,7 @@
               />
               <v-btn :aria-label="$t('globals.buttons.search')" type="submit" color="primary" icon="mdi-magnify" data-cy="btn-query" />
             </div>
+            <v-chip v-if="!isLegacyMode && queryParams.tag" closable class="mt-2" @click:close="filterTag('')">{{ queryParams.tag }}</v-chip>
           </v-form>
         </v-col>
         <v-col v-if="$can('media:manage')" cols="12" md="auto">
@@ -132,7 +133,7 @@
                 </div>
               </div>
             </a>
-            <div class="actions">
+            <div v-if="$can('media:manage')" class="actions">
               <a href="#" @click.prevent="$utils.confirm(null, () => onDeleteMedia(item.id))" data-cy="btn-delete"
                 :aria-label="$t('globals.buttons.delete')" class="delete-btn">
                 <v-icon icon="mdi-trash-can-outline" size="small" />
@@ -142,6 +143,11 @@
           <div class="info">
             <p class="filename" :title="item.filename">{{ item.filename }}</p>
             <p class="date">{{ $utils.niceDate(item.createdAt, false) }}</p>
+            <div v-if="!isLegacyMode" class="d-flex flex-wrap ga-1 mt-1 align-center">
+              <v-chip v-for="tag in item.tags" :key="tag" size="small" @click="filterTag(tag)">{{ tag }}</v-chip>
+              <v-btn v-if="$can('media:manage')" variant="text" size="x-small"
+                @click="editing = item; draftTags = [...item.tags]">{{ $t('globals.terms.tags') }}</v-btn>
+            </div>
           </div>
         </div>
       </div>
@@ -162,6 +168,18 @@
         />
       </div>
     </section>
+    <v-dialog :model-value="!!editing" max-width="460" @update:model-value="editing = null">
+      <v-card :title="$t('globals.terms.tags')" :subtitle="editing?.filename">
+        <v-card-text>
+          <v-combobox v-model="draftTags" multiple chips closable-chips :delimiters="[',']"
+            :label="$t('globals.terms.tags')" hide-no-data :items="tagOptions" />
+        </v-card-text>
+        <v-card-actions>
+          <v-btn @click="editing = null">{{ $t('globals.buttons.cancel') }}</v-btn>
+          <v-btn color="primary" :loading="saving" @click="saveTags">{{ $t('globals.buttons.save') }}</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
   </section>
 </template>
 
@@ -193,23 +211,39 @@ export default {
       showUploadForm: false,
       isPictureLoading: false,
       pictureResults: [],
+      editing: null, draftTags: [], saving: false,
       pictureTotal: 0,
       picturePerPage: 20,
 
       queryParams: {
         page: 1,
-        query: '',
+        query: '', tag: '',
       },
     };
   },
 
   methods: {
+    filterTag(tag) {
+      this.queryParams.tag = tag;
+      this.onQueryMedia();
+    },
+    async saveTags() {
+      this.saving = true;
+      try {
+        await this.$api.updatePictureTags(this.editing.id, this.draftTags);
+        this.editing = null;
+        this.onQueryMedia();
+      } finally {
+        this.saving = false;
+      }
+    },
     mapPictureRecord(record) {
       const fileName = Array.isArray(record.file) ? record.file[0] : record.file;
       const isImage = /\.(avif|gif|jpe?g|png|svg|webp)$/i.test(fileName || '');
 
       return {
         id: record.id,
+        tags: Array.isArray(record.tags) ? record.tags : [],
         filename: record.original_name || fileName,
         createdAt: record.created,
         url: this.$api.pb.files.getURL(record, fileName),
@@ -239,6 +273,7 @@ export default {
         const res = await this.$api.listPictures({
           page: this.queryParams.page,
           perPage: this.picturePerPage,
+          tag: this.queryParams.tag,
           query: this.queryParams.query,
         });
         this.pictureResults = (res.items || []).map((item) => this.mapPictureRecord(item));
@@ -332,6 +367,9 @@ export default {
       return this.form.files ? [this.form.files] : [];
     },
 
+    tagOptions() {
+      return [...new Set(this.pictureResults.flatMap((item) => item.tags))].sort();
+    },
     isLegacyMode() {
       return this.type === 'legacy-attachment';
     },

@@ -222,3 +222,29 @@ func (c *Core) getDashboardCountsSQLite() (types.JSONText, error) {
 
 	return out, nil
 }
+
+// DashboardCampaign omits bodies, recipient lists and delivery configuration.
+type DashboardCampaign struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Status  string `json:"status"`
+	Created string `json:"created"`
+	SendAt  string `db:"send_at" json:"send_at,omitempty"`
+}
+
+func (c *Core) RecentCampaigns(all bool, listIDs []string) ([]DashboardCampaign, error) {
+	rows := []DashboardCampaign{}
+	q := `SELECT c.id, c.name, c.status, c.created, COALESCE(c.send_at,'') AS send_at FROM campaigns c`
+	var args []any
+	if !all {
+		if len(listIDs) == 0 {
+			return rows, nil
+		}
+		permitted, _ := json.Marshal(listIDs)
+		q += ` WHERE c.id IN (SELECT cl.campaign_id FROM campaign_lists cl
+ JOIN lists l ON l.id=cl.list_id WHERE l.id IN (SELECT value FROM json_each(?)))`
+		args = append(args, string(permitted))
+	}
+	err := c.db.Select(&rows, q+" ORDER BY c.created DESC, c.rowid DESC LIMIT 6", args...)
+	return rows, err
+}

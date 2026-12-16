@@ -10,7 +10,7 @@ import (
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	pbcore "ganigeorgiev.com/pocketbase/pocketbase/core"
-	"ganigeorgiev.com/pocketbase/pocketbase/tools/search"
+
 	"github.com/compdani/list_pocket/internal/apperr"
 )
 
@@ -26,22 +26,20 @@ func (a *App) listPictures(re *pbcore.RequestEvent) error {
 	if size > 100 {
 		size = 100
 	}
-	filter := ""
 	params := dbx.Params{}
+	filter := "1=1"
 	if q := strings.TrimSpace(queryParam(re, "query")); q != "" {
-		filter = "original_name ~ {:q} || file ~ {:q}"
+		filter += ` AND (instr(lower(original_name),lower({:q})) OR instr(lower(file),lower({:q})) OR EXISTS (SELECT 1 FROM json_each(pictures.tags) WHERE instr(lower(value),lower({:q}))))`
 		params["q"] = q
 	}
-	records, err := a.pb.FindRecordsByFilter("pictures", filter, "-created", size, (page-1)*size, params)
-	if err != nil {
-		return err
+	if tag := strings.TrimSpace(queryParam(re, "tag")); tag != "" {
+		filter += ` AND EXISTS (SELECT 1 FROM json_each(pictures.tags) WHERE value={:tag} COLLATE NOCASE)`
+		params["tag"] = tag
 	}
-	var expression dbx.Expression = dbx.NewExp("1=1")
-	if filter != "" {
-		expression, err = search.FilterData(filter).BuildExpr(search.NewSimpleFieldResolver("original_name", "file"), params)
-		if err != nil {
-			return err
-		}
+	expression := dbx.NewExp(filter, params)
+	records := []*pbcore.Record{}
+	if err := a.pb.RecordQuery("pictures").AndWhere(expression).OrderBy("created DESC", "id DESC").Limit(int64(size)).Offset(int64((page - 1) * size)).All(&records); err != nil {
+		return err
 	}
 	total, err := a.pb.CountRecords("pictures", expression)
 	if err != nil {
@@ -123,4 +121,38 @@ func (a *App) tagCatalog(collection string, create bool) func(*pbcore.RequestEve
 		}
 		return okJSON(re, true)
 	}
+}
+
+func (a *App) updatePictureTags(re *pbcore.RequestEvent) error {
+	var body struct {
+		Tags []string `json:"tags"`
+	}
+	if err := bindJSON(re, &body); err != nil {
+		return err
+	}
+	if body.Tags == nil || len(body.Tags) > 50 {
+		return apperr.BadRequest("Expected up to 50 tags")
+	}
+	tags := []string{}
+	seen := map[string]bool{}
+	for _, v := range body.Tags {
+		v = strings.TrimSpace(v)
+		if len([]rune(v)) > 64 {
+			return apperr.BadRequest("Tags must be at most 64 characters")
+		}
+		key := strings.ToLower(v)
+		if v != "" && !seen[key] {
+			tags = append(tags, v)
+			seen[key] = true
+		}
+	}
+	rec, err := a.pb.FindRecordById("pictures", pathParam(re, "id"))
+	if err != nil {
+		return apperr.NotFound("Media unavailable")
+	}
+	rec.Set("tags", tags)
+	if err := a.pb.Save(rec); err != nil {
+		return err
+	}
+	return okJSON(re, tags)
 }

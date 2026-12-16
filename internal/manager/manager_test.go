@@ -617,3 +617,59 @@ func TestTemplatedSender(t *testing.T) {
 		t.Fatal("invalid sender accepted")
 	}
 }
+
+func TestRichtextEditorCampaignOutput(t *testing.T) {
+	m := New(Config{LinkTrackURL: "https://example.org/l/%s/%s/%s", IndividualTracking: true}, testStore{}, nil, log.New(io.Discard, "", 0))
+	campaign := models.Campaign{Base: models.Base{RecordID: "campaign"}, Subject: "Newsletter", FromEmail: "team@example.org", ContentType: models.CampaignContentTypeRichtext,
+		Body: `<p>Hello {{ .Subscriber.Name }}</p><table><tbody><tr><td><a href="https://example.org/news@TrackLink">News</a></td></tr></tbody></table><img src="https://example.org/p.png" style="float: right;">`}
+	if err := campaign.CompileTemplate(m.TemplateFuncs(&campaign)); err != nil {
+		t.Fatal(err)
+	}
+	msg, err := m.NewCampaignMessage(&campaign, models.Subscriber{Base: models.Base{RecordID: "contact"}, Name: "Ada", Email: "ada@example.org"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(msg.Body())
+	for _, part := range []string{"Hello Ada", "<table>", "float: right", "https://example.org/l/linkrid01234501/campaign/contact"} {
+		if !strings.Contains(body, part) {
+			t.Fatalf("missing %q in %s", part, body)
+		}
+	}
+}
+
+type editorLinkStore struct {
+	testStore
+	target string
+}
+
+func (s *editorLinkStore) CreateLink(target string) (string, error) {
+	s.target = target
+	return "linkrid01234501", nil
+}
+
+func TestEditorPersonalizedLinkAndConditionalRow(t *testing.T) {
+	store := &editorLinkStore{}
+	m := New(Config{LinkTrackURL: "https://example.org/l/%s/%s/%s", IndividualTracking: true}, store, nil, log.New(io.Discard, "", 0))
+	campaign := models.Campaign{Base: models.Base{RecordID: "campaign"}, Subject: "Newsletter", FromEmail: "team@example.org", ContentType: models.CampaignContentTypeRichtext,
+		Body: `<table><tbody>{{ if eq .Subscriber.Name "A < B & C > D" }}<tr><td>Private</td></tr>{{ end }}</tbody></table><a href="https://example.org/{{ .Subscriber.UUID }}/{{ .Subscriber.Name }}?email={{ .Subscriber.Email }}@TrackLink">Renamed</a>`}
+	if err := campaign.CompileTemplate(m.TemplateFuncs(&campaign)); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"", "A < B & C > D"} {
+		msg, err := m.NewCampaignMessage(&campaign, models.Subscriber{Base: models.Base{RecordID: "contact"}, UUID: "abc", Name: name, Email: "ada+test@example.org"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := string(msg.Body())
+		if strings.Contains(body, "Private") != (name != "") || strings.Contains(body, "@TrackLink") || !strings.Contains(body, `href="https://example.org/l/linkrid01234501/campaign/contact"`) {
+			t.Fatalf("unexpected email for %q: %s", name, body)
+		}
+		segment := ""
+		if name != "" {
+			segment = "A%20%3C%20B%20%26%20C%20%3E%20D"
+		}
+		if store.target != "https://example.org/abc/"+segment+"?email=ada%2Btest%40example.org" {
+			t.Fatalf("wrong destination: %q", store.target)
+		}
+	}
+}

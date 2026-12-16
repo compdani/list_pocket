@@ -2,15 +2,6 @@ package models
 
 import "testing"
 
-// applyRegTplFuncs runs the shorthand-expansion regexes in order, the same
-// way campaign and template compilation does.
-func applyRegTplFuncs(s string) string {
-	for _, r := range regTplFuncs {
-		s = r.regExp.ReplaceAllString(s, r.replace)
-	}
-	return s
-}
-
 func TestTrackLinkShorthand(t *testing.T) {
 	tests := []struct {
 		name string
@@ -43,6 +34,11 @@ func TestTrackLinkShorthand(t *testing.T) {
 			want: `<a href="{{ TrackLink "https://example.com/a" . }}" class="b">x</a>`,
 		},
 		{
+			name: "complex fields keep their expression without a broken suffix",
+			in:   `<a href="https://example.org/{{ .Subscriber.Name | lower }}@TrackLink">x</a>`,
+			want: `<a href="https://example.org/{{ .Subscriber.Name | lower }}">x</a>`,
+		},
+		{
 			name: "explicit call gets dot context",
 			in:   `{{ TrackLink "https://example.com/a%20b" }}`,
 			want: `{{ TrackLink "https://example.com/a%20b" . }}`,
@@ -51,7 +47,7 @@ func TestTrackLinkShorthand(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := applyRegTplFuncs(tt.in); got != tt.want {
+			if got := expandTemplateShorthand(tt.in); got != tt.want {
 				t.Errorf("got  %s\nwant %s", got, tt.want)
 			}
 		})

@@ -147,9 +147,9 @@ describe('Campaigns', () => {
     // Set test content the first time.
     cy.get('td[data-label=Status] a').click();
     cy.get('.b-tabs nav a').eq(1).click();
-    cy.window().then((win) => {
-      win.tinymce.editors[0].setContent(htmlBody);
-      win.tinymce.editors[0].save();
+    cy.get('richtext-editor:visible').first().then(([host]) => {
+      host.value = htmlBody;
+      host.sync();
     });
     cy.get('button[data-cy=btn-save]').click();
 
@@ -274,9 +274,9 @@ describe('Campaigns', () => {
 
         cy.log(`format = ${c}`);
         if (c === 'richtext') {
-          cy.window().then((win) => {
-            win.tinymce.editors[0].setContent(htmlBody);
-            win.tinymce.editors[0].save();
+          cy.get('richtext-editor:visible').first().then(([host]) => {
+            host.value = htmlBody;
+            host.sync();
           });
           cy.wait(500);
         } else if (c === 'html') {

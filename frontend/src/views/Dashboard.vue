@@ -181,12 +181,14 @@
       </div>
     </section>
 
+    <dashboard-widgets v-if="fetchRequestId && $can('campaigns:get', 'campaigns:get_all', 'settings:get')" :refresh="fetchRequestId" />
     <plugin-slot name="dashboard.widgets" />
   </section>
 </template>
 
 <script>
 import { defineAsyncComponent } from 'vue';
+import DashboardWidgets from '../components/DashboardWidgets.vue';
 import dayjs from 'dayjs';
 import { colors } from '../constants';
 import { events } from '../utils/events';
@@ -196,6 +198,7 @@ const Chart = defineAsyncComponent(() => import('../components/Chart.vue'));
 export default {
   components: {
     Chart,
+    DashboardWidgets,
   },
 
   data() {

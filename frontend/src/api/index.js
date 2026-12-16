@@ -389,6 +389,8 @@ export async function waitForHealth({
 }
 
 // Dashboard
+export const getDashboardWidgets = () => http.get('/api/dashboard/widgets', { disableToast: true });
+
 export const getDashboardCounts = () => http.get(
   '/api/dashboard/counts',
   { loading: models.dashboard },
@@ -859,6 +861,8 @@ export const uploadPicture = (file) => {
   data.set('file', file);
   return http.post('/api/pictures', data, { camelCase: false });
 };
+
+export const updatePictureTags = (id, tags) => http.put(`/api/pictures/${id}/tags`, { tags });
 
 export const deletePicture = (id) => http.delete(`/api/pictures/${id}`);
 

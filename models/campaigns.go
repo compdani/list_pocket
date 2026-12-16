@@ -125,10 +125,7 @@ func (c *Campaign) CompileSubjectTemplate(f template.FuncMap) error {
 	if !strings.Contains(c.Subject, "{{") {
 		return nil
 	}
-	subj := c.Subject
-	for _, r := range regTplFuncs {
-		subj = r.regExp.ReplaceAllString(subj, r.replace)
-	}
+	subj := expandTemplateShorthand(c.Subject)
 	subjTpl, err := txttpl.New(ContentTpl).Funcs(txttpl.FuncMap(f)).Parse(subj)
 	if err != nil {
 		return fmt.Errorf("error compiling subject: %v", err)
@@ -151,10 +148,7 @@ func (c *Campaign) CompileTemplate(f template.FuncMap) error {
 	}
 	// If the subject line has a template string, compile it.
 	if strings.Contains(c.Subject, "{{") {
-		subj := c.Subject
-		for _, r := range regTplFuncs {
-			subj = r.regExp.ReplaceAllString(subj, r.replace)
-		}
+		subj := expandTemplateShorthand(c.Subject)
 
 		var txtFuncs map[string]any = f
 		subjTpl, err := txttpl.New(ContentTpl).Funcs(txtFuncs).Parse(subj)
@@ -171,9 +165,7 @@ func (c *Campaign) CompileTemplate(f template.FuncMap) error {
 		body = `{{ template "content" . }}`
 	}
 
-	for _, r := range regTplFuncs {
-		body = r.regExp.ReplaceAllString(body, r.replace)
-	}
+	body = expandTemplateShorthand(body)
 
 	baseTPL, err := template.New(BaseTpl).Funcs(f).Parse(body)
 	if err != nil {
@@ -192,9 +184,7 @@ func (c *Campaign) CompileTemplate(f template.FuncMap) error {
 	}
 
 	// Compile the campaign message.
-	for _, r := range regTplFuncs {
-		body = r.regExp.ReplaceAllString(body, r.replace)
-	}
+	body = expandTemplateShorthand(body)
 
 	msgTpl, err := template.New(ContentTpl).Funcs(f).Parse(body)
 	if err != nil {
@@ -208,10 +198,7 @@ func (c *Campaign) CompileTemplate(f template.FuncMap) error {
 	c.Tpl = out
 
 	if strings.Contains(c.AltBody.String, "{{") {
-		b := c.AltBody.String
-		for _, r := range regTplFuncs {
-			b = r.regExp.ReplaceAllString(b, r.replace)
-		}
+		b := expandTemplateShorthand(c.AltBody.String)
 		bTpl, err := template.New(ContentTpl).Funcs(f).Parse(b)
 		if err != nil {
 			return fmt.Errorf("error compiling alt plaintext message: %v", err)
@@ -228,10 +215,7 @@ func (c *Campaign) compileTextTemplate(f template.FuncMap) error {
 		txtFuncs[k] = v
 	}
 	if strings.Contains(c.Subject, "{{") {
-		subj := c.Subject
-		for _, r := range regTplFuncs {
-			subj = r.regExp.ReplaceAllString(subj, r.replace)
-		}
+		subj := expandTemplateShorthand(c.Subject)
 		subjTpl, err := txttpl.New(ContentTpl).Funcs(txtFuncs).Parse(subj)
 		if err != nil {
 			return fmt.Errorf("error compiling subject: %v", err)
@@ -245,18 +229,13 @@ func (c *Campaign) compileTextTemplate(f template.FuncMap) error {
 	body := `{{ template "content" . }}`
 	if c.TemplateType == TemplateTypeCampaignSMS && strings.Contains(c.TemplateBody, `template "content"`) {
 		body = c.TemplateBody
-		for _, r := range regTplFuncs {
-			body = r.regExp.ReplaceAllString(body, r.replace)
-		}
+		body = expandTemplateShorthand(body)
 	}
 	baseTPL, err := txttpl.New(BaseTpl).Funcs(txtFuncs).Parse(body)
 	if err != nil {
 		return fmt.Errorf("error compiling base template: %v", err)
 	}
-	msgBody := c.Body
-	for _, r := range regTplFuncs {
-		msgBody = r.regExp.ReplaceAllString(msgBody, r.replace)
-	}
+	msgBody := expandTemplateShorthand(c.Body)
 	msgTpl, err := txttpl.New(ContentTpl).Funcs(txtFuncs).Parse(msgBody)
 	if err != nil {
 		return fmt.Errorf("error compiling message: %v", err)
@@ -274,10 +253,6 @@ func (c *Campaign) compileTextTemplate(f template.FuncMap) error {
 // ConvertContent converts a campaign's body from one format to another,
 // for example, Markdown to HTML.
 func (c *Campaign) ConvertContent(from, to string) (string, error) {
-	body := c.Body
-	for _, r := range regTplFuncs {
-		body = r.regExp.ReplaceAllString(body, r.replace)
-	}
 
 	// If the format is markdown, convert Markdown to HTML.
 	var out string

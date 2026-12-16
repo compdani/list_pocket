@@ -1,0 +1,224 @@
+<!-- Adapted from knadh/listmonk (AGPL-3.0), commit 00a21e9c1a04dca9848b909033c23b5c129a434d. -->
+<div class="rte-toolbar" role="toolbar" aria-label="[[editor.toolbar]]">
+
+		<div class="rte-group">
+			<button type="button" class="ghost" data-cmd="undo" title="[[globals.buttons.undo]]" aria-label="[[globals.buttons.undo]]"><svg class="icon" aria-hidden="true"><use href="__sprite__#icon-rotate-ccw"/></svg></button>
+			<button type="button" class="ghost" data-cmd="redo" title="[[globals.buttons.redo]]" aria-label="[[globals.buttons.redo]]"><svg class="icon" aria-hidden="true"><use href="__sprite__#icon-rotate-cw"/></svg></button>
+		</div>
+
+		<div class="rte-group">
+			<div class="rte-blockformat">
+				<button type="button" class="ghost rte-select" popovertarget="rte-blockformat" title="[[editor.blockFormat]]"><span data-rte-blocklabel>[[editor.paragraph]]</span> <svg class="icon" aria-hidden="true"><use href="__sprite__#icon-chevron-down"/></svg></button>
+				<menu popover id="rte-blockformat" class="rte-menu">
+					<button type="button" role="menuitem" class="ghost" data-cmd="block" data-value="P">[[editor.paragraph]]</button>
+					<button type="button" role="menuitem" class="ghost" data-cmd="block" data-value="H1"><h1>[[editor.heading]] 1</h1></button>
+					<button type="button" role="menuitem" class="ghost" data-cmd="block" data-value="H2"><h2>[[editor.heading]] 2</h2></button>
+					<button type="button" role="menuitem" class="ghost" data-cmd="block" data-value="H3"><h3>[[editor.heading]] 3</h3></button>
+					<button type="button" role="menuitem" class="ghost" data-cmd="block" data-value="H4"><h4>[[editor.heading]] 4</h4></button>
+					<button type="button" role="menuitem" class="ghost" data-cmd="block" data-value="H5"><h5>[[editor.heading]] 5</h5></button>
+					<button type="button" role="menuitem" class="ghost" data-cmd="block" data-value="H6"><h6>[[editor.heading]] 6</h6></button>
+					<button type="button" role="menuitem" class="ghost" data-cmd="block" data-value="BLOCKQUOTE">[[editor.blockquote]]</button>
+					<button type="button" role="menuitem" class="ghost" data-cmd="block" data-value="PRE">[[globals.terms.code]]</button>
+				</menu>
+			</div>
+
+			<div class="rte-dropdown">
+				<button type="button" class="ghost rte-select" popovertarget="rte-fontsize" title="[[editor.fontSize]]"><svg class="icon" aria-hidden="true"><use href="__sprite__#icon-type"/></svg> <svg class="icon" aria-hidden="true"><use href="__sprite__#icon-chevron-down"/></svg></button>
+				<menu popover id="rte-fontsize" class="rte-menu">
+					<button type="button" role="menuitem" class="ghost" data-cmd="fontsize" data-value="10px">10</button>
+					<button type="button" role="menuitem" class="ghost" data-cmd="fontsize" data-value="11px">11</button>
+					<button type="button" role="menuitem" class="ghost" data-cmd="fontsize" data-value="12px">12</button>
+					<button type="button" role="menuitem" class="ghost" data-cmd="fontsize" data-value="14px">14</button>
+					<button type="button" role="menuitem" class="ghost" data-cmd="fontsize" data-value="15px">15</button>
+					<button type="button" role="menuitem" class="ghost" data-cmd="fontsize" data-value="16px">16</button>
+					<button type="button" role="menuitem" class="ghost" data-cmd="fontsize" data-value="18px">18</button>
+					<button type="button" role="menuitem" class="ghost" data-cmd="fontsize" data-value="24px">24</button>
+					<button type="button" role="menuitem" class="ghost" data-cmd="fontsize" data-value="36px">36</button>
+				</menu>
+			</div>
+		</div>
+
+		<div class="rte-group">
+			<button type="button" class="ghost" data-cmd="bold" data-format="B" title="[[editor.bold]]" aria-label="[[editor.bold]]"><svg class="icon" aria-hidden="true"><use href="__sprite__#icon-bold"/></svg></button>
+			<button type="button" class="ghost" data-cmd="italic" data-format="I" title="[[editor.italic]]" aria-label="[[editor.italic]]"><svg class="icon" aria-hidden="true"><use href="__sprite__#icon-italic"/></svg></button>
+			<button type="button" class="ghost" data-cmd="underline" data-format="U" title="[[editor.underline]]" aria-label="[[editor.underline]]"><svg class="icon" aria-hidden="true"><use href="__sprite__#icon-underline"/></svg></button>
+			<button type="button" class="ghost" data-cmd="strikethrough" data-format="S" title="[[editor.strikethrough]]" aria-label="[[editor.strikethrough]]"><svg class="icon" aria-hidden="true"><use href="__sprite__#icon-strikethrough"/></svg></button>
+
+			<div class="rte-dropdown">
+				<button type="button" class="ghost" popovertarget="rte-forecolor" title="[[editor.textColor]]" aria-label="[[editor.textColor]]"><svg class="icon" aria-hidden="true"><use href="__sprite__#icon-text-color"/></svg></button>
+				<menu popover id="rte-forecolor" class="rte-colors">
+					<div class="rte-swatches" data-rte-palette="forecolor"></div>
+					<fieldset class="group rte-color-custom" data-rte-colorinput="forecolor">
+						<input type="color" name="picker" value="#000000" title="[[editor.textColor]]" aria-label="[[editor.textColor]]" />
+						<input type="text" name="hex" size="8" placeholder="#000000" spellcheck="false" autocapitalize="off" autocomplete="off" />
+						<button type="button" class="outline small" data-rte-act="applycolor">[[globals.buttons.apply]]</button>
+					</fieldset>
+				</menu>
+			</div>
+			<div class="rte-dropdown">
+				<button type="button" class="ghost" popovertarget="rte-backcolor" title="[[editor.highlightColor]]" aria-label="[[editor.highlightColor]]"><svg class="icon" aria-hidden="true"><use href="__sprite__#icon-highlight"/></svg></button>
+				<menu popover id="rte-backcolor" class="rte-colors">
+					<div class="rte-swatches" data-rte-palette="backcolor"></div>
+					<fieldset class="group rte-color-custom" data-rte-colorinput="backcolor">
+						<input type="color" name="picker" value="#ffff00" title="[[editor.highlightColor]]" aria-label="[[editor.highlightColor]]" />
+						<input type="text" name="hex" size="8" placeholder="#ffff00" spellcheck="false" autocapitalize="off" autocomplete="off" />
+						<button type="button" class="outline small" data-rte-act="applycolor">[[globals.buttons.apply]]</button>
+					</fieldset>
+				</menu>
+			</div>
+		</div>
+
+		<div class="rte-group">
+			<button type="button" class="ghost" data-cmd="align" data-value="left" title="[[editor.alignLeft]]" aria-label="[[editor.alignLeft]]"><svg class="icon" aria-hidden="true"><use href="__sprite__#icon-align-left"/></svg></button>
+			<button type="button" class="ghost" data-cmd="align" data-value="center" title="[[editor.alignCenter]]" aria-label="[[editor.alignCenter]]"><svg class="icon" aria-hidden="true"><use href="__sprite__#icon-align-center"/></svg></button>
+			<button type="button" class="ghost" data-cmd="align" data-value="right" title="[[editor.alignRight]]" aria-label="[[editor.alignRight]]"><svg class="icon" aria-hidden="true"><use href="__sprite__#icon-align-right"/></svg></button>
+			<button type="button" class="ghost" data-cmd="align" data-value="justify" title="[[editor.alignJustify]]" aria-label="[[editor.alignJustify]]"><svg class="icon" aria-hidden="true"><use href="__sprite__#icon-align-justify"/></svg></button>
+		</div>
+
+		<div class="rte-group">
+			<button type="button" class="ghost" data-cmd="ul" data-format="UL" title="[[editor.bulletList]]" aria-label="[[editor.bulletList]]"><svg class="icon" aria-hidden="true"><use href="__sprite__#icon-list"/></svg></button>
+			<button type="button" class="ghost" data-cmd="ol" data-format="OL" title="[[editor.numberList]]" aria-label="[[editor.numberList]]"><svg class="icon" aria-hidden="true"><use href="__sprite__#icon-list-ordered"/></svg></button>
+			<button type="button" class="ghost" data-cmd="outdent" title="[[editor.outdent]]" aria-label="[[editor.outdent]]"><svg class="icon" aria-hidden="true"><use href="__sprite__#icon-outdent"/></svg></button>
+			<button type="button" class="ghost" data-cmd="indent" title="[[editor.indent]]" aria-label="[[editor.indent]]"><svg class="icon" aria-hidden="true"><use href="__sprite__#icon-indent"/></svg></button>
+		</div>
+
+		<div class="rte-group">
+			<button type="button" class="ghost" data-cmd="image" title="[[globals.terms.image]]" aria-label="[[globals.terms.image]]"><svg class="icon" aria-hidden="true"><use href="__sprite__#icon-image"/></svg></button>
+			<button type="button" class="ghost" data-cmd="link" title="[[globals.terms.link]]" aria-label="[[globals.terms.link]]"><svg class="icon" aria-hidden="true"><use href="__sprite__#icon-link"/></svg></button>
+			<div class="rte-dropdown">
+				<button type="button" class="ghost" popovertarget="rte-tablegrid" title="[[globals.terms.table]]" aria-label="[[globals.terms.table]]"><svg class="icon" aria-hidden="true"><use href="__sprite__#icon-table"/></svg></button>
+				<div popover id="rte-tablegrid" class="rte-menu rte-tablegrid">
+					<div class="rte-tablegrid-cells" data-rte-tablegrid></div>
+					<div class="rte-tablegrid-label" data-rte-tablegrid-label></div>
+				</div>
+			</div>
+			<button type="button" class="ghost" data-cmd="removeformat" title="[[editor.removeFormat]]" aria-label="[[editor.removeFormat]]"><svg class="icon" aria-hidden="true"><use href="__sprite__#icon-remove-format"/></svg></button>
+			<button type="button" class="ghost" data-cmd="source" title="HTML" aria-label="HTML"><svg class="icon" aria-hidden="true"><use href="__sprite__#icon-code"/></svg></button>
+		</div>
+
+		<div class="rte-group">
+			<button type="button" class="ghost" data-cmd="anchor" title="[[editor.anchor]]" aria-label="[[editor.anchor]]"><svg class="icon" aria-hidden="true"><use href="__sprite__#icon-anchor"/></svg></button>
+			<button type="button" class="ghost" data-cmd="subscript" data-format="SUB" title="[[editor.subscript]]" aria-label="[[editor.subscript]]"><svg class="icon" aria-hidden="true"><use href="__sprite__#icon-subscript"/></svg></button>
+			<button type="button" class="ghost" data-cmd="superscript" data-format="SUP" title="[[editor.superscript]]" aria-label="[[editor.superscript]]"><svg class="icon" aria-hidden="true"><use href="__sprite__#icon-superscript"/></svg></button>
+
+			<button type="button" class="ghost" data-cmd="hr" title="[[editor.hr]]" aria-label="[[editor.hr]]"><svg class="icon" aria-hidden="true"><use href="__sprite__#icon-minus"/></svg></button>
+
+			<div class="rte-dropdown">
+				<button type="button" class="ghost" popovertarget="rte-charmap" title="[[editor.specialChar]]" aria-label="[[editor.specialChar]]"><span aria-hidden="true">Ω</span></button>
+				<div popover id="rte-charmap" class="rte-menu rte-glyphpop"><div class="rte-grid" data-rte-charmap></div></div>
+			</div>
+
+			<div class="rte-dropdown">
+				<button type="button" class="ghost" popovertarget="rte-emoji" title="[[globals.terms.emoji]]" aria-label="[[globals.terms.emoji]]"><svg class="icon" aria-hidden="true"><use href="__sprite__#icon-smile"/></svg></button>
+				<div popover id="rte-emoji" class="rte-menu rte-glyphpop"><div class="rte-grid" data-rte-emoji></div></div>
+			</div>
+
+			<button type="button" class="ghost" data-cmd="insert-html" title="[[editor.insertHTML]]" aria-label="[[editor.insertHTML]]"><svg class="icon" aria-hidden="true"><use href="__sprite__#icon-plus-square"/></svg></button>
+		</div>
+
+		<div class="rte-group">
+
+			<div class="rte-dropdown">
+				<button type="button" class="ghost" popovertarget="rte-find" title="[[editor.findReplace]]" aria-label="[[editor.findReplace]]"><svg class="icon" aria-hidden="true"><use href="__sprite__#icon-search"/></svg></button>
+				<div popover id="rte-find" class="rte-menu rte-find" data-rte-find>
+					<input type="text" name="find" placeholder="[[globals.buttons.find]]" />
+					<input type="text" name="replace" placeholder="[[globals.fields.replaceWith]]" />
+					<div class="hstack justify-between">
+						<label class="rte-find-opt"><input type="checkbox" name="matchcase" /> [[editor.matchCase]]</label>
+						<small data-hint><span data-rte-findcount></span></small>
+					</div>
+					<div class="hstack gap-1">
+						<button type="button" class="outline small" data-rte-act="next">[[editor.findNext]]</button>
+						<button type="button" class="outline small" data-rte-act="replace">[[globals.buttons.replace]]</button>
+						<button type="button" class="small" data-rte-act="replaceAll">[[globals.buttons.replaceAll]]</button>
+					</div>
+				</div>
+			</div>
+
+			<button type="button" class="ghost" data-cmd="fullscreen" title="[[globals.buttons.fullscreen]]" aria-label="[[globals.buttons.fullscreen]]"><svg class="icon" aria-hidden="true"><use href="__sprite__#icon-maximize"/></svg></button>
+			<button type="button" class="ghost" data-cmd="help" title="[[globals.terms.help]]" aria-label="[[globals.terms.help]]"><svg class="icon" aria-hidden="true"><use href="__sprite__#icon-help-circle"/></svg></button>
+		</div>
+
+		<div class="rte-overflow" hidden>
+			<button type="button" class="ghost" popovertarget="rte-overflow-menu" title="[[globals.buttons.more]]" aria-label="[[globals.buttons.more]]"><svg class="icon" aria-hidden="true"><use href="__sprite__#icon-more-vertical"/></svg></button>
+			<menu popover id="rte-overflow-menu" class="rte-overflow-menu"></menu>
+		</div>
+
+	</div>
+
+	<div class="rte-content" data-rte-content></div>
+
+	<div class="rte-statusbar">
+		<span data-rte-path class="rte-path"></span>
+		<span data-rte-wordcount class="rte-wordcount"></span>
+	</div>
+
+	<dialog class="rte-dialog" data-rte-dialog="link">
+		<form method="dialog" class="dialog-card">
+			<header class="dialog-head"><h4 class="dialog-title">[[globals.terms.link]]</h4></header>
+			<section class="dialog-body">
+				<div data-field><label>[[globals.terms.url]]</label><input type="text" name="url" autofocus /></div>
+				<div data-field><label>[[globals.terms.text]]</label><input type="text" name="text" /></div>
+				<div data-field><label>[[globals.fields.title]]</label><input type="text" name="title" /></div>
+				<label data-field><input type="checkbox" name="track" /> [[editor.trackLink]]</label>
+			</section>
+			<footer class="dialog-foot align-right">
+				<button type="submit" data-variant="primary" data-rte-act="submit">[[globals.buttons.apply]]</button>
+				<button type="button" class="outline" data-rte-act="unlink">[[editor.removeLink]]</button>
+				<button type="button" class="outline" data-rte-act="cancel">[[globals.buttons.close]]</button>
+			</footer>
+		</form>
+	</dialog>
+
+	<dialog class="rte-dialog" data-rte-dialog="image">
+		<form method="dialog" class="dialog-card">
+			<header class="dialog-head"><h4 class="dialog-title">[[globals.terms.image]]</h4></header>
+			<section class="dialog-body">
+				<div data-field>
+					<label>[[editor.source]]</label>
+					<div class="hstack gap-2">
+						<input type="text" name="src" style="flex:1" autofocus />
+						<button type="button" class="outline" data-rte-act="browse"><svg class="icon" aria-hidden="true"><use href="__sprite__#icon-image"/></svg> [[globals.terms.media]]</button>
+					</div>
+				</div>
+				<div data-field><label>[[editor.altText]]</label><input type="text" name="alt" /></div>
+				<div class="hstack gap-2">
+					<div class="rte-img-dims">
+						<div data-field><label>[[globals.fields.width]]</label><input type="number" name="width" min="1" step="1" inputmode="numeric" /></div>
+						<button type="button" class="ghost rte-img-lock is-active" data-rte-act="lock" aria-pressed="true" title="[[editor.constrain]]" aria-label="[[editor.constrain]]"><svg class="icon" aria-hidden="true"><use href="__sprite__#icon-lock"/></svg></button>
+						<div data-field><label>[[globals.fields.height]]</label><input type="number" name="height" min="1" step="1" inputmode="numeric" /></div>
+					</div>
+					<div data-field>
+						<label>[[editor.float]]</label>
+						<select name="float">
+							<option value="">[[globals.terms.none]]</option>
+							<option value="img-float-left">[[editor.floatLeft]]</option>
+							<option value="img-float-right">[[editor.floatRight]]</option>
+						</select>
+					</div>
+				</div>
+			</section>
+			<footer class="dialog-foot align-right">
+				<button type="button" class="outline" data-rte-act="cancel">[[globals.buttons.close]]</button>
+				<button type="button" data-variant="primary" data-rte-act="submit">[[globals.buttons.insert]]</button>
+			</footer>
+		</form>
+	</dialog>
+
+	<dialog class="rte-dialog" data-rte-dialog="help">
+		<div class="dialog-card">
+			<header class="dialog-head"><h4 class="dialog-title">[[globals.terms.keyboardShortcuts]]</h4></header>
+			<section class="dialog-body">
+				<table class="rte-shortcuts">
+					<tr><td>Ctrl / ⌘ + B</td><td>[[editor.bold]]</td></tr>
+					<tr><td>Ctrl / ⌘ + I</td><td>[[editor.italic]]</td></tr>
+					<tr><td>Ctrl / ⌘ + U</td><td>[[editor.underline]]</td></tr>
+					<tr><td>Ctrl / ⌘ + Z</td><td>[[globals.buttons.undo]]</td></tr>
+					<tr><td>Ctrl / ⌘ + K</td><td>[[globals.terms.link]]</td></tr>
+				</table>
+			</section>
+			<footer class="dialog-foot align-right">
+				<button type="button" class="outline" data-rte-act="cancel">[[globals.buttons.close]]</button>
+			</footer>
+		</div>
+	</dialog>

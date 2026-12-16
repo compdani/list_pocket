@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/yuin/goldmark"
@@ -65,6 +67,39 @@ const (
 	TwofaTypeNone = "none"
 	TwofaTypeTOTP = "totp"
 )
+
+// Expand personalized links before static shorthand. Only field lookups can
+// become arguments to print. Never splice arbitrary template code into a call.
+var (
+	personalizedLink = regexp.MustCompile(`https?://(?:[^\s<>"'{}]|{{[^{}]*}})*?{{[^{}]*}}(?:[^\s<>"'{}]|{{[^{}]*}})*?@TrackLink`)
+	linkField        = regexp.MustCompile(`{{\s*(\.Subscriber(?:\.[a-zA-Z_][a-zA-Z_0-9]*)+)\s*}}`)
+)
+
+func expandTemplateShorthand(s string) string {
+	if strings.Contains(s, "@TrackLink") && strings.Contains(s, "{{") {
+		s = personalizedLink.ReplaceAllStringFunc(s, func(match string) string {
+			raw := strings.TrimSuffix(match, "@TrackLink")
+			// Leave complex expressions as ordinary links, without a literal suffix.
+			if strings.Contains(linkField.ReplaceAllString(raw, ""), "{{") {
+				return raw
+			}
+			var args strings.Builder
+			start := 0
+			for _, field := range linkField.FindAllStringSubmatchIndex(raw, -1) {
+				args.WriteString(strconv.Quote(raw[start:field[0]]))
+				// Spaces must also round-trip in path segments, where + is literal.
+				args.WriteString(" (urlquery " + raw[field[2]:field[3]] + ` | replace "+" "%20") `)
+				start = field[1]
+			}
+			args.WriteString(strconv.Quote(raw[start:]))
+			return "{{ TrackLink (print " + args.String() + ") . }}"
+		})
+	}
+	for _, r := range regTplFuncs {
+		s = r.regExp.ReplaceAllString(s, r.replace)
+	}
+	return s
+}
 
 // regTplFunc represents contains a regular expression for wrapping and
 // substituting a Go template function from the user's shorthand to a full

@@ -989,7 +989,10 @@ func (c *Core) queryCampaignsSQLite(searchStr string, statuses, tags []string, o
 		args = append(args, s, s)
 	}
 
-	if !getAll && len(permittedLists) > 0 {
+	if !getAll {
+		if len(permittedLists) == 0 {
+			return models.Campaigns{}, 0, nil
+		}
 		query += ` AND EXISTS (
 			SELECT 1
 			FROM campaign_lists cl

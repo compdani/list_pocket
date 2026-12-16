@@ -357,7 +357,7 @@ func initCampaignManager(msgrs []manager.Messenger, db *pbdb.DB, u *UrlConfig, c
 		SlidingWindowRate:     ko.Int("app.message_sliding_window_rate"),
 		ScanInterval:          time.Second * 5,
 		ScanCampaigns:         false,
-	}, newManagerStore(db, co, md, lo, evStream, ko.Bool("app.log_verbose")), i, lo)
+	}, newManagerStore(db, co, md, u.RootURL, lo, evStream, ko.Bool("app.log_verbose")), i, lo)
 
 	// Attach all messengers to the campaign manager.
 	for _, m := range msgrs {

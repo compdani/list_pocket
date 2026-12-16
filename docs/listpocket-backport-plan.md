@@ -25,9 +25,9 @@ The tracker records current status. Parts 1–6 preserve the original review and
 | 14 | List overview and analytics (§4.3) | Complete |
 | 15 | Activity clearing (§4.4) | Complete |
 | 16 | Shared avatars (§4.5) | Complete |
-| 17 | Media tags (§4.6) | Pending |
-| 18 | Migrate all rich-text editors from TinyMCE to Squire and DOMPurify (Part 6) | Pending |
-| 19 | Evaluate dashboard additions (Part 5) | Deferred |
+| 17 | Media tags (§4.6) | Complete |
+| 18 | Migrate all rich-text editors from TinyMCE to Squire and DOMPurify (Part 6) | Complete |
+| 19 | Recent campaigns and system dashboard (Part 5) | Complete |
 
 ### Completion log
 
@@ -70,6 +70,20 @@ The tracker records current status. Parts 1–6 preserve the original review and
 - **Phase 15** · Contact activity and subscriber bulk actions offer separate confirmation prompts for opens and clicks. `DELETE /mailapi/subscribers/:id/activity/{views|clicks}` clears one contact. `POST /mailapi/subscribers/query/activity/{views|clicks}` takes an expected subscriber count and record IDs, search filters or explicit all. Both require `subscribers:manage` and subscriber access. List filters select contacts. Clearing removes their chosen history across campaigns and changes reports. Anonymous events remain. The temporary database test verified isolation, scope, rejected selections, stale counts and independent open/click deletion. All 146 frontend tests and the production build passed.
 
 - **Phase 16** · Shared `EntityAvatar` displays locally generated initials with a stable record-ID hue in Subscribers, Lists, Campaigns, Users and the contact page. Boards and Conversations also use it. Blocklisted, disabled and archived records appear grey. Verified both phases with `go test ./...`, `go vet ./cmd ./internal/core`, 148 frontend tests, the production build and `git diff --check`. Four isolated Cypress checks with mocked data covered avatar color consistency, confirmation before deletion, timeline refresh, selected IDs and counts, and hidden actions without permission.
+
+- **Phase 17** · PocketBase Pictures is the working image library. Migration 000070 adds JSON tags there only. Managers edit tags in the grid and picker. Search matches names and tags, and a chip applies an exact tag filter. Verified tag normalization, removal, combined filtering and pagination totals in a migrated test database. Catalog permission checks, 148 frontend tests, production build and diff checks passed. Legacy attachments are unchanged.
+
+- **Phase 18** · Replaced TinyMCE with Squire and DOMPurify. Adapted the [listmonk editor, tables, icons, styles and translations](https://github.com/knadh/listmonk/tree/00a21e9c1a04dca9848b909033c23b5c129a434d/static/admin) under AGPL-3.0. The Vue wrapper keeps the CodeMirror source and insert dialogs, AI selection, per-instance controls and unchanged model bytes. Edited HTML is sanitized and may be normalized. Pasted images and the tagged picker use PocketBase Pictures. They produce hosted URLs that the CID resolver now recognizes.
+  - Baseline from the production build before removal was 391.80 kB gzip for TinyMCE core, Silver, emoji data and the wrapper JS/CSS alone, excluding separate plugins. The earlier full estimate was ~480 kB gzip. The replacement measures 44.08 kB JS, 2.28 kB CSS and 1.63 kB SVG gzip (47.99 kB combined), excluding shared and on-demand dialogs. Removed the old dependencies, language assets and styles. Verified no TinyMCE files or references in the production output.
+  - Verification passed with `go test ./...`, targeted Go vet, 148 frontend tests, `npm run build`, `npm run test:richtext` and `git diff --check`. The 19 isolated Cypress checks use synthetic HTML and mocked APIs. They cover all five integrations, simultaneous and disabled editors, mobile width, dark theme and German labels, keyboard links, tracking, selection, undo/redo, tables, find/replace, sanitization, source preservation, the picker and upload failure. A Go rendering test checks personalization, tracked links, tables and image styles. No production drafts were opened or migrated.
+
+- **Phase 18 review fixes** · Preserved Go conditions and loops between table rows and cells, comparison strings, edits to existing link labels and the first change to documents missing a closing body tag. Tracking shorthand now encodes subscriber fields in URL paths and query parameters. More complex expressions such as pipelines fall back to ordinary untracked links. Added Cypress regressions and Go checks for both outcomes of a conditional row, the registered destination and the delivered tracking URL.
+
+- **CID follow-up** · The campaign sender reads verified Pictures files using PocketBase storage and retains registered legacy URLs for older drafts. No remote URL is fetched. Focused cmd and manager tests passed for collection IDs and names, relative and absolute URLs, wrong origin, path and record mismatches, deletion, size limits and delivery rewriting.
+
+- **Phase 19** · Added Recent campaigns and System below the charts. `GET /mailapi/dashboard/widgets` returns the six newest visible campaigns by creation date, with scheduled times where applicable. Campaign and status links open the matching views. Analytics links require analytics access. An empty list scope now returns zero campaigns in both the dashboard and campaign search.
+  - System requires `settings:get`. Uptime, Go heap and logical CPUs are sampled on load and refresh. Linux hosts also show used and total memory plus 1, 5 and 15 minute load averages when procfs provides them. These are host readings, which may differ from container limits.
+  - Verified with `go test ./...`, targeted Go vet, 148 frontend tests, production build, diff checks and five isolated Cypress checks using mocked widget data. The browser checks covered mobile layout, links, restricted access, unavailable host metrics and retry. A delivery test rendered a real PocketBase Pictures file into a CID while preserving the external URL and original draft. Live SMTP and S3 were not exercised.
 
 ---
 
@@ -123,7 +137,7 @@ Settings → Privacy exposes `privacy.optin_throttle_minutes` (default 30, range
 ### 3.3 Inline (CID) images — Complete in phase 10
 
 - Enable **Embed images inline** in the campaign content editor or set `attribs.embed_images` to `true`. Both test and regular SMTP deliveries rewrite eligible rendered `<img src>` values and attach the corresponding MIME parts.
-- The media provider URL and database record must match. PNG, GIF, WebP and JPEG content is read through a bounded stream. External and unsupported images, missing files and images beyond the budget keep their original URLs.
+- PocketBase Pictures URLs must match the configured root URL or be root-relative. Collection, record and stored filename must match. Registered legacy media URLs remain supported. PNG, GIF, WebP and JPEG content is read through a bounded stream. External and unsupported images, missing files and images beyond the budget keep their original URLs.
 - Each campaign run or test batch caches up to 1 MiB of image data before encoding, with at most 256 distinct URL lookups. Each message attaches only the images it references. Repeated references share one Content-ID.
 - Conversion happens after rendering for delivery. Stored templates, previews, archives and browser views keep the provider URLs.
 
@@ -163,8 +177,8 @@ Upstream's list page (`/lists/:id`) has View/Edit tabs; View shows type/opt-in/t
 ### 4.5 Generated avatars — **S (½ day)**
 Initials + deterministic hue from the record ID, in a shared `<entity-avatar>` used in Subscribers, Lists, Campaigns, Users, and the contact page. Grey "disabled" style for blocklisted/disabled records.
 
-### 4.6 Media tags — **M (1–2 days)**
-`tags` JSON field on the media collection (migration), tag editor in the media grid, tag filter + search, tag chips in the editor's media picker.
+### 4.6 Media tags — Complete
+JSON tags on the PocketBase `pictures` collection, with editing, search and exact tag filtering in the grid and editor picker. `PUT /mailapi/pictures/:id/tags` requires `media:manage` and accepts up to 50 tags of 64 characters each. An empty array clears tags.
 
 ---
 
@@ -187,7 +201,7 @@ Compared at 1280×800 on beta.listmonk.app (demo data) and a passive local copy 
 4. **Linkable everything.** Upstream's counts, statuses, tags and list chips are links to filtered views; most of ours are static text (see 4.2).
 5. **List detail page** (see 4.3). Ours goes straight to an edit form.
 6. **Settings search** (see 4.1). Also our General tab ends with "AI Builder" and then "Language", which reads as misplaced; move AI Builder to the AI tab.
-7. **Dashboard**: upstream adds "Recent campaigns" and a "System" card (uptime, memory, CPU); ours has nothing below the charts.
+7. **Dashboard** · Completed in phase 19. Recent campaigns and System appear below the charts, subject to permissions.
 
 ### Bugs spotted in listpocket during the review
 - **Lists table: "Created" column is empty for every list**, and "Updated" is empty for some (Test List, NMM Members).
@@ -211,7 +225,7 @@ Compared at 1280×800 on beta.listmonk.app (demo data) and a passive local copy 
 
 **Upstream (v7):** replaced TinyMCE with [Squire](https://github.com/fastmail/Squire) (`squire-rte`, MIT, Fastmail's editor) + DOMPurify, wrapped in a `<richtext-editor>` web component (`static/admin/assets/js/richtext-editor.js` ~1,000 lines, `richtext/table.js`, `richtext/data.js`, `richtext.css`). Their own code re-implements what TinyMCE plugins gave them: block formats, align/indent, lists, colours, link dialog with `@TrackLink` toggle, anchors, image dialog (float/size, double-click to edit), resizable images, tables, find/replace, emoji + special-char grids, word count, source view with beautify, Ctrl+V paste of images/files straight into media, shortcuts.
 
-**listpocket today:** TinyMCE **8.11** (`license_key: 'gpl'`) with 16 plugins, lazy-loaded on editor pages only. Measured build: **~1.5 MB raw / ~480 KB gzip** across 20 chunks (core 171 KB gz, theme 144 KB gz, emoji DB 29 KB gz, …). Upstream's replacement is roughly 40–50 KB gzip including their own code.
+**Pre-migration baseline:** TinyMCE **8.11** (`license_key: 'gpl'`) with 16 plugins, lazy-loaded on editor pages only. Measured build: **~1.5 MB raw / ~480 KB gzip** across 20 chunks (core 171 KB gz, theme 144 KB gz, emoji DB 29 KB gz, …). Upstream's replacement is roughly 40–50 KB gzip including their own code.
 
 **Bug found and fixed now:** our toolbar still used TinyMCE 5 names (`formatselect styleselect fontsizeselect`, `fontsize_formats`). TinyMCE 6+ renamed them (`blocks styles fontsize`, `font_size_formats`) and silently drops unknown items, so the **paragraph/heading, styles and font-size dropdowns were missing** from the toolbar. Fixed in `RichtextEditor.vue`.
 
@@ -232,13 +246,13 @@ Follow-up in `d3047d2`
 | Coupling to replace | `getAssistantSelection`, `mceInsertContent`, `setContent`, `.tox` styles in `style.scss`, 5 call sites (Campaign, TemplateForm, Editor, EmailComposeModal, HtmlVariableDialog) | — |
 | Extras gained | — | Ctrl+V image paste to media, lighter DOM, styling under our control |
 
-### Phase 18 — Migrate to Squire
+### Phase 18 — Migrate to Squire · Complete
 
 Replace TinyMCE across the app with Squire and DOMPurify. Estimated effort is 4–6 days. Keep TinyMCE available during development until the compatibility checks pass. Existing campaign and template HTML must remain usable without a database migration.
 
-- [ ] **18.1 · Establish a baseline.** Collect anonymized fixtures covering existing campaigns, templates, Go template expressions in text and attributes, tracked links, tables, floated images and inline styles. Record current output and bundle size.
-- [ ] **18.2 · Port the editor.** Adapt upstream’s editor, helpers and CSS with attribution. Preserve the Vue component’s props, events and methods, including per-instance focus, selection and HTML insertion. Use Vuetify theme tokens and translated controls.
-- [ ] **18.3 · Restore editing workflows.** Cover formatting, links and tracking, tables, images, source editing, find and replace, undo and redo, and the AI assistant. Connect pasted images to the existing `uploadMedia` client and preserve draft content on upload failure.
-- [ ] **18.4 · Verify compatibility and HTML safety.** Test Go template encoding and decoding, `@TrackLink`, and rendered email output. Sanitize pasted and edited HTML, including source-mode changes. Verify unsafe scripts, event handlers and URL schemes are removed. Opening and saving an unchanged document must preserve its original bytes.
-- [ ] **18.5 · Check every integration.** Exercise Campaign, TemplateForm, Editor, EmailComposeModal and HtmlVariableDialog. Check two simultaneous editors, keyboard navigation, translated labels, dark mode and mobile layouts.
-- [ ] **18.6 · Switch and clean up.** Once the checks pass, remove TinyMCE dependencies, language packs and obsolete `.tox` styles. Run frontend tests and a production build, verify TinyMCE is absent from the output, and record the measured bundle size and verification results in the completion log.
+- [x] **18.1 · Establish a baseline.** Use synthetic fixtures covering existing campaigns, templates, Go template expressions in text and attributes, tracked links, tables, floated images and inline styles. Record current output and bundle size.
+- [x] **18.2 · Port the editor.** Adapt upstream’s editor, helpers and CSS with attribution. Preserve the Vue component’s props, events and methods, including per-instance focus, selection and HTML insertion. Use Vuetify theme tokens and translated controls.
+- [x] **18.3 · Restore editing workflows.** Cover formatting, links and tracking, tables, images, source editing, find and replace, undo and redo, and the AI assistant. Connect pasted images to the PocketBase `uploadPicture` client and preserve draft content on upload failure.
+- [x] **18.4 · Verify compatibility and HTML safety.** Test Go template encoding and decoding, `@TrackLink`, and rendered email output. Sanitize pasted and edited HTML, including source-mode changes. Verify unsafe scripts, event handlers and URL schemes are removed. Opening and saving an unchanged document must preserve its original bytes.
+- [x] **18.5 · Check every integration.** Exercise Campaign, TemplateForm, Editor, EmailComposeModal and HtmlVariableDialog. Check two simultaneous editors, keyboard navigation, translated labels, dark mode and mobile layouts.
+- [x] **18.6 · Switch and clean up.** Once the checks pass, remove TinyMCE dependencies, language packs and obsolete `.tox` styles. Run frontend tests and a production build, verify TinyMCE is absent from the output, and record the measured bundle size and verification results in the completion log.

@@ -242,7 +242,7 @@ import CopyText from '../components/CopyText.vue';
 const AICampaignBuilderDialog = defineAsyncComponent(() => import('../components/AICampaignBuilderDialog.vue'));
 
 // Editors load on demand: each pulls in a large library (CodeMirror,
-// TinyMCE, the email builder, GrapesJS + MJML) and only one is shown.
+// Squire, the email builder, GrapesJS + MJML) and only one is shown.
 const CodeEditor = defineAsyncComponent(() => import('../components/CodeEditor.vue'));
 const RichtextEditor = defineAsyncComponent(() => import('../components/RichtextEditor.vue'));
 const VisualEditor = defineAsyncComponent(() => import('../components/VisualEditor.vue'));
@@ -313,7 +313,7 @@ export default {
     editorModeOptions() {
       return [
         { title: this.$t('templates.rawHTML'), value: 'html' },
-        { title: 'TinyMCE', value: 'richtext' },
+        { title: 'Squire', value: 'richtext' },
         { title: this.$tc('templates.typeCampaignVisual'), value: 'visual' },
         { title: 'GrapesJS (MJML)', value: 'grapes_mjml' },
       ];
@@ -345,7 +345,7 @@ export default {
         return 'GrapesJS (MJML)';
       }
       if (this.useRichtextEditor) {
-        return 'TinyMCE';
+        return 'Squire';
       }
       return this.$t('templates.rawHTML');
     },

@@ -73,10 +73,3 @@ function close() {
   min-height: 0;
 }
 </style>
-
-<style>
-/* The rich text editor's menus and dialogs open on the page, behind a fullscreen modal otherwise. */
-.tox-tinymce-aux {
-  z-index: 3000 !important;
-}
-</style>

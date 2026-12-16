@@ -62,6 +62,7 @@ func registerHandlers(se *router.Router[*pbcore.RequestEvent], a *App) {
 
 	api.GET("/health", asHandler(a.HealthCheck))
 	api.GET("/config", asHandler(a.GetServerConfig))
+	api.GET("/dashboard/widgets", asHandler(a.GetDashboardWidgets))
 	api.GET("/dashboard/charts", asHandler(a.GetDashboardCharts))
 	api.GET("/dashboard/counts", asHandler(a.GetDashboardCounts))
 
@@ -270,6 +271,7 @@ func registerHandlers(se *router.Router[*pbcore.RequestEvent], a *App) {
 
 	api.GET("/pictures", asHandler(pmRE(a.listPictures, "media:get")))
 	api.POST("/pictures", asHandler(pmRE(a.uploadPicture, "media:manage")))
+	api.PUT("/pictures/{id}/tags", asHandler(pmRE(a.updatePictureTags, "media:manage")))
 	api.DELETE("/pictures/{id}", asHandler(pmRE(a.deletePicture, "media:manage")))
 	api.GET("/subscriber-tags", asHandler(pmRE(a.tagCatalog("subscriber_tags", false), "subscribers:get", "subscribers:get_all")))
 	api.POST("/subscriber-tags", asHandler(pmRE(a.tagCatalog("subscriber_tags", true), "subscribers:manage", "subscribers:manage_all")))
