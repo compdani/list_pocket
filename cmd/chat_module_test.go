@@ -24,6 +24,7 @@ import (
 
 	"ganigeorgiev.com/pocketbase/pocketbase/apis"
 	pbcore "ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/hook"
 	"github.com/compdani/list_pocket/internal/flow"
 	"github.com/compdani/list_pocket/internal/flow/agent"
 	"github.com/compdani/list_pocket/internal/flow/llm"
@@ -1165,6 +1166,52 @@ func TestChatModuleOutputLimitAndTruncation(t *testing.T) {
 	}
 }
 
+// Force a timestamp collision with IDs that sort in reverse append order.
+// The runner discards tool results that appear before their assistant call.
+func TestChatModuleSameMillisecondMessages(t *testing.T) {
+	f := newChatTestFixture(t)
+	at := time.Now().UTC().Truncate(time.Millisecond)
+	nextID := 100
+	f.app.pb.OnRecordCreate("_mcpChatMessages").Bind(&hook.Handler[*pbcore.RecordEvent]{
+		Priority: -100,
+		Func: func(e *pbcore.RecordEvent) error {
+			nextID--
+			e.Record.Id = fmt.Sprintf("%015d", nextID)
+			e.Record.Set("createdAt", at)
+			return e.Next()
+		},
+	})
+	f.setReplies(func(call int, _ []byte) []string {
+		if call == 0 {
+			return chatToolFrames("call_1", "lists", map[string]any{})
+		}
+		return chatTextFrames("Done listing.")
+	})
+	conv := f.conversation(t, f.scopedToken)
+	turn, code, raw := f.startTurn(t, f.scopedToken, conv, "List my lists", nil)
+	if code != http.StatusAccepted {
+		t.Fatalf("start turn: %d %s", code, raw)
+	}
+	if events := f.events(t, f.scopedToken, turn); !chatEventSeen(events, "turn.completed") {
+		t.Fatalf("turn did not complete: %+v", events)
+	}
+	calls := f.fake.recorded()
+	if len(calls) != 2 {
+		t.Fatalf("got %d model calls, want 2", len(calls))
+	}
+	var second fakeChatCall
+	if err := json.Unmarshal(calls[1], &second); err != nil {
+		t.Fatal(err)
+	}
+	var roles []string
+	for _, msg := range second.Messages {
+		roles = append(roles, msg.Role)
+	}
+	if !strings.HasSuffix(strings.Join(roles, ","), "user,assistant,tool") {
+		t.Fatalf("second model request lost or reordered tool history: %v", roles)
+	}
+}
+
 // m. First-message titles, one active turn per conversation (409), stop
 // (cancel), and SSE replay after a cursor without re-running tools.
 func TestChatModuleTurnLifecycle(t *testing.T) {
@@ -1172,12 +1219,10 @@ func TestChatModuleTurnLifecycle(t *testing.T) {
 
 	// 1. First message sets the conversation title, and reconnecting after seq 1
 	// replays remaining events without calling the model or tools again.
-	toolCalls := 0
 	f.setReplies(func(_ int, body []byte) []string {
 		if bytes.Contains(body, []byte(`"role":"tool"`)) {
 			return chatTextFrames("Done listing.")
 		}
-		toolCalls++
 		return chatToolFrames("call_1", "lists", map[string]any{})
 	})
 	conv := f.conversation(t, f.scopedToken)
@@ -1186,8 +1231,14 @@ func TestChatModuleTurnLifecycle(t *testing.T) {
 		t.Fatalf("start turn: %d %s", code, raw)
 	}
 	allEvents := f.events(t, f.scopedToken, turnID)
-	if !chatEventSeen(allEvents, "turn.completed") || toolCalls != 1 {
-		t.Fatalf("events=%+v toolCalls=%d", allEvents, toolCalls)
+	toolCalls := 0
+	for _, event := range allEvents {
+		if event.Type == "tool.started" {
+			toolCalls++
+		}
+	}
+	if modelCalls := len(f.fake.recorded()); !chatEventSeen(allEvents, "turn.completed") || toolCalls != 1 || modelCalls != 2 {
+		t.Fatalf("events=%+v toolCalls=%d modelCalls=%d", allEvents, toolCalls, modelCalls)
 	}
 	// Replay from after=first seq: must not re-run tools and must omit seq 1.
 	req, err := http.NewRequest(http.MethodGet, fmt.Sprintf("%s%s/turns/%s/events?after=%d", f.server.URL, chatAPI, turnID, allEvents[0].Seq), nil)
@@ -1201,8 +1252,8 @@ func TestChatModuleTurnLifecycle(t *testing.T) {
 	}
 	replayBody, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if !strings.Contains(string(replayBody), `"turn.completed"`) || toolCalls != 1 {
-		t.Fatalf("replay failed or reran tool: toolCalls=%d body=%s", toolCalls, replayBody)
+	if modelCalls := len(f.fake.recorded()); !strings.Contains(string(replayBody), `"turn.completed"`) || modelCalls != 2 {
+		t.Fatalf("replay failed or called the model again: modelCalls=%d body=%s", modelCalls, replayBody)
 	}
 
 	code, raw = f.do(t, f.scopedToken, http.MethodGet, chatAPI+"/conversations/"+conv, nil)

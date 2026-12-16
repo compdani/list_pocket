@@ -6,8 +6,15 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"time"
+
+	"ganigeorgiev.com/pocketbase/dbx"
+	pbcore "ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/hook"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
 
 	pbmcp "github.com/compdani/pocketbase-mcp"
 	pbadapter "github.com/compdani/pocketbase-mcp/adapters/pocketbase"
@@ -96,8 +103,34 @@ func (a *App) enableChat(srv *pbadapter.Server) error {
 	if err != nil {
 		return err
 	}
+	a.pb.OnRecordCreate(pbadapter.DefaultChatCollectionPrefix + "Messages").Bind(&hook.Handler[*pbcore.RecordEvent]{
+		Id:   "lp_chat_message_order",
+		Func: orderChatMessage,
+	})
 	store.cacheOnly.Store(false)
 	return nil
+}
+
+// The adapter sorts history by (createdAt, random ID) at millisecond precision.
+// A result sorted before its assistant call is discarded by the runner, which
+// can repeat the tool. Use the append transaction and the conversation index
+// to advance only colliding or backwards timestamps, including across turns.
+func orderChatMessage(e *pbcore.RecordEvent) error {
+	var last types.DateTime
+	err := e.App.RecordQuery(e.Record.Collection()).
+		Select("createdAt").
+		Where(dbx.HashExp{
+			"ownerKey":     e.Record.GetString("ownerKey"),
+			"conversation": e.Record.GetString("conversation"),
+		}).
+		OrderBy("createdAt DESC").Limit(1).Row(&last)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if err == nil && !e.Record.GetDateTime("createdAt").Time().After(last.Time()) {
+		e.Record.Set("createdAt", last.Time().Add(time.Millisecond))
+	}
+	return e.Next()
 }
 
 // chatTurnSetup gives a turn the same prompt, tools and limits the matching
