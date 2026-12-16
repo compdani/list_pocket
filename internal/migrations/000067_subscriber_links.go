@@ -17,12 +17,18 @@ func init() {
   )`).Execute(); err != nil {
 			return err
 		}
-		key := make([]byte, 32)
-		if _, err := rand.Read(key); err != nil {
-			return err
-		}
-		_, err := app.DB().NewQuery(`INSERT OR IGNORE INTO subscriber_link_keys(id,secret,deadline)
-   SELECT 1,{:secret},CASE WHEN EXISTS(SELECT 1 FROM subscribers) THEN unixepoch('+90 days') ELSE 0 END`).Bind(map[string]any{"secret": hex.EncodeToString(key)}).Execute()
-		return err
+		return ensureSubscriberLinkKey(app)
 	}, nil)
+}
+
+func ensureSubscriberLinkKey(app core.App) error {
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return err
+	}
+	_, err := app.DB().NewQuery(`INSERT INTO subscriber_link_keys(id, secret, deadline)
+		VALUES (1, {:secret}, CASE WHEN EXISTS(SELECT 1 FROM subscribers)
+			THEN unixepoch('now', '+90 days') ELSE 0 END)
+		ON CONFLICT(id) DO NOTHING`).Bind(map[string]any{"secret": hex.EncodeToString(key)}).Execute()
+	return err
 }
