@@ -102,3 +102,45 @@ func mustTestI18n(t *testing.T) *i18n.I18n {
 	}
 	return lang
 }
+
+// SQLite 3.54+ drops the JSON subtype across a scalar subquery, which made
+// json_object embed campaigns.by_status as a string instead of an object.
+func TestDashboardCountsByStatusIsObject(t *testing.T) {
+	db, err := sqlx.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if _, err := db.Exec(`
+CREATE TABLE subscribers (id TEXT PRIMARY KEY, status TEXT);
+CREATE TABLE subscriber_lists (subscriber_id TEXT, list_id TEXT, status TEXT);
+CREATE TABLE lists (id TEXT PRIMARY KEY, type TEXT, optin TEXT);
+CREATE TABLE campaigns (id TEXT PRIMARY KEY, status TEXT, sent INTEGER);
+CREATE TABLE campaign_unsubscribes (id TEXT PRIMARY KEY);
+INSERT INTO campaigns VALUES ('a','draft',0),('b','draft',0),('c','finished',5);
+`); err != nil {
+		t.Fatal(err)
+	}
+	c := New(&Opt{
+		DB:   pbdb.NewFromSQLX(db),
+		I18n: mustTestI18n(t),
+		Log:  log.New(io.Discard, "", 0),
+	}, &Hooks{})
+
+	raw, err := c.GetDashboardCounts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Campaigns struct {
+			Total    int            `json:"total"`
+			ByStatus map[string]int `json:"by_status"`
+		} `json:"campaigns"`
+	}
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("decode %s: %v", raw, err)
+	}
+	if got.Campaigns.Total != 3 || got.Campaigns.ByStatus["draft"] != 2 || got.Campaigns.ByStatus["finished"] != 1 {
+		t.Fatalf("unexpected campaign counts: %s", raw)
+	}
+}

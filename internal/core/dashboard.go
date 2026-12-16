@@ -209,7 +209,9 @@ func (c *Core) getDashboardCountsSQLite() (types.JSONText, error) {
 		),
 		'campaigns', json_object(
 			'total', COALESCE((SELECT COUNT(*) FROM campaigns), 0),
-			'by_status', COALESCE((SELECT json_group_object(status, num) FROM campaign_statuses), '{}')
+			-- json() restores the JSON subtype, which SQLite 3.54+ drops across a
+			-- scalar subquery; without it by_status is embedded as a string.
+			'by_status', json(COALESCE((SELECT json_group_object(status, num) FROM campaign_statuses), '{}'))
 		),
 		'unsubscribes', COALESCE((SELECT COUNT(*) FROM campaign_unsubscribes), 0),
 		'messages', COALESCE((SELECT SUM(sent) FROM campaigns), 0)
