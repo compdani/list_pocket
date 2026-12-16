@@ -8,7 +8,9 @@ Maintained by Danilo Urrutia.
 
 A single Go binary plus a Vue 3 admin UI. Persistence, auth, and file storage are [PocketBase](https://pocketbase.io) (SQLite under `pb_data/`). There is no external database server.
 
-The Go server uses PocketBase v0.41.1 from `ganigeorgiev.com/pocketbase/pocketbase`.
+The Go server uses PocketBase v0.43.0 from `ganigeorgiev.com/pocketbase/pocketbase`,
+resolved through a `replace` to the [compdani/PocketBase](https://github.com/compdani/PocketBase) fork v0.1.0
+(required by pocketbase-mcp v0.3.0).
 Its companion `dbx` and validation modules also use the new host. The Docker image
 builds this application from source; it does not download a prebuilt PocketBase executable.
 

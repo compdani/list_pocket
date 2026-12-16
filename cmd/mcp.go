@@ -26,7 +26,7 @@ and never retry a write that failed because it may already have applied.`
 
 // assistantToolTimeout bounds one tool call and the approval that can precede it.
 // MCP uses Config.MaxToolTimeout. Chat uses ChatOptions.ToolTimeout, and an
-// approved change runs inside the decision request. v0.1.8 refuses a
+// approved change runs inside the decision request. pocketbase-mcp refuses a
 // DecisionTimeout longer than that chat tool timeout, so the two stay equal.
 const assistantToolTimeout = 5 * time.Minute
 
