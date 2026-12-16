@@ -1,13 +1,7 @@
 <template>
   <section class="roles">
-    <header class="page-header">
-      <div class="header-content">
-        <h1 class="text-h5">
-          {{ $t(isUser ? 'users.userRoles' : 'users.listRoles') }}
-          <span v-if="!isNaN(roles.length)">({{ roles.length }})</span>
-        </h1>
-      </div>
-      <div class="header-actions">
+    <page-header :title="$t(isUser ? 'users.userRoles' : 'users.listRoles')" :count="roles.length">
+      <template #actions>
         <v-btn
           v-if="$can('roles:manage')"
           color="primary"
@@ -16,14 +10,15 @@
           data-cy="btn-new"
           @click="showNewForm"
         >
-          {{ $t('globals.buttons.new') }}
+          {{ $t(isUser ? 'users.newUserRole' : 'users.newListRole') }}
         </v-btn>
-      </div>
-    </header>
+      </template>
+    </page-header>
 
     <v-data-table
       :headers="tableHeaders"
       :items="roles"
+      :hide-default-footer="!roles.length"
       :loading="isLoading"
       class="admin-data-table roles-table"
       item-value="id"
@@ -134,12 +129,14 @@
 </template>
 
 <script>
+import PageHeader from '../components/PageHeader.vue';
 import { mapState } from 'vuex';
 import EmptyPlaceholder from '../components/EmptyPlaceholder.vue';
 import RoleForm from './RoleForm.vue';
 
 export default {
   components: {
+    PageHeader,
     EmptyPlaceholder,
     RoleForm,
   },
@@ -306,13 +303,5 @@ export default {
 .role-dialog-frame {
   max-width: min(980px, calc(100vw - 32px));
   width: 100%;
-}
-
-@media (max-width: 959px) {
-  .page-header {
-    align-items: stretch;
-    flex-direction: column;
-    gap: 16px;
-  }
 }
 </style>

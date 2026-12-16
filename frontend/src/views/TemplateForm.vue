@@ -2,30 +2,23 @@
   <v-form @submit.prevent="onSubmit">
     <div class="admin-dialog-card modal-card content template-dialog-card">
       <header class="admin-dialog-head modal-card-head">
-        <div class="dialog-meta-row">
+        <div class="dialog-identity">
+          <h4 class="dialog-title">{{ isEditing ? data.name : $t('templates.newTemplate') }}</h4>
           <p v-if="isEditing" class="entity-meta has-text-grey is-size-7">
             {{ $t('globals.fields.id') }}:
             <span data-cy="id"><copy-text :text="`${data.id}`" /></span>
           </p>
-
-          <v-btn
-            type="button"
-            color="primary"
-            variant="tonal"
-            prepend-icon="mdi-file-find-outline"
-            class="preview-button"
-            @click="onTogglePreview"
-          >
-            {{ $t('templates.preview') }} (F9)
-          </v-btn>
         </div>
-
-        <h4 v-if="isEditing" class="dialog-title">
-          {{ data.name }}
-        </h4>
-        <h4 v-else class="dialog-title">
-          {{ $t('templates.newTemplate') }}
-        </h4>
+        <v-btn
+          type="button"
+          color="primary"
+          variant="tonal"
+          prepend-icon="mdi-file-find-outline"
+          class="preview-button"
+          @click="onTogglePreview"
+        >
+          {{ $t('templates.preview') }} (F9)
+        </v-btn>
       </header>
 
       <section class="admin-dialog-body modal-card-body template-dialog-body">
@@ -180,7 +173,7 @@
           <template v-if="isSmsTemplate">
             {{ $t('templates.smsPlaceholderHelp') }}
           </template>
-          <a target="_blank" rel="noopener noreferrer" :href="$docsUrl('templating/')">
+          <a class="ms-1" target="_blank" rel="noopener noreferrer" :href="$docsUrl('templating/')">
             {{ $t('globals.buttons.learnMore') }}
           </a>
         </p>
@@ -620,23 +613,21 @@ export default {
 }
 
 .admin-dialog-head {
-  background: linear-gradient(180deg, rgb(var(--v-theme-surface)) 0%, rgb(var(--v-theme-surface-light)) 100%);
   border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-  display: block;
-  padding: 12px 20px;
-  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
 }
 
-.dialog-meta-row {
-  align-items: flex-start;
-  display: flex;
-  gap: 1rem;
-  justify-content: space-between;
-  margin-bottom: 8px;
+.dialog-identity {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .dialog-title {
-  margin: 8px 0 0;
+  margin: 0;
 }
 
 .template-dialog-body {
@@ -741,22 +732,13 @@ export default {
     min-height: 300px;
   }
 
-  .dialog-meta-row {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
   .admin-dialog-foot {
-    flex-direction: column-reverse;
+    flex-direction: row;
     padding: 12px 16px 16px;
   }
 
-  .preview-button {
-    width: 100%;
-  }
-
   .dialog-action {
-    width: 100%;
+    min-width: 0;
   }
 }
 </style>

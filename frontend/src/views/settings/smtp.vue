@@ -21,14 +21,14 @@
             </v-chip>
           </div>
           <div class="text-body-2 text-medium-emphasis mt-1">
-            {{ item.host || 'No host configured' }}<span v-if="item.port">:{{ item.port }}</span>
+            {{ item.host || 'No host configured' }}<span v-if="item.host && item.port">:{{ item.port }}</span>
           </div>
         </div>
 
         <div class="server-card__actions">
           <div class="toggle-field">
-            <div class="text-caption">{{ $t('globals.buttons.enabled') }}</div>
             <v-switch data-setting="smtp-enabled"
+              :aria-label="$t('globals.buttons.enabled') + ' · ' + (item.name || item.host || 'SMTP ' + (n + 1))"
               v-model="item.enabled"
               color="primary"
               hide-details
@@ -45,7 +45,7 @@
             prepend-icon="mdi-pencil-outline"
             @click="openEditor(n)"
           >
-            Edit
+            {{ $t('globals.buttons.edit') }}
           </v-btn>
 
           <v-btn
@@ -187,7 +187,7 @@
                 v-for="provider in providerTemplates"
                 :key="provider.key"
                 size="small"
-                variant="text"
+                variant="tonal"
                 @click="fillSettings(activeIndex, provider.key)"
               >
                 {{ provider.label }}
@@ -406,14 +406,9 @@
           </div>
         </v-card-text>
 
-        <v-divider />
-
-        <v-card-actions class="justify-space-between pa-4">
-          <v-btn variant="text" @click="closeEditor">
-            Close
-          </v-btn>
-          <v-btn color="primary" @click="closeEditor">
-            Done
+        <v-card-actions class="justify-end">
+          <v-btn color="primary" variant="flat" @click="closeEditor">
+            {{ $t('globals.buttons.close') }}
           </v-btn>
         </v-card-actions>
       </v-card>
@@ -653,6 +648,8 @@ export default {
 .server-card__title-row {
   align-items: center;
   display: flex;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   gap: 10px;
 }
 
@@ -678,11 +675,7 @@ export default {
 }
 
 .summary-item {
-  background: rgba(var(--v-theme-on-surface), 0.03);
-  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-  border-radius: 14px;
   min-width: 0;
-  padding: 12px 14px;
 }
 
 .summary-label {
@@ -735,7 +728,10 @@ export default {
   opacity: 0.65;
 }
 
+.quick-links .v-btn { min-height: 32px; }
+
 .quick-links {
+  margin-top: 12px;
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
@@ -747,14 +743,14 @@ export default {
 
 @media (max-width: 959px) {
   .server-card__header,
-  .server-card__actions,
   .test-panel {
     align-items: stretch;
     flex-direction: column;
   }
 
+  .server-card__actions { justify-content: flex-start; }
   .server-card__meta {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 </style>

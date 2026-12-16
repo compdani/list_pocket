@@ -52,6 +52,8 @@
             v-for="item in settingsTabs"
             :key="item.key"
             :value="item.key"
+            :prepend-icon="item.icon || 'mdi-puzzle-outline'"
+            hide-slider
           >
             {{ item.label }}
           </v-tab>
@@ -492,17 +494,17 @@ export default {
 
     settingsTabs() {
       return [
-        { key: 'general', label: this.$t('settings.general.name') },
-        { key: 'performance', label: this.$t('settings.performance.name') },
-        { key: 'privacy', label: this.$t('settings.privacy.name') },
-        { key: 'security', label: this.$t('settings.security.name') },
-        { key: 'smtp', label: this.$t('settings.smtp.name') },
-        { key: 'textMessaging', label: this.$t('settings.textMessaging.name') },
-        { key: 'whatsapp', label: this.$t('settings.whatsapp.name') },
-        { key: 'ai', label: this.$t('settings.ai.name') },
-        { key: 'bounces', label: this.$t('settings.bounces.name') },
-        { key: 'messengers', label: this.$t('settings.messengers.name') },
-        { key: 'appearance', label: this.$t('settings.appearance.name') },
+        { key: 'general', icon: 'mdi-cog-outline', label: this.$t('settings.general.name') },
+        { key: 'performance', icon: 'mdi-speedometer', label: this.$t('settings.performance.name') },
+        { key: 'privacy', icon: 'mdi-shield-account-outline', label: this.$t('settings.privacy.name') },
+        { key: 'security', icon: 'mdi-shield-check-outline', label: this.$t('settings.security.name') },
+        { key: 'smtp', icon: 'mdi-email-fast-outline', label: this.$t('settings.smtp.name') },
+        { key: 'textMessaging', icon: 'mdi-cellphone-message', label: this.$t('settings.textMessaging.name') },
+        { key: 'whatsapp', icon: 'mdi-whatsapp', label: this.$t('settings.whatsapp.name') },
+        { key: 'ai', icon: 'mdi-creation-outline', label: this.$t('settings.ai.name') },
+        { key: 'bounces', icon: 'mdi-email-outline', label: this.$t('settings.bounces.name') },
+        { key: 'messengers', icon: 'mdi-forum-outline', label: this.$t('settings.messengers.name') },
+        { key: 'appearance', icon: 'mdi-theme-light-dark', label: this.$t('settings.appearance.name') },
         ...this.pluginTabs,
       ];
     },
@@ -591,29 +593,51 @@ export default {
 
 .settings-header {
   position: sticky;
-  top: 64px;
+  top: var(--v-layout-top, 56px);
   z-index: 5;
-  background: rgb(var(--v-theme-surface-light));
-  padding-block: 12px;
+  background: rgb(var(--v-theme-background));
+  padding-block: 10px;
   align-items: center;
   display: flex;
   gap: 16px;
   justify-content: space-between;
-  margin-bottom: 24px;
+  margin-bottom: 10px;
 }
 
 .settings-shell {
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr);
-  overflow: hidden;
+  grid-template-columns: 216px minmax(0, 1fr);
+  border-radius: 14px;
+  overflow: visible;
 }
 
 .settings-tabs {
-  padding: 12px;
+  position: sticky;
+  top: calc(var(--v-layout-top, 56px) + 88px);
+  align-self: start;
+  max-height: calc(100dvh - var(--v-layout-top, 56px) - 104px);
+  padding: 10px;
+  border-start-start-radius: inherit;
+  background: rgba(var(--v-theme-on-surface), .018);
   border-inline-end: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
 }
 
-.settings-tabs :deep(.v-tab) { justify-content: flex-start; border-radius: 8px; font-size: 0.8125rem; }
+.settings-tabs :deep(.v-tab) {
+  justify-content: flex-start;
+  border-radius: 8px;
+  padding-inline: 14px;
+  height: auto;
+  min-height: 42px;
+  white-space: normal;
+  text-align: start;
+  font-size: .875rem;
+}
+.settings-tabs :deep(.v-tab--selected) {
+  background: rgba(var(--v-theme-primary), .1);
+  font-weight: 600;
+}
+.settings-tabs :deep(.v-btn__content) { flex: 1; justify-content: start; overflow-wrap: anywhere; }
+.settings-body { min-width: 0; }
 .settings-shell--mobile { grid-template-columns: minmax(0, 1fr); }
 .settings-picker { margin: 16px 16px 0; }
 
@@ -622,7 +646,7 @@ export default {
 }
 
 :deep(.v-window-item) {
-  padding-top: 12px;
+  padding-top: 6px;
 }
 
 @media (max-width: 768px) {

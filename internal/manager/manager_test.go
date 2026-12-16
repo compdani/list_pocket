@@ -673,3 +673,26 @@ func TestEditorPersonalizedLinkAndConditionalRow(t *testing.T) {
 		}
 	}
 }
+
+type missingLedgerStore struct{ testStore }
+
+func (missingLedgerStore) GetCampaignLedgerMessageID(int, string) (string, error) {
+	return "", errors.New("missing delivery ledger")
+}
+
+func TestPreviewSubscriberDoesNotNeedDeliveryLedger(t *testing.T) {
+	m := New(Config{}, missingLedgerStore{}, nil, log.New(io.Discard, "", 0))
+	c := models.Campaign{Subject: "Preview", FromEmail: "sender@example.org", Body: "Hello {{ .Subscriber.Name }}"}
+	if err := c.CompileTemplate(m.TemplateFuncs(&c)); err != nil {
+		t.Fatal(err)
+	}
+	sub := models.Subscriber{Base: models.Base{RecordID: models.PreviewTrackingRecordID}, Name: "Demo"}
+	msg, err := m.NewCampaignMessage(&c, sub)
+	if err != nil || string(msg.Body()) != "Hello Demo" {
+		t.Fatalf("preview body %q, err %v", msg.Body(), err)
+	}
+	sub.RecordID = "realrecipient01"
+	if _, err := m.NewCampaignMessage(&c, sub); err == nil {
+		t.Fatal("real recipient skipped ledger lookup")
+	}
+}

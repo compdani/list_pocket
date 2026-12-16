@@ -21,9 +21,10 @@
           variant="flat"
           class="text-none"
           @click.stop.prevent="showNewForm"
+          prepend-icon="mdi-plus"
           data-cy="btn-new"
         >
-          {{ $t('globals.buttons.new') }}
+          {{ $t('lists.newList') }}
         </v-btn>
       </template>
     </page-header>
@@ -71,7 +72,7 @@
         :model-value="bulk.checked"
         :empty-icon="'mdi-format-list-bulleted-square'"
         :empty-label="$t('globals.messages.emptyState')"
-        :empty-action-label="$can('lists:manage_all') ? $t('globals.buttons.new') : ''"
+        :empty-action-label="$can('lists:manage_all') ? $t('lists.newList') : ''"
         class="admin-data-table lists-table"
         item-value="id"
         return-object
@@ -161,7 +162,7 @@
             v-if="!loading.listsFull"
             icon="mdi-format-list-bulleted-square"
             :label="$t('globals.messages.emptyState')"
-            :action-label="$can('lists:manage_all') ? $t('globals.buttons.new') : ''"
+            :action-label="$can('lists:manage_all') ? $t('lists.newList') : ''"
             @action="showNewForm"
           />
         </template>

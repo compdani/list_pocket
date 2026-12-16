@@ -137,8 +137,8 @@
 
     <section v-show="activeTab === 'campaign'">
       <v-row>
-        <v-col cols="12" :lg="canSend ? 8 : 12">
-          <v-form class="campaign-form-panel" @submit.prevent="() => onSubmit(isNew ? 'create' : 'update')">
+        <v-col cols="12" :lg="canSend && !isNew ? 8 : 12">
+          <v-form class="campaign-form-panel" :class="{ 'campaign-form-panel--new': isNew }" @submit.prevent="() => onSubmit(isNew ? 'create' : 'update')">
             <h2 class="text-subtitle-1 font-weight-semibold mb-4">{{ $t('globals.terms.campaign') }}</h2>
             <v-text-field hide-details="auto"
               ref="focus"
@@ -533,7 +533,7 @@
           </v-form>
         </v-col>
 
-        <v-col v-if="canSend" cols="12" lg="4">
+        <v-col v-if="canSend && !isNew" cols="12" lg="4">
           <v-card variant="outlined">
             <v-card-title class="text-subtitle-1">
               {{ $t('campaigns.sendTest') }}
@@ -542,7 +542,6 @@
               <v-textarea hide-details="auto"
                 v-model="testEmailsInput"
                 :aria-label="$t('campaigns.testEmails')"
-                :disabled="isNew"
                 :placeholder="testRecipientHelp"
                 rows="3"
                 auto-grow
@@ -554,7 +553,7 @@
               <v-btn
                 type="button"
                 color="primary"
-                :disabled="loading.campaigns || isNew"
+                :disabled="loading.campaigns"
                 :loading="loading.campaigns"
                 class="mt-4"
                 @click="onSubmit('test')"
@@ -1945,9 +1944,13 @@ export default {
   padding: 24px;
 }
 
-.campaign-header {
-  border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-  padding-bottom: 16px;
+.campaign-form-panel--new {
+  max-width: 960px;
+}
+
+@media (max-width: 600px) {
+  .campaign-form-panel { padding: 16px; }
+  .campaign-tabs :deep(.v-tab) { padding-inline: 12px; }
 }
 
 .action-btn {

@@ -10,7 +10,7 @@
           prepend-icon="mdi-plus"
           data-cy="btn-new"
         >
-          {{ $t('globals.buttons.new') }}
+          {{ $t('campaigns.newCampaign') }}
         </v-btn>
         <v-btn
           v-if="$can('campaigns:manage', 'campaigns:manage_all') && hasQuoMessenger"
@@ -387,7 +387,7 @@
           v-if="!loading.campaigns"
           icon="mdi-rocket-launch-outline"
           :label="$t('globals.messages.emptyState')"
-          :action-label="$can('campaigns:manage', 'campaigns:manage_all') ? $t('globals.buttons.new') : ''"
+          :action-label="$can('campaigns:manage', 'campaigns:manage_all') ? $t('campaigns.newCampaign') : ''"
           :action-to="$can('campaigns:manage', 'campaigns:manage_all') ? { name: 'campaign', params: { id: 'new' } } : null"
         />
       </template>

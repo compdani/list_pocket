@@ -2,6 +2,8 @@
 // Only icons listed here are bundled. Add new ones when you use them; the
 // icon-map unit test fails if a `mdi-*` name in src/ is missing.
 import {
+  mdiCellphone,
+  mdiMonitor,
   mdiArrowUp,
   mdiStop,
   mdiImagePlusOutline,
@@ -258,6 +260,8 @@ export default {
   'mdi-content-paste': mdiContentPaste,
   'mdi-chevron-left': mdiChevronLeft,
   'mdi-chevron-right': mdiChevronRight,
+  'mdi-cellphone': mdiCellphone,
+  'mdi-monitor': mdiMonitor,
   'mdi-arrow-up': mdiArrowUp,
   'mdi-stop': mdiStop,
   'mdi-image-plus-outline': mdiImagePlusOutline,

@@ -42,7 +42,7 @@ func (m *Manager) NewCampaignMessage(c *models.Campaign, s models.Subscriber) (C
 		}
 	} else if id := strings.Trim(strings.TrimSpace(s.LedgerMessageID), "<>"); id != "" {
 		msg.messageID = id
-	} else if m.store != nil && strings.TrimSpace(s.RecordID) != "" {
+	} else if m.store != nil && s.RecordID != models.PreviewTrackingRecordID && strings.TrimSpace(s.RecordID) != "" {
 		// Older ledgers may need a deterministic message ID written on first use.
 		messageID, err := m.store.GetCampaignLedgerMessageID(c.ID, s.RecordID)
 		if err != nil {

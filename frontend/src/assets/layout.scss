@@ -206,3 +206,132 @@
 @media (max-width: 600px) {
   .app-shell .admin-data-table .v-btn--icon { width: 44px; height: 44px; }
 }
+
+/* Shared Vuetify surfaces. Menus and dialogs render in the overlay container. */
+:is(.app-shell, .auth-layout, .v-overlay, .app-drawer) {
+  .v-field--variant-outlined, .v-field--variant-solo-filled {
+    border-radius: 10px;
+  }
+
+  .v-field--variant-outlined:not(.v-field--error, .v-field--focused) .v-field__outline {
+    --v-field-border-opacity: .32;
+  }
+
+  .v-field--variant-outlined.v-field--focused {
+    box-shadow: 0 0 0 3px rgba(var(--v-theme-primary), .12);
+  }
+
+  .v-input:not(.v-input--disabled) {
+    --v-medium-emphasis-opacity: .78;
+  }
+
+  .v-input .v-messages__message {
+    line-height: 1.45;
+    font-size: .8125rem;
+    letter-spacing: normal;
+  }
+
+  .v-input .v-input__details {
+    padding-inline: 4px;
+  }
+
+  .v-btn--variant-outlined:not(.v-btn--active, .text-error, .text-primary) {
+    border-color: rgba(var(--v-theme-on-surface), .23);
+  }
+}
+
+.app-shell {
+  :is(.page-header, .dashboard-header, .settings-header, .campaign-header, .media-header, .profile-header, .logs-header, .import-header) h1 {
+    letter-spacing: -.025em !important;
+  }
+
+  :is(.page-header, .dashboard-header, .settings-header, .campaign-header, .media-header, .import-header) .v-btn:not(.v-btn--icon),
+  .empty-placeholder .v-btn {
+    min-height: 38px;
+    font-weight: 600;
+  }
+
+  :is(.query-input, .query-tags, .settings-search) .v-field--variant-outlined {
+    background: rgb(var(--v-theme-surface));
+  }
+
+  :is(.admin-data-table, .inbox-table) {
+    border-radius: 12px;
+
+    th {
+      font-size: .8125rem;
+      color: rgba(var(--v-theme-on-surface), .8);
+      letter-spacing: .01em;
+    }
+    tbody tr:hover { background: rgba(var(--v-theme-primary), .04); }
+  }
+}
+
+:is(.auth-layout, .app-shell .widgets, .app-shell .settings-section, .admin-dialog-body) a:not(.v-btn, .v-chip, .v-list-item) {
+  color: rgb(var(--v-theme-primary));
+  text-underline-offset: 3px;
+}
+
+.empty-placeholder .empty-icon {
+  width: 52px;
+  height: 52px;
+  padding: 11px;
+  border-radius: 16px;
+  background: rgba(var(--v-theme-primary), .09);
+}
+
+.v-menu > .v-overlay__content > .v-list {
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-radius: 12px;
+  padding: 6px;
+  box-shadow: 0 8px 32px rgba(8, 20, 36, .16), 0 2px 6px rgba(8, 20, 36, .06);
+
+  .v-list-item {
+    padding-inline: 12px;
+    border-radius: 7px;
+    min-height: 38px;
+  }
+  .v-list-item__prepend > .v-icon + .v-list-item__spacer { width: 12px; }
+  .v-list-item-title { font-size: .875rem; }
+}
+
+:is(.v-dialog, .admin-overlay) {
+  > .v-overlay__content > .v-card, .admin-dialog-card {
+    border-radius: 16px;
+    box-shadow: 0 20px 70px rgba(8, 20, 36, .24);
+  }
+  .admin-dialog-card .admin-dialog-head {
+    background: rgb(var(--v-theme-surface));
+  }
+  .admin-dialog-head .dialog-meta-row:empty { display: none; }
+  .admin-dialog-card .admin-dialog-foot,
+  > .v-overlay__content > .v-card > .v-card-actions {
+    background: rgb(var(--v-theme-surface));
+    border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+    padding: 14px 20px;
+    flex-wrap: wrap;
+    gap: 8px;
+    .v-btn { min-height: 38px; }
+  }
+  > .v-overlay__content > .v-card > .v-card-title {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.4;
+    letter-spacing: -.015em;
+    font-weight: 600;
+  }
+}
+
+@media (max-width: 600px) {
+  .v-dialog:not(.v-dialog--fullscreen) > .v-overlay__content {
+    margin: 12px;
+    max-width: calc(100% - 24px);
+    max-height: calc(100dvh - 24px);
+  }
+  .v-dialog .admin-dialog-card .admin-dialog-foot { padding: 12px; }
+  .app-shell .page-header .page-header-actions .v-btn:not(.v-btn--icon) { min-height: 42px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-shell .running-indicator { animation: none; }
+}

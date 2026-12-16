@@ -1,13 +1,7 @@
 <template>
   <section class="users">
-    <header class="page-header">
-      <div class="header-content">
-        <h1 class="text-h5">
-          {{ $t('globals.terms.users') }}
-          <span v-if="!isNaN(users.length)">({{ users.length }})</span>
-        </h1>
-      </div>
-      <div class="header-actions">
+    <page-header :title="$t('globals.terms.users')" :count="users.length">
+      <template #actions>
         <v-btn
           v-if="$can('users:manage')"
           color="primary"
@@ -16,37 +10,18 @@
           data-cy="btn-new"
           @click="showNewForm"
         >
-          {{ $t('globals.buttons.new') }}
+          {{ $t('users.newUser') }}
         </v-btn>
-      </div>
-    </header>
+      </template>
+    </page-header>
 
-    <v-card class="mb-4 query-card" elevation="0">
-      <v-card-text class="query-card-body">
-        <form class="query-form" @submit.prevent="getUsers">
-          <v-text-field
-            v-model="local.query" @update:model-value="local.page = 1"
-            class="query-input"
-            name="query"
-            :placeholder="$t('users.username')"
-            prepend-inner-icon="mdi-magnify"
-            variant="outlined"
-            density="comfortable"
-            hide-details
-            ref="query"
-            data-cy="query"
-          />
-          <v-btn
-            :aria-label="$t('globals.buttons.search')"
-            type="submit"
-            class="query-submit"
-            color="primary"
-            icon="mdi-magnify"
-            data-cy="btn-query"
-          />
-        </form>
-      </v-card-text>
-    </v-card>
+    <query-bar
+      v-model="local.query"
+      :placeholder="$t('users.username')"
+      :search-label="$t('globals.buttons.search')"
+      @update:model-value="local.page = 1"
+      @submit="getUsers"
+    />
 
     <v-data-table
       v-if="ready"
@@ -57,6 +32,7 @@
       @update:options="options"
       :headers="tableHeaders"
       :items="filteredUsers"
+      :hide-default-footer="!filteredUsers.length"
       :loading="loading.users"
       class="admin-data-table users-table"
       item-value="id"
@@ -184,6 +160,8 @@
 </template>
 
 <script>
+import QueryBar from '../components/QueryBar.vue';
+import PageHeader from '../components/PageHeader.vue';
 import EntityAvatar from '../components/EntityAvatar.vue';
 import { useLocalTable } from '../composables/useRouteQuery.mjs';
 import { mapState } from 'vuex';
@@ -193,6 +171,8 @@ import UserForm from './UserForm.vue';
 export default {
   setup() { return useLocalTable(['', 'username', 'email', 'createdAt', 'updatedAt', 'loggedinAt']); },
   components: {
+    PageHeader,
+    QueryBar,
     EntityAvatar,
     EmptyPlaceholder,
     UserForm,
@@ -312,25 +292,6 @@ export default {
   --users-surface-soft: rgb(var(--v-theme-surface-light));
 }
 
-.query-card {
-  border: 1px solid var(--users-border);
-  border-radius: 18px;
-  overflow: hidden;
-}
-
-.query-card-body {
-  padding: 18px 20px !important;
-}
-
-.query-form {
-  display: flex;
-  gap: 12px;
-}
-
-.query-input {
-  flex: 1 1 auto;
-}
-
 .users-table {
   border: 1px solid var(--users-border);
   border-radius: 16px;
@@ -375,17 +336,5 @@ export default {
 .user-dialog-frame {
   max-width: min(860px, calc(100vw - 32px));
   width: 100%;
-}
-
-@media (max-width: 959px) {
-  .page-header {
-    align-items: stretch;
-    flex-direction: column;
-    gap: 16px;
-  }
-
-  .query-form {
-    flex-direction: column;
-  }
 }
 </style>

@@ -2,30 +2,33 @@
   <v-dialog v-model="isVisible" @update:model-value="close" max-width="1100">
     <v-card class="preview-card">
       <v-card-title class="preview-title">
-        <span class="preview-title__text">{{ title }}</span>
+        <span class="preview-title__text" :title="title">{{ title || $t('campaigns.preview') }}</span>
+        <v-btn-toggle v-if="!previewError" v-model="phone" mandatory density="compact" color="primary" variant="text"
+          class="preview-width" :aria-label="$t('campaigns.preview')">
+          <v-btn :value="false" icon="mdi-monitor" :aria-label="$t('campaigns.preview') + ' · 900 px'"
+            :aria-pressed="!phone" title="900 px" data-cy="preview-wide" />
+          <v-btn :value="true" icon="mdi-cellphone" :aria-label="$t('campaigns.preview') + ' · 390 px'"
+            :aria-pressed="phone" title="390 px" data-cy="preview-phone" />
+        </v-btn-toggle>
+        <v-btn icon="mdi-close" variant="text" :aria-label="$t('globals.buttons.close')" @click="close" />
       </v-card-title>
       <v-card-text class="preview-content">
         <v-overlay v-if="isLoading" contained persistent>
           <v-progress-circular indeterminate />
         </v-overlay>
-        <div class="preview-stage">
+        <v-alert v-if="previewError" type="error" variant="tonal">{{ previewError }}</v-alert>
+        <div v-else-if="!isLoading" class="preview-stage" :class="{ 'preview-stage--phone': phone }">
           <iframe
             id="iframe"
             name="iframe"
             ref="iframe"
-            :title="title"
+            :title="title || $t('campaigns.preview')"
             :srcdoc="previewHTML"
-            @load="onLoaded"
             sandbox="allow-scripts"
             class="preview-iframe"
           />
         </div>
       </v-card-text>
-      <v-card-actions class="preview-actions">
-        <v-btn @click="close">
-          {{ $t('globals.buttons.close') }}
-        </v-btn>
-      </v-card-actions>
     </v-card>
   </v-dialog>
 </template>
@@ -61,9 +64,10 @@ export default {
 
   data() {
     return {
+      phone: false,
       isVisible: true,
       isLoading: true,
-      previewLoaded: false,
+      previewError: '',
       previewHTML: '',
     };
   },
@@ -74,16 +78,9 @@ export default {
       this.isVisible = false;
     },
 
-    // On iframe load, kill the spinner.
-    onLoaded() {
-      if (this.previewLoaded) {
-        this.isLoading = false;
-      }
-    },
-
     async loadPreview() {
       this.isLoading = true;
-      this.previewLoaded = false;
+      this.previewError = '';
 
       const { token } = pb.authStore;
       const options = {
@@ -123,25 +120,21 @@ export default {
           credentials: 'omit',
         });
         const html = await response.text();
-        this.previewHTML = response.ok
-          ? html
-          : `<pre>${this.escapeHTML(html || `${response.status} ${response.statusText}`)}</pre>`;
-
-        this.previewLoaded = true;
-        this.isLoading = false;
+        if (response.ok) {
+          this.previewHTML = html;
+        } else {
+          this.previewError = html || `${response.status} ${response.statusText}`;
+          try {
+            this.previewError = JSON.parse(html).message || this.previewError;
+          } catch {
+            // Some preview endpoints respond with plain text.
+          }
+        }
       } catch (err) {
-        const message = err && err.response ? JSON.stringify(err.response) : String(err);
-        this.previewHTML = `<pre>${this.escapeHTML(message)}</pre>`;
-        this.previewLoaded = true;
+        this.previewError = err.message || String(err);
+      } finally {
         this.isLoading = false;
       }
-    },
-
-    escapeHTML(value = '') {
-      return String(value)
-        .replaceAll('&', '&amp;')
-        .replaceAll('<', '&lt;')
-        .replaceAll('>', '&gt;');
     },
   },
 
@@ -173,71 +166,56 @@ export default {
 
 <style scoped>
 .preview-card {
-  border-radius: 20px;
+  display: flex;
+  flex-direction: column;
+  min-height: min(88dvh, 1100px, calc(100dvh - 48px));
   overflow: hidden;
 }
-
-.preview-title {
-  align-items: center;
-  background:
-    linear-gradient(180deg, rgba(var(--v-theme-surface), 1) 0%, rgba(var(--v-theme-surface), 0.96) 100%);
-  border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+.preview-card .preview-title {
   display: flex;
-  min-height: 68px;
-  padding: 0 24px;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 12px;
+  padding: 12px 16px 12px 22px;
+  border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
 }
-
 .preview-title__text {
+  flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-.preview-content {
-  background:
-    radial-gradient(circle at top, rgba(var(--v-theme-primary), 0.06), transparent 35%),
-    linear-gradient(180deg, rgb(var(--v-theme-surface-light)) 0%, rgb(var(--v-theme-surface-light)) 100%);
-  min-height: 70vh;
-  padding: 24px !important;
+.preview-width {
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+}
+.preview-card .preview-content {
+  background: rgb(var(--v-theme-background));
+  min-height: 0;
+  padding: 20px !important;
   position: relative;
 }
-
+.preview-width .v-btn { min-width: 40px; }
 .preview-stage {
-  align-items: flex-start;
+  position: absolute;
+  inset: 20px;
   display: flex;
   justify-content: center;
-  min-height: calc(70vh - 48px);
 }
-
 .preview-iframe {
-  background: #fff;
-  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-  border-radius: 18px;
-  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.12);
-  height: calc(70vh - 48px);
-  max-width: 900px;
+  background: white;
+  outline: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border: 0;
+  border-radius: 8px;
+  box-shadow: 0 3px 12px rgba(15, 23, 42, .06);
   width: 100%;
+  max-width: 900px;
+  min-width: 0;
 }
-
-.preview-actions {
-  border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-  justify-content: flex-end;
-  padding: 16px 20px;
-}
-
-@media (max-width: 959px) {
-  .preview-content {
-    min-height: 78vh;
-    padding: 12px !important;
-  }
-
-  .preview-stage {
-    min-height: calc(78vh - 24px);
-  }
-
-  .preview-iframe {
-    border-radius: 12px;
-    height: calc(78vh - 24px);
-  }
+.preview-stage--phone .preview-iframe { max-width: 390px; }
+@media (max-width: 500px) {
+  .preview-width { display: none; }
+  .preview-stage { inset: 0; }
+  .preview-card .preview-content { padding: 12px !important; }
+  .preview-iframe { border: none; border-radius: 0; }
 }
 </style>

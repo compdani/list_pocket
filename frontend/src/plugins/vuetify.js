@@ -51,11 +51,14 @@ export default createVuetify({
     themes: {
       light: {
         colors: {
-          primary: '#0f4c81',
-          secondary: '#557086',
-          background: '#f6f7fb',
+          primary: '#08735f',
+          secondary: '#526678',
+          background: '#f5f7f9',
           surface: '#ffffff',
-          'surface-light': '#f4f7fc',
+          'on-surface': '#182636',
+          'on-background': '#182636',
+          'surface-light': '#f1f4f7',
+          info: '#2867bd',
           error: '#b3261e',
           success: '#1b7f4a',
           warning: '#9a6700',
@@ -68,11 +71,13 @@ export default createVuetify({
       dark: {
         dark: true,
         colors: {
-          primary: '#8cb8e8',
+          primary: '#6cddbd',
           secondary: '#a3b6c6',
-          background: '#0f1318',
-          surface: '#171c23',
-          'surface-light': '#212833',
+          background: '#101418',
+          surface: '#191f25',
+          'on-surface': '#edf2f6',
+          'on-background': '#edf2f6',
+          'surface-light': '#222a32',
           error: '#ffb4ab',
           success: '#7dd3a0',
           warning: '#f0c060',
@@ -89,7 +94,7 @@ export default createVuetify({
       density: 'comfortable',
     },
     VCard: {
-      rounded: 'xl',
+      rounded: 'lg',
       elevation: 0,
     },
     VBtn: {

@@ -85,7 +85,7 @@ const pageCount = computed(() => {
 }
 
 .table-wrap :deep(.admin-data-table :is(th, td)) {
-  padding: 7px 8px;
+  padding: 12px 10px;
   vertical-align: middle;
   overflow-wrap: anywhere;
   white-space: normal;

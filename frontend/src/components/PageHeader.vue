@@ -5,9 +5,9 @@
         <slot name="title">{{ title }}</slot>
         <span
           v-if="count != null && !Number.isNaN(Number(count))"
-          class="text-medium-emphasis"
+          class="page-count"
         >
-          (<slot name="count">{{ count }}</slot>)
+          <slot name="count">{{ count }}</slot>
         </span>
       </h1>
       <div v-if="$slots.subtitle" class="text-body-2 text-medium-emphasis mt-2">
@@ -28,6 +28,19 @@ defineProps({
 </script>
 
 <style scoped>
+.page-count {
+  display: inline-block;
+  vertical-align: middle;
+  margin-inline-start: 4px;
+  padding: 2px 9px;
+  border-radius: 8px;
+  background: rgba(var(--v-theme-primary), .1);
+  color: rgb(var(--v-theme-primary));
+  font-size: .875rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: normal;
+}
+
 .page-header {
   align-items: flex-start;
   display: flex;

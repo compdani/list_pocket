@@ -14,7 +14,7 @@
         :rail-width="72"
         :temporary="isMobile"
         :permanent="!isMobile"
-        width="264"
+        width="244"
         color="surface"
         border="end"
         id="app-navigation"
@@ -93,8 +93,8 @@
               </v-btn>
             </template>
 
-            <v-list width="300">
-              <v-list-item :title="profile.username" :subtitle="profile.name" />
+            <v-list width="300" class="account-options">
+              <v-list-item :title="profile.username" :subtitle="profile.name !== profile.username ? profile.name : undefined" />
               <v-divider />
               <v-list-item prepend-icon="mdi-account-outline" @click="goToUserProfile">
                 <v-list-item-title>{{ $t('users.profile') }}</v-list-item-title>
@@ -102,6 +102,7 @@
               <v-list-item :title="$t('users.theme')" prepend-icon="mdi-theme-light-dark">
                 <template #append>
                   <v-btn-toggle
+                    class="account-theme"
                     :model-value="themeChoice"
                     mandatory
                     density="compact"
@@ -514,13 +515,13 @@ export default {
 
 .app-drawer-brand {
   flex-shrink: 0;
-  padding: 8px 8px 16px;
+  padding: 0 8px 18px;
 }
 
 .app-drawer-toggle {
   position: absolute;
   inset-inline-end: -12px;
-  top: 80px;
+  top: 16px;
   font-size: 14px;
   z-index: 1;
   border: 1px solid rgba(var(--v-theme-on-surface), 0.12);
@@ -540,7 +541,7 @@ export default {
 }
 
 .app-brand-link img.full {
-  height: 26px;
+  height: 25px;
 }
 
 .app-brand-link img.favicon {
@@ -563,16 +564,22 @@ export default {
 }
 
 .app-bar {
-  backdrop-filter: blur(14px);
+  padding-inline-end: 8px;
 }
 
 .app-title {
+  font-size: 1rem;
   font-weight: 600;
   color: rgb(var(--v-theme-on-surface));
 }
 
 .app-user-trigger {
   text-transform: none;
+}
+
+.account-options .account-theme .v-btn {
+  min-width: 36px;
+  height: 36px;
 }
 
 .app-user-menu {
@@ -586,7 +593,7 @@ export default {
 }
 
 .app-main {
-  background: linear-gradient(180deg, rgb(var(--v-theme-surface-light)) 0%, rgb(var(--v-theme-surface-light)) 100%);
+  background: rgb(var(--v-theme-background));
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -601,7 +608,7 @@ export default {
 }
 
 .app-shell {
-  --v-medium-emphasis-opacity: 0.74;
+  --v-medium-emphasis-opacity: 0.76;
   padding: 24px;
   width: 100%;
 }

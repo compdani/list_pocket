@@ -74,12 +74,17 @@ defineEmits(['update:modelValue', 'submit']);
 
 @media (max-width: 960px) {
   .query-main-row {
-    align-items: stretch;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px;
   }
 
   .query-submit {
-    width: 100%;
+    grid-area: 1 / 2;
+    width: 44px;
+  }
+
+  .query-main-row > :not(.query-input, .query-submit) {
+    grid-column: 1 / -1;
   }
 
   :deep(.query-tags) {

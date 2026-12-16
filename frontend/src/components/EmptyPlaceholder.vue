@@ -1,12 +1,12 @@
 <template>
-  <v-container class="d-flex align-center justify-center flex-column py-12">
+  <v-container class="empty-placeholder d-flex align-center justify-center flex-column py-12">
     <v-icon
       :icon="icon || 'mdi-inbox-outline'"
       size="x-large"
-      class="mb-4"
-      color="medium-emphasis"
+      class="empty-icon mb-4"
+      color="primary"
     />
-    <p class="text-center text-medium-emphasis mb-0">
+    <p class="text-center font-weight-semibold mb-0">
       {{ label || $t('globals.messages.emptyState') }}
     </p>
     <p v-if="hint" class="text-center text-medium-emphasis text-body-2 mt-2 mb-0">

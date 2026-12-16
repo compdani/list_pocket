@@ -1,11 +1,9 @@
 <template>
   <section class="auth-layout">
-    <div class="auth-backdrop" />
     <v-container class="auth-container d-flex align-center justify-center">
       <v-card class="auth-card" elevation="0">
         <div class="auth-brand">
           <img :src="logo" alt="listpocket" class="auth-logo" />
-          <p class="auth-kicker">Admin</p>
           <h1>{{ title }}</h1>
           <p v-if="description" class="auth-description">{{ description }}</p>
         </div>
@@ -42,23 +40,8 @@ defineProps({
   position: relative;
   min-height: 100dvh;
   overflow: hidden;
-  background:
-    radial-gradient(circle at top left, rgba(var(--v-theme-primary), 0.18), transparent 28rem),
-    linear-gradient(135deg, rgb(var(--v-theme-surface-light)) 0%, rgb(var(--v-theme-surface-light)) 45%, rgb(var(--v-theme-surface-light)) 100%);
-}
-
-.auth-backdrop {
-  position: absolute;
-  inset: 0;
-  background:
-    linear-gradient(120deg, rgba(var(--v-theme-surface), 0.72), rgba(var(--v-theme-surface), 0.35)),
-    repeating-linear-gradient(
-      -45deg,
-      rgba(var(--v-theme-primary), 0.03),
-      rgba(var(--v-theme-primary), 0.03) 18px,
-      transparent 18px,
-      transparent 36px
-    );
+  background: radial-gradient(ellipse at top, rgba(var(--v-theme-primary), .09), transparent 65%),
+    rgb(var(--v-theme-background));
 }
 
 .auth-container {
@@ -81,17 +64,8 @@ defineProps({
 }
 
 .auth-logo {
-  height: 28px;
+  height: 30px;
   margin-bottom: 18px;
-}
-
-.auth-kicker {
-  margin: 0 0 6px;
-  font-size: 0.78rem;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: rgba(var(--v-theme-on-surface), 0.62);
 }
 
 .auth-brand h1 {

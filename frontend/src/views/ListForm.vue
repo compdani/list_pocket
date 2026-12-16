@@ -91,7 +91,7 @@
           class="mb-2"
         />
 
-        <v-card class="settings-box mt-2" variant="tonal">
+        <v-card class="settings-box mt-2" variant="outlined">
           <v-card-text class="pa-4">
             <v-checkbox
               v-model="isArchived"

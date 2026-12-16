@@ -12,6 +12,18 @@ export default defineConfig(({ _, mode }) => {
   const apiTarget = env.LISTPOCKET_API_URL || 'http://127.0.0.1:9000';
   return {
     plugins: [
+      // Login can return /admin. Match Go's canonical redirect before Vite
+      // rejects a path missing its configured base's trailing slash.
+      {
+        name: 'admin-base-redirect',
+        configureServer(server) {
+          server.middlewares.use((req, res, next) => {
+            if (!/^\/admin(?:\?|$)/.test(req.url)) return next();
+            res.writeHead(302, { Location: req.url.replace('/admin', '/admin/') });
+            res.end();
+          });
+        },
+      },
       // The agent panel is a framework-free custom element (the agent-panel package).
       vue({ template: { compilerOptions: { isCustomElement: (tag) => ['agent-panel', 'agent-page', 'lp-agent-panel', 'lp-agent-page'].includes(tag) } } }),
       vuetify({ autoImport: true, styles: { configFile: 'src/styles/settings.scss' } }),

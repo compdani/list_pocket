@@ -176,3 +176,33 @@ it('renames an existing personalized link and keeps one tracking marker', () => 
   first().find('.rte-content a').should('have.text','Renamed').and('have.attr','title','Details');
   cy.window().its('changes').should(changes => expect(changes.at(-1)).to.include('https://example.org/{{ .Subscriber.UUID }}@TrackLink"'));
 });
+
+it('resizes one sandboxed template preview without reloading the message', () => {
+  cy.viewport(1366, 800);
+  cy.intercept('POST', '**/mailapi/templates/preview', {
+    headers: { 'content-type': 'text/html' },
+    body: '<h1>Newsletter</h1><script>const report=()=>parent.postMessage({heading:document.querySelector("h1").textContent,width:innerWidth},"*");onresize=report;report()</script>',
+  }).as('preview');
+  visit('template');
+  cy.window().then(w => {
+    w.addEventListener('message', e => {
+      if (e.data?.heading === 'Newsletter') w.previewWidth = e.data.width;
+    });
+  });
+  cy.get('.preview-button').click();
+  cy.get('.preview-iframe').should('have.attr', 'sandbox', 'allow-scripts');
+  cy.window().its('previewWidth').should('eq', 900);
+  cy.get('[data-cy=preview-phone]').click();
+  cy.window().its('previewWidth').should('eq', 390);
+  cy.get('[data-cy=preview-wide]').click();
+  cy.window().its('previewWidth').should('eq', 900);
+  cy.get('@preview.all').should('have.length', 1);
+});
+
+it('shows a failed preview as a readable alert', () => {
+  cy.intercept('POST', '**/mailapi/templates/preview', { statusCode: 400, body: { message: 'Missing content placeholder' } });
+  visit('template');
+  cy.get('.preview-button').click();
+  cy.get('.preview-card .v-alert').should('contain', 'Missing content placeholder');
+  cy.get('.preview-iframe').should('not.exist');
+});

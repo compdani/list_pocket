@@ -380,12 +380,14 @@ function onItemClick() {
 
 .side-nav-search {
   flex-shrink: 0;
-  padding: 0 4px 10px;
+  padding: 0 0 12px;
 }
 
 .side-nav > .v-list.side-nav-list {
   flex: 1 1 auto;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(var(--v-theme-on-surface), .18) transparent;
   overflow-x: hidden;
   min-height: 0;
   background: transparent;
@@ -396,7 +398,7 @@ function onItemClick() {
   color: rgba(var(--v-theme-on-surface), 0.74);
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.085em;
   margin: 10px 0 4px;
   padding: 0 12px;
   text-transform: uppercase;
@@ -413,14 +415,16 @@ function onItemClick() {
 
 .side-nav-list :deep(.v-list-item__prepend > .v-icon) {
   margin-inline-end: 12px;
+  font-size: 20px;
 }
 
 .side-nav-list :deep(.v-list-item__spacer) {
-  width: 0;
+  display: none;
 }
 
 .side-nav-list :deep(.v-list-item) {
   min-height: 36px;
+  letter-spacing: normal;
 }
 
 .side-nav-list :deep(.v-list-item-title) {
@@ -434,7 +438,7 @@ function onItemClick() {
 
 /* Children line up under the parent's label, so they don't need icons of their own. */
 .side-nav-list :deep(.v-list-group__items .side-nav-child) {
-  padding-inline-start: 42px !important;
+  padding-inline-start: 40px !important;
 }
 
 .side-nav-count {

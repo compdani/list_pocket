@@ -11,7 +11,7 @@
       </div>
     </header>
 
-    <section class="counts wrap">
+    <section class="counts">
       <div class="overview-grid relative">
         <template v-if="isCountsLoading">
           <div v-for="n in 4" :key="n" class="overview-card" aria-hidden="true">
@@ -68,7 +68,7 @@
                 {{ $tc('globals.terms.campaign', counts.campaigns.total) }}
               </p>
             </router-link>
-            <ul class="metric-breakdown">
+            <ul v-if="Object.keys(counts.campaigns.byStatus || {}).length" class="metric-breakdown">
               <li v-for="(num, status) in counts.campaigns.byStatus || {}" :key="status">
                 <router-link :to="{ name: 'campaigns', query: { status } }">
                   <span class="metric-count" :data-cy="`campaigns-${status}`">{{ $utils.niceNumber(num) }}</span>
@@ -77,6 +77,10 @@
                 </router-link>
               </li>
             </ul>
+            <router-link v-else-if="$can('campaigns:manage', 'campaigns:manage_all')" class="metric-create"
+              :to="{ name: 'campaign', params: { id: 'new' } }">
+              <v-icon icon="mdi-plus" size="16" /> {{ $t('campaigns.newCampaign') }}
+            </router-link>
           </article>
 
           <article class="overview-card" data-cy="subscribers">
@@ -136,7 +140,7 @@
         <article class="charts-panel">
           <div class="charts-grid">
             <div class="chart-block">
-              <h3 class="text-subtitle-1 font-weight-medium chart-title">
+              <h3 class="text-subtitle-1 font-weight-semibold chart-title">
                 {{ $t('analytics.openTracking') }}
               </h3>
               <div v-if="openTrackingBreakdown" class="chart-legend">
@@ -165,7 +169,7 @@
               </p>
             </div>
             <div class="chart-block">
-              <h3 class="text-subtitle-1 font-weight-medium chart-title">
+              <h3 class="text-subtitle-1 font-weight-semibold chart-title">
                 {{ $t('dashboard.linkClicks') }}
               </h3>
               <chart type="line" v-if="campaignClicks" :data="campaignClicks" />
@@ -408,7 +412,7 @@ export default {
 .section-loading {
   align-items: center;
   background: rgba(var(--v-theme-surface), 0.72);
-  border-radius: 16px;
+  border-radius: 12px;
   display: flex;
   inset: 0;
   justify-content: center;
@@ -419,7 +423,7 @@ export default {
 .overview-grid {
   display: grid;
   gap: 16px;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   margin-bottom: 16px;
 }
 
@@ -428,10 +432,11 @@ export default {
 .overview-card {
   background: rgb(var(--v-theme-surface));
   border: 1px solid var(--dashboard-border);
-  border-radius: 16px;
+  border-radius: 12px;
   color: inherit;
   display: block;
-  min-height: 208px;
+  min-width: 0;
+  overflow-wrap: anywhere;
   padding: 16px;
   text-decoration: none;
 }
@@ -440,15 +445,23 @@ export default {
   border-color: rgba(var(--v-theme-primary), 0.35);
 }
 
-.metric-head {
-  margin-bottom: 12px;
+.metric-head, .messages-block {
+  display: block;
+  position: relative;
+}
+.metric-head, .messages-block .metric-label {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--dashboard-border);
+  margin-bottom: 8px;
 }
 
 .metric-value {
   align-items: center;
   color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
   display: flex;
-  font-size: 2rem;
+  font-size: clamp(1.5rem, 2.2vw, 2rem);
+  padding-inline-end: 38px;
+  letter-spacing: -.04em;
   font-weight: 700;
   gap: 8px;
   line-height: 1.15;
@@ -460,11 +473,24 @@ export default {
 }
 
 .metric-icon {
-  color: rgb(var(--v-theme-primary));
+  position: absolute;
+  inset-inline-end: 0;
+  top: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  color: rgb(var(--metric-color, var(--v-theme-primary)));
+  background: rgba(var(--metric-color, var(--v-theme-primary)), .12);
+  align-items: center;
+  justify-content: center;
   display: inline-flex;
   font-size: 1.1rem;
 }
 
+.overview-card[data-cy="campaigns"] { --metric-color: var(--v-theme-info); }
+.overview-card[data-cy="subscribers"] { --metric-color: var(--v-theme-deep-purple); }
+.messages-block { --metric-color: var(--v-theme-warning); }
+.overview-card .metric-create { color: rgb(var(--v-theme-primary)); font-size: .875rem; }
 .metric-label {
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
   margin: 6px 0 0;
@@ -477,10 +503,11 @@ export default {
   padding: 0;
 }
 
-.metric-breakdown li {
+.metric-breakdown li a {
+  width: 100%;
   align-items: center;
   display: flex;
-  font-size: 0.95rem;
+  font-size: .875rem;
   gap: 8px;
   padding: 4px 0;
 }
@@ -489,7 +516,7 @@ export default {
   color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
   font-weight: 700;
   order: 2;
-  margin-left: auto;
+  margin-inline-start: auto;
   font-variant-numeric: tabular-nums;
 }
 
@@ -597,6 +624,12 @@ export default {
 }
 
 
+@media (max-width: 1150px) {
+  .overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 540px) {
+  .overview-grid { grid-template-columns: 1fr; gap: 10px; }
+}
 @media (max-width: 960px) {
   .charts-grid {
     grid-template-columns: 1fr;

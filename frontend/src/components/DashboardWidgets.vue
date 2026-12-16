@@ -3,7 +3,7 @@
     <v-btn v-if="failed" variant="tonal" @click="load">{{ $t('globals.buttons.retry') }}</v-btn>
     <article v-if="campaigns" class="panel">
       <header>
-        <h2 class="text-subtitle-1 font-weight-medium">{{ $t('globals.terms.recent', { name: $t('globals.terms.campaigns').toLocaleLowerCase() }) }}</h2>
+        <h2 class="text-subtitle-1 font-weight-semibold">{{ $t('globals.terms.recent', { name: $t('globals.terms.campaigns').toLocaleLowerCase() }) }}</h2>
         <router-link :to="{ name: 'campaigns' }">{{ $t('globals.terms.campaigns') }} →</router-link>
       </header>
       <p v-if="!campaigns.length" class="text-medium-emphasis my-4">{{ $t('globals.messages.emptyState') }}</p>
@@ -23,7 +23,7 @@
       </div>
     </article>
     <article v-if="system" class="panel">
-      <h2 class="text-subtitle-1 font-weight-medium">{{ $t('globals.terms.system') }}</h2>
+      <h2 class="text-subtitle-1 font-weight-semibold">{{ $t('globals.terms.system') }}</h2>
       <dl>
         <div><dt>{{ $t('dashboard.uptime') }}</dt><dd>{{ uptime }}</dd></div>
         <div><dt>{{ $t('dashboard.appMemory') }} (Go heap)</dt><dd>{{ mib(system.heap) }} MiB</dd></div>
@@ -84,7 +84,7 @@ export default {
 </script>
 
 <style scoped>
-.widgets { display: grid; gap: 16px; margin-bottom: 16px; align-items: start; font-size: 14px; }
+.widgets { display: grid; gap: 16px; margin-bottom: 16px; align-items: stretch; font-size: 14px; }
 .widgets.paired { grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr); }
 .panel { background: rgb(var(--v-theme-surface)); border: 1px solid var(--dashboard-border); border-radius: 12px; min-width: 0; padding: 14px; }
 header, dl > div, .campaign { display: flex; align-items: center; gap: 8px; }

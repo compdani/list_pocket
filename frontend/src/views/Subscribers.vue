@@ -21,9 +21,10 @@
           variant="flat"
           class="text-none"
           @click.stop.prevent="showNewForm"
+          prepend-icon="mdi-plus"
           data-cy="btn-new"
         >
-          {{ $t('globals.buttons.new') }}
+          {{ $t('subscribers.newSubscriber') }}
         </v-btn>
       </template>
     </page-header>
@@ -295,7 +296,7 @@
             v-if="!loading.subscribers"
             icon="mdi-account-multiple-outline"
             :label="$t('globals.messages.emptyState')"
-            :action-label="$can('subscribers:manage') ? $t('globals.buttons.new') : ''"
+            :action-label="$can('subscribers:manage') ? $t('subscribers.newSubscriber') : ''"
             @action="showNewForm"
           />
         </template>

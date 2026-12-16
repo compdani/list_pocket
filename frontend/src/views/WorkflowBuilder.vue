@@ -50,12 +50,14 @@
           <button
             v-for="type in paletteTypes"
             :key="type"
+            :aria-label="nodeTypes[type].label"
+            :title="nodeTypes[type].label"
             type="button"
             class="palette-item"
             :data-cy="`flow-add-${type}`"
             @click="addNode(type)"
           >
-            <span class="palette-icon" :style="{ background: nodeTypes[type].color }"><v-icon :icon="nodeTypes[type].icon" size="14" color="white" /></span>
+            <span class="palette-icon" :style="{ background: nodeTypes[type].color }"><v-icon :icon="nodeTypes[type].icon" size="16" /></span>
             <span>
               <span class="palette-label">{{ nodeTypes[type].label }}</span>
               <span class="palette-hint">{{ nodeTypes[type].hint }}</span>
@@ -64,12 +66,14 @@
           <button
             v-for="(step, tool) in toolSteps"
             :key="tool"
+            :aria-label="step.label"
+            :title="step.label"
             type="button"
             class="palette-item"
             :data-cy="`flow-add-${step.id}`"
             @click="addNode('tool', tool)"
           >
-            <span class="palette-icon" :style="{ background: step.color }"><v-icon :icon="step.icon" size="14" color="white" /></span>
+            <span class="palette-icon" :style="{ background: step.color }"><v-icon :icon="step.icon" size="16" /></span>
             <span>
               <span class="palette-label">{{ step.label }}</span>
               <span class="palette-hint">{{ step.hint }}</span>
@@ -472,7 +476,7 @@ onBeforeUnmount(() => {
   border-radius: 12px;
   display: flex;
   flex-direction: column;
-  height: calc(100vh - 112px);
+  height: calc(100dvh - 112px);
   min-height: 560px;
   overflow: hidden;
 }
@@ -484,6 +488,11 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   gap: 8px;
   padding: 8px 12px;
+}
+
+.builder-bar .v-btn {
+  min-height: 34px;
+  font-size: .8125rem;
 }
 
 .builder-title {
@@ -555,9 +564,10 @@ onBeforeUnmount(() => {
   border-radius: 6px;
   display: flex;
   flex: none;
-  height: 24px;
+  color: white;
+  height: 28px;
   justify-content: center;
-  width: 24px;
+  width: 28px;
 }
 
 .palette-label {
@@ -641,14 +651,22 @@ onBeforeUnmount(() => {
     border-bottom: 1px solid var(--builder-border);
     display: flex;
     flex: none;
-    flex-wrap: wrap;
-    gap: 4px;
+    gap: 6px;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
     width: 100%;
   }
 
   .palette-item {
-    width: 36px;
+    flex: none;
+    width: auto;
+    min-height: 44px;
+    padding: 6px 10px;
+    background: rgb(var(--v-theme-surface-light));
   }
+
+  .palette-item > span:last-child { display: block; }
+  .palette-hint { display: none; }
 
   .builder-canvas {
     flex: none;

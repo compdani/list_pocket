@@ -1,13 +1,7 @@
 <template>
   <section class="templates-page">
-    <header class="page-header">
-      <div class="header-content">
-        <h1 class="text-h5">
-          {{ $t('globals.terms.templates') }}
-          <span v-if="templates.length > 0">({{ templates.length }})</span>
-        </h1>
-      </div>
-      <div class="header-actions">
+    <page-header :title="$t('globals.terms.templates')" :count="templates.length">
+      <template #actions>
         <v-btn
           v-if="$can('templates:manage')"
           color="primary"
@@ -16,13 +10,13 @@
           data-cy="btn-new"
           @click="showNewForm"
         >
-          {{ $t('globals.buttons.new') }}
+          {{ $t('templates.newTemplate') }}
         </v-btn>
-      </div>
-    </header>
+      </template>
+    </page-header>
 
     <v-text-field v-model="local.query" :label="$t('globals.buttons.search')" density="compact"
-      variant="outlined" prepend-inner-icon="mdi-magnify" hide-details class="mb-4" @update:model-value="local.page = 1" />
+      variant="outlined" prepend-inner-icon="mdi-magnify" hide-details class="query-input mb-4" @update:model-value="local.page = 1" />
     <div class="table-wrap">
       <v-data-table
         v-if="ready"
@@ -33,6 +27,7 @@
         @update:options="options"
         :headers="tableHeaders"
         :items="templates" :search="local.query"
+        :hide-default-footer="!templates.length"
         :loading="loading.templates"
         class="admin-data-table templates-table"
         item-value="id"
@@ -209,6 +204,7 @@
 </template>
 
 <script>
+import PageHeader from '../components/PageHeader.vue';
 import { useLocalTable } from '../composables/useRouteQuery.mjs';
 import { mapState } from 'vuex';
 import CampaignPreview from '../components/CampaignPreview.vue';
@@ -223,6 +219,7 @@ export default {
   name: 'TemplatesPage',
 
   components: {
+    PageHeader,
     CampaignPreview,
     TemplateForm,
     EmptyPlaceholder,
@@ -397,17 +394,6 @@ export default {
 </script>
 
 <style scoped>
-.header-content h1 {
-  line-height: 1.25;
-  margin: 0;
-}
-
-.header-actions {
-  align-items: center;
-  display: flex;
-  justify-content: flex-end;
-}
-
 .table-wrap {
   overflow-x: auto;
 }
@@ -475,16 +461,5 @@ export default {
 .template-dialog-frame {
   display: flex;
   max-height: calc(100vh - 32px);
-}
-
-@media (max-width: 960px) {
-  .page-header {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .header-actions {
-    justify-content: flex-start;
-  }
 }
 </style>

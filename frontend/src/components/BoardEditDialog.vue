@@ -182,9 +182,15 @@ watch(() => props.modelValue, (open) => {
 .stage-row {
   align-items: center;
   display: grid;
-  gap: 4px 6px;
+  gap: 10px 6px;
   grid-template-columns: minmax(0, 1fr) 130px auto auto auto;
   margin-bottom: 10px;
+}
+
+.stage-row > .v-btn {
+  width: 36px;
+  height: 36px;
+  font-size: .875rem;
 }
 
 .stage-delete {
@@ -196,7 +202,17 @@ watch(() => props.modelValue, (open) => {
 
 @media (max-width: 560px) {
   .stage-row {
-    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    grid-template-columns: 44px 44px minmax(0, 1fr);
+    padding-bottom: 12px;
+    border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  }
+  .stage-row > .v-btn {
+    width: 44px;
+    height: 44px;
+  }
+  .stage-row > .v-btn:last-of-type {
+    justify-self: end;
+    color: rgb(var(--v-theme-error));
   }
 
   .stage-row > :first-child,
