@@ -16,3 +16,20 @@ export function getBatching(attribs) {
     timezone: value.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || '',
   };
 }
+
+export function normalizeTagsArray(values = []) {
+  const seen = new Set();
+  const normalized = (Array.isArray(values) ? values : [])
+    .map((tag) => String(tag || '').trim())
+    .filter((tag) => {
+      const key = tag.toLowerCase();
+      if (!key || seen.has(key)) {
+        return false;
+      }
+      seen.add(key);
+      return true;
+    });
+  // Replacing unchanged audience arrays restarts pre-send checks during confirmation.
+  return Array.isArray(values) && values.length === normalized.length
+    && values.every((tag, i) => tag === normalized[i]) ? values : normalized;
+}

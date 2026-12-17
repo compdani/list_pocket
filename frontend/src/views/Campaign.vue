@@ -995,7 +995,7 @@
 </template>
 
 <script>
-import { getBatching } from '../api/campaignFields.mjs';
+import { getBatching, normalizeTagsArray } from '../api/campaignFields.mjs';
 import dayjs from 'dayjs';
 import htmlToPlainText from 'textversionjs';
 import { defineAsyncComponent } from 'vue';
@@ -1151,19 +1151,7 @@ export default {
   },
 
   methods: {
-    normalizeTagsArray(values = []) {
-      const seen = new Set();
-      return (Array.isArray(values) ? values : [])
-        .map((tag) => String(tag || '').trim())
-        .filter((tag) => {
-          const key = tag.toLowerCase();
-          if (!key || seen.has(key)) {
-            return false;
-          }
-          seen.add(key);
-          return true;
-        });
-    },
+    normalizeTagsArray,
 
     loadSubscriberTagsCatalog() {
       this.$api.getSubscriberTagsCatalog().then((tags) => {
@@ -1555,7 +1543,11 @@ export default {
         case 'scheduled':
         case 'running':
           if (typ === 'scheduled' ? !this.canSchedule : !this.canStart) return;
-          if (this.reviewIssue || this.estimating || !await this.updateCampaign()) return;
+          if (this.reviewIssue || this.estimating) {
+            this.$utils.toast(this.reviewIssue || 'Audience checks restarted. Review the updated count and confirm again.', 'is-warning');
+            return false;
+          }
+          if (!await this.updateCampaign()) return false;
           await this.$api.changeCampaignStatus(this.data.id, typ);
           this.$router.push({ name: 'campaigns' });
           break;
