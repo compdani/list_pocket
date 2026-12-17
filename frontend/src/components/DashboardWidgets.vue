@@ -11,13 +11,24 @@
         <entity-avatar :record-id="row.id" :name="row.name" :status="row.status" />
         <div class="identity">
           <router-link :to="{ name: 'campaign', params: { id: row.id } }">{{ row.name }}</router-link>
-          <div class="text-caption text-medium-emphasis">
+          <div v-if="isSendingInBatches(row)" class="text-caption text-medium-emphasis" data-cy="dashboard-batch-progress">
+            {{ $t('campaigns.batchProgress', {
+              sent: $utils.formatNumber(sendProgress(row).sent),
+              total: $utils.formatNumber(sendProgress(row).toSend),
+            }) }}
+            · {{ $t('campaigns.nextBatchAt', { time: $utils.niceDate(row.sendAt, true) }) }}
+            <v-progress-linear :model-value="sendProgress(row).percent" color="success" rounded height="3"
+              class="mt-1 batch-bar" :aria-label="$t('campaigns.status.sendingBatches')" />
+          </div>
+          <div v-else class="text-caption text-medium-emphasis">
             {{ $t(scheduled(row) ? 'campaigns.scheduled' : 'globals.fields.createdAt') }}
             {{ $utils.niceDate(scheduled(row) || row.created, true) }}
           </div>
         </div>
         <v-chip :to="{ name: 'campaigns', query: { status: row.status } }" size="small"
-          :color="statusColors[row.status]" variant="tonal">{{ $t('campaigns.status.' + row.status) }}</v-chip>
+          :color="isSendingInBatches(row) ? statusColors.running : statusColors[row.status]" variant="tonal">
+          {{ isSendingInBatches(row) ? $t('campaigns.status.sendingBatches') : $t('campaigns.status.' + row.status) }}
+        </v-chip>
         <v-btn v-if="$can('campaigns:get_analytics')" :to="{ name: 'campaignAnalytics', query: { id: row.id } }"
           icon="mdi-chart-bar" size="small" variant="text" :aria-label="$t('globals.terms.analytics') + ' · ' + row.name" />
       </div>
@@ -45,6 +56,7 @@
 
 <script>
 import EntityAvatar from './EntityAvatar.vue';
+import { isSendingInBatches, sendProgress } from '../utils/campaignBatching.mjs';
 
 export default {
   components: { EntityAvatar },
@@ -64,6 +76,8 @@ export default {
   },
   watch: { refresh: 'load' },
   methods: {
+    isSendingInBatches,
+    sendProgress,
     scheduled(row) { return row.status === 'scheduled' && row.sendAt; },
     mib(bytes) { return Math.round(bytes / 1048576).toLocaleString(); },
     async load() {
@@ -95,6 +109,7 @@ dl > div:last-child, .campaign:last-child { border: 0; padding-bottom: 0; }
 .identity { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .identity a { color: inherit; text-decoration: none; font-weight: 500; }
 .identity a:hover { text-decoration: underline; }
+.batch-bar { max-width: 16rem; }
 dd { font-variant-numeric: tabular-nums; font-weight: 500; }
 @media (max-width: 960px) { .widgets.paired { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 480px) {

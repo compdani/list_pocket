@@ -508,11 +508,16 @@ func TestChatModuleSidePanelTurn(t *testing.T) {
 	if call.ParallelToolCalls == nil || *call.ParallelToolCalls {
 		t.Errorf("parallel_tool_calls = %v", call.ParallelToolCalls)
 	}
-	if want := f.app.assistantSystemPrompt(pageContext, false); call.system(t) != want {
-		t.Errorf("system prompt differs\n got: %q\nwant: %q", call.system(t), want)
+	// The app prompt and OpenUI hint come first; the runner appends its
+	// OpenUI instructions and preloaded signatures after them.
+	if want := f.app.assistantSystemPrompt(pageContext, false) + "\n\n" + agentOpenUIHint; !strings.HasPrefix(call.system(t), want) {
+		t.Errorf("system prompt differs\n got: %q\nwant prefix: %q", call.system(t), want)
 	}
-	if !call.toolNames()["propose_editor_patch"] {
-		t.Error("the side panel must offer propose_editor_patch")
+	if !strings.Contains(call.system(t), "root = Stack(...)") {
+		t.Error("the side panel must get the runner's OpenUI instructions")
+	}
+	if !call.toolNames()["propose_editor_patch"] || !call.toolNames()[chat.FindUIName] {
+		t.Error("the side panel must offer propose_editor_patch and find_ui")
 	}
 }
 
@@ -558,6 +563,18 @@ func TestChatModuleAgentTurns(t *testing.T) {
 	}
 	if firstCall.toolNames()["propose_editor_patch"] {
 		t.Error("the Agent page must not offer propose_editor_patch")
+	}
+	// OpenUI discovery: the runner sends the root, TextContent and SourceLink
+	// signatures, its citation guidance and find_ui, not the whole catalog.
+	if !firstCall.toolNames()[chat.FindUIName] {
+		t.Error("the Agent page must offer find_ui")
+	}
+	if !strings.Contains(system, "root = Stack(...)") || !strings.Contains(system, "\nTextContent(") ||
+		!strings.Contains(system, "\nSourceLink(label: string, href: string)") || !strings.Contains(system, "Copy source.href exactly") {
+		t.Errorf("first turn doesn't preload the OpenUI root, TextContent and SourceLink guidance:\n%s", system)
+	}
+	if strings.Contains(system, "\nBarChart(") {
+		t.Error("a plain turn must not preload other component signatures")
 	}
 
 	secondCall := decodeChatCall(t, calls[1])
@@ -1055,7 +1072,7 @@ func TestChatModulePluginProposalSnapshot(t *testing.T) {
 
 // k. Turn limits match the legacy surfaces: 1 hour on the Agent page and for
 // super admins with plugins on the side panel, AI builder timeout otherwise,
-// and 16 tool steps everywhere.
+// and 36 tool steps everywhere.
 func TestChatTurnSetupLimits(t *testing.T) {
 	f := newChatTestFixture(t)
 	ctx := context.Background()
@@ -1068,11 +1085,17 @@ func TestChatTurnSetupLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if agentSetup.TurnTimeout != time.Duration(agentTurnTimeoutSeconds)*time.Second || agentSetup.MaxSteps != assistantMaxRounds {
+	if agentSetup.TurnTimeout != time.Duration(agentTurnTimeoutSeconds)*time.Second || agentSetup.MaxSteps != 36 || assistantMaxRounds != 36 {
 		t.Errorf("agent limits = (%s, %d)", agentSetup.TurnTimeout, agentSetup.MaxSteps)
 	}
 	if agentSetup.Tools == nil || agentSetup.Tools("propose_editor_patch") || !agentSetup.Tools("lists") {
 		t.Error("agent setup must hide propose_editor_patch only")
+	}
+	if agentSetup.OpenUI == nil || !agentSetup.Tools(chat.FindUIName) || !strings.Contains(agentSetup.System, agentOpenUIHint) {
+		t.Error("agent setup must enable OpenUI discovery, allow find_ui and add the OpenUI hint")
+	}
+	if strings.Contains(agentSetup.System, "root = Stack(") {
+		t.Error("the catalog belongs to the runner, not the system prompt")
 	}
 
 	staffPanel, err := f.app.chatTurnSetup(ctx, chat.TurnInput{
@@ -1084,6 +1107,9 @@ func TestChatTurnSetupLimits(t *testing.T) {
 	}
 	if staffPanel.TurnTimeout != time.Duration(defaultAIBuilderTimeoutSeconds)*time.Second || staffPanel.MaxSteps != assistantMaxRounds {
 		t.Errorf("staff panel limits = (%s, %d)", staffPanel.TurnTimeout, staffPanel.MaxSteps)
+	}
+	if staffPanel.OpenUI == nil || staffPanel.Tools != nil || !strings.Contains(staffPanel.System, agentOpenUIHint) {
+		t.Error("the side panel must enable OpenUI discovery with find_ui and add the OpenUI hint")
 	}
 
 	adminPanel, err := f.app.chatTurnSetup(ctx, chat.TurnInput{

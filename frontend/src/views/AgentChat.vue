@@ -57,6 +57,7 @@ import {
   proposalFor, renderModuleProposal, renderNoticeWithOpen,
 } from '../assistant/chat-ui.mjs';
 import { CONTEXT_ICONS } from '../agent/parts.mjs';
+import { hostOpenUI } from '../assistant/openui-lazy.mjs';
 // Defines <lp-agent-page>; this host feeds it through the chat binding.
 import '../assistant/lp-agent-page';
 import ContextPicker from '../components/agent/ContextPicker.vue';
@@ -423,6 +424,7 @@ onMounted(async () => {
     registerEntries: false,
     errorText: (code) => chatErrorText(code, $t('agent.noProvider')),
     contextReferences: referencesFromContext,
+    openUI: hostOpenUI(chat, router),
   });
   const removeConversation = chat.remove.bind(chat);
   chat.remove = (id) => {

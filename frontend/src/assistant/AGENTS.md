@@ -3,7 +3,7 @@
 The assistant side panel (`<lp-agent-panel>`) and the full Agent page (`<lp-agent-page>`)
 are both built on the **`agent-panel`** package
 (https://github.com/compdani/agent-panel), pinned to v0.5.1 in `frontend/package.json`,
-and backed by **`@pocketbase-mcp/chat-client`** (v0.1.10) against `/api/mcp/chat/v1`.
+and backed by **`@pocketbase-mcp/chat-client`** (v0.3.1) against `/api/mcp/chat/v1`.
 The package's own contract is in `node_modules/agent-panel/AGENTS.md`, and its human
 guide is in `node_modules/agent-panel/README.md`. Read the contract before changing
 anything here. This file covers only how List Pocket extends and hosts the two elements.
@@ -35,6 +35,7 @@ anything here. This file covers only how List Pocket extends and hosts the two e
 | `chat-ui.mjs` | DOM glue both hosts share: submit-reference capture, the composer hold until `/status`, proposal and notice renderers, `decideModuleProposal` |
 | `../views/AgentChat.vue` | The `/agent/:id?` route: `ChatClient` + `ChatController` + `bindAgentPanel`, `@` context picker, Paste data, proposal decisions, `ReviewModal` |
 | `../components/AIAssistantChat.vue` | The side panel mounted in `App.vue`: `ChatController` + `bindAgentPanel` on `<lp-agent-panel>`, editor adapter, undo, retry, media pictures |
+| `openui-library.mjs`, `openui.js`, `openui-lazy.mjs` | The OpenUI component library (`createLibrary(navigate)`: the default library plus chat-client's `SourceLink` under `/admin`), `createRenderer(navigate)`, and `hostOpenUI(chat, router)`, the `openUI` option both surfaces pass, which loads a renderer only once a transcript holds an OpenUI program |
 | `markdown.mjs`, `patches.mjs`, `context.js` | Markdown rendering, editor patch application/revisioning, and active editor registration |
 | `../../cypress/e2e/assistant-chat.cy.js` + `fixtures/assistant-chat-harness.*` | Browser tests for the side panel: conversations, page context, streams, proposals, editor apply and undo, wrong-editor pre-check, media pictures, no provider, overlapping sends, refused draft, status gate, retry, legacy storage cleanup |
 | `../../cypress/e2e/agent-page-chat.cy.js` + `fixtures/agent-page-chat-harness.*` | Browser tests for the Agent page: URL loading, `@` context, streams, proposals, refused decisions, no provider, rename/delete, paste upload, overlapping sends, failed-send restore, status gate, history, Load more, inline markdown |
@@ -98,6 +99,33 @@ attachments don't strip references). `contextReferencesFromTranscript` computes 
 context" list (30 most recent distinct references newest-first). `?ref=` pre-attaches on
 mount; reference chips open `ContextPreviewModal`, attachment chips download through the
 binding. Model picks persist under `localStorage['listpocket_agent_model']`.
+
+**OpenUI replies (both surfaces).** Every turn sets `TurnSetup.OpenUI` to the catalog
+embedded from `cmd/assistant_openui_spec.json`. The runner adds a short OpenUI
+instruction with the `Stack` and `TextContent` signatures, preloads a few more on cue
+words (chart, dashboard, table, form, card), and offers the read-only `find_ui` tool for
+the rest. Plain replies stay Markdown. Both hosts pass `openUI: hostOpenUI(chat, router)`
+to `bindAgentPanel`: entries pass through untouched until one is an OpenUI program, then
+`openui.js` (React, the OpenUI library and its CSS, in their own chunk) loads once and a
+controller `change` event repaints. The side panel is mounted on every page, so this keeps
+React off pages that never show an OpenUI reply. A failed load leaves the program readable
+as text. Form submissions go through chat-client's default confirm and become ordinary
+chat text; they never approve a proposal.
+
+`SourceLink(label, href)` comes from chat-client's `withSourceLinks` (this chat ignores
+`open_url` actions). It accepts only same-origin paths under `/admin` (a tool result's
+`source.href`), rejecting encoded separators and dot segments that leave it, renders as
+text while streaming, and opens with that surface's Vue router (`routerPath` drops the
+`/admin` base). Because the catalog contains it, the runner preloads its signature on
+every turn and adds its own citation guidance. `agentOpenUIHint` in
+`cmd/chat_module.go` adds only List Pocket's rule that proposals are never rebuilt as
+forms.
+
+After changing `openui-library.mjs` or upgrading `@openuidev/*`, run
+`npm run gen:openui-spec` and commit the regenerated spec; `tests/openuiSpec.test.mjs`
+fails while it is stale. Each `find_ui` lookup uses a model step; both surfaces allow 36
+(`assistantMaxRounds`). If a turn's `Tools` filter changes, keep allowing
+`chat.FindUIName`.
 
 ## `AIAssistantChat.vue`, the side panel
 

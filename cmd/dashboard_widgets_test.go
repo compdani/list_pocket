@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"ganigeorgiev.com/pocketbase/dbx"
 	pbcore "ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/list_pocket/internal/auth"
 	"github.com/compdani/list_pocket/internal/core"
@@ -71,6 +72,33 @@ func TestDashboardWidgets(t *testing.T) {
 	if v := read(); len(v.Campaigns) != 6 || v.Campaigns[0].Name != "Campaign 7" || v.System == nil || v.System.CPUs < 1 || v.System.Heap == 0 {
 		t.Fatal(v)
 	}
+
+	// Between batches a campaign is stored as scheduled; the row carries
+	// enough to show it as sending.
+	newest := v0(t, read().Campaigns)
+	for _, attribs := range []string{`{"batching":{"enabled":true}}`, `{"batching":{"enabled":"true"}}`} {
+		if _, err := a.pb.DB().NewQuery(`UPDATE campaigns SET status='scheduled', sent=3000, to_send=5996, attribs={:attribs} WHERE id={:id}`).
+			Bind(dbx.Params{"attribs": attribs, "id": newest.ID}).Execute(); err != nil {
+			t.Fatal(err)
+		}
+		if got := read().Campaigns[0]; got.ID != newest.ID || got.Status != "scheduled" || got.Sent != 3000 || got.ToSend != 5996 || !got.Batching {
+			t.Fatalf("%s: %+v", attribs, got)
+		}
+	}
+	if _, err := a.pb.DB().NewQuery(`UPDATE campaigns SET attribs='{}' WHERE id={:id}`).Bind(dbx.Params{"id": newest.ID}).Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if got := read().Campaigns[0]; got.Batching {
+		t.Fatalf("no batching attribs: %+v", got)
+	}
+}
+
+func v0(t *testing.T, rows []core.DashboardCampaign) core.DashboardCampaign {
+	t.Helper()
+	if len(rows) == 0 {
+		t.Fatal("no dashboard campaigns")
+	}
+	return rows[0]
 }
 
 func TestDashboardHostMetrics(t *testing.T) {

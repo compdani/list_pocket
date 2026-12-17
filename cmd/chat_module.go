@@ -7,6 +7,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"time"
@@ -24,6 +25,28 @@ import (
 // chatAgentScreen is the page-context screen of the Agent page. Every other
 // screen, and a turn with no context, is treated as the side panel.
 const chatAgentScreen = "agent"
+
+// agentOpenUISpec is the trusted catalog of the browser's OpenUI library,
+// exported by `npm run gen:openui-spec` in frontend/ (a frontend unit test fails
+// while it is stale). Both chat surfaces render OpenUI: the runner preloads a
+// few signatures per turn and serves the rest through find_ui.
+//
+//go:embed assistant_openui_spec.json
+var agentOpenUISpec []byte
+
+// agentOpenUI is parsed once; the file is generated and embedded at build time,
+// so a bad one is a build defect, not a runtime condition.
+var agentOpenUI = func() *chat.OpenUICatalog {
+	ui, err := chat.ParseOpenUI(agentOpenUISpec)
+	if err != nil {
+		panic(err)
+	}
+	return ui
+}()
+
+// agentOpenUIHint adds List Pocket's one OpenUI rule. The runner itself
+// preloads SourceLink and asks for exact source.href citations.
+const agentOpenUIHint = "Proposals already render as review cards; don't rebuild them as OpenUI forms."
 
 // chatPageContext is the page-context contract both surfaces send. Nothing here
 // is trusted: references are read as the caller through permission-checked
@@ -113,8 +136,10 @@ func (a *App) enableChat(srv *pbadapter.Server) error {
 
 // The adapter sorts history by (createdAt, random ID) at millisecond precision.
 // A result sorted before its assistant call is discarded by the runner, which
-// can repeat the tool. Use the append transaction and the conversation index
-// to advance only colliding or backwards timestamps, including across turns.
+// can repeat the tool. Since v0.3.4 the adapter's AppendMessage advances
+// colliding timestamps itself; this hook also covers a createdAt that another
+// record hook changes after that, which TestChatModuleSameMillisecondMessages
+// exercises.
 func orderChatMessage(e *pbcore.RecordEvent) error {
 	var last types.DateTime
 	err := e.App.RecordQuery(e.Record.Collection()).
@@ -163,7 +188,7 @@ func (a *App) chatTurnSetup(ctx context.Context, in chat.TurnInput) (chat.TurnSe
 		// StartAgentTurn sends exactly this page context, so the base prompt is
 		// the same string the legacy agent turn builds.
 		agentPage, _ := json.Marshal(map[string]string{"page": "agent", "path": page.Path})
-		system := a.assistantSystemPrompt(agentPage, superAdmin)
+		system := a.assistantSystemPrompt(agentPage, superAdmin) + "\n\n" + agentOpenUIHint
 		if extra := a.agentContextText(e, refs); extra != "" {
 			system += "\n\n" + extra
 		}
@@ -171,8 +196,9 @@ func (a *App) chatTurnSetup(ctx context.Context, in chat.TurnInput) (chat.TurnSe
 			System:      system,
 			MaxSteps:    assistantMaxRounds,
 			TurnTimeout: time.Duration(agentTurnTimeoutSeconds) * time.Second,
-			// The Agent page has no editor.
-			Tools: func(name string) bool { return name != "propose_editor_patch" },
+			// The Agent page has no editor. find_ui passes this filter.
+			Tools:  func(name string) bool { return name != "propose_editor_patch" },
+			OpenUI: agentOpenUI,
 		}, nil
 	}
 
@@ -187,9 +213,10 @@ func (a *App) chatTurnSetup(ctx context.Context, in chat.TurnInput) (chat.TurnSe
 		timeout = agentTurnTimeoutSeconds
 	}
 	return chat.TurnSetup{
-		System:      a.assistantSystemPrompt(in.Context, superAdmin),
+		System:      a.assistantSystemPrompt(in.Context, superAdmin) + "\n\n" + agentOpenUIHint,
 		MaxSteps:    assistantMaxRounds,
 		TurnTimeout: time.Duration(timeout) * time.Second,
+		OpenUI:      agentOpenUI,
 	}, nil
 }
 

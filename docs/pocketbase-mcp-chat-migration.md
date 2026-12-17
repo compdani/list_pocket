@@ -186,7 +186,7 @@ These need no module changes once the blockers are fixed.
    context, `flow.SchemaDoc` when the context mentions workflows, `assistantPluginDev`
    for super admins with plugins, and `agentContextText(refs)` (needs B4, B5). Limits by
    screen: side panel uses the AI builder timeout (≥180 s, or 3600 s for super admins);
-   the Agent page uses 3600 s; 16 steps and a 128k output limit everywhere. Tool filter
+   the Agent page uses 3600 s; 36 steps and a 128k output limit everywhere. Tool filter
    on the Agent page (B3).
 6. **Providers.** Write a `catalog.Store` over List Pocket's settings (B2): "api" from
    env, "chatgpt" from `chatgpt.Store`, the default from `ai_settings`, and models from
@@ -354,7 +354,7 @@ Covered by Go, unit, and Cypress tests on the module backend (with exact scope n
 - [x] Attachments: pasted text upload with `@` references in the UI (`agent-page-chat.cy.js`), failed-turn Retry preserves upload IDs (`assistant-chat.cy.js`, `tests/chatHost.test.mjs`), and server upload limits/other images configured via `Uploads: true, AcceptOtherImages: true` in `cmd/chat_module.go` (size/type enforcement owned by `pocketbase-mcp` + `@pocketbase-mcp/chat-client`)
 - [x] Media-library pictures are passed as name and URL and survive failed deletes (`assistant-chat.cy.js`, `tests/chatHost.test.mjs`)
 - [x] Model picker remembers last pick (`listpocket_agent_model`); ChatGPT and API key providers load from Settings → AI with no second sign-in (`cmd/chat_providers_test.go`, `assistant-chat.cy.js`, `agent-page-chat.cy.js`)
-- [x] Super-admin and Agent-page turns allow 1 hour; side panel uses the AI builder timeout; 16 steps (`TestChatTurnSetupLimits`)
+- [x] Super-admin and Agent-page turns allow 1 hour; side panel uses the AI builder timeout; 36 steps (`TestChatTurnSetupLimits`)
 - [x] Output limit of 128k, `LISTPOCKET_AI_MAX_OUTPUT_TOKENS`, retry when refused, truncated reply fails (B9) (`TestChatModuleSidePanelTurn`, `TestAssistantOutputTokens`, `TestChatModuleOutputLimitAndTruncation`)
 - [x] Provider errors show the same actionable text (B11) (`TestChatModuleOutputLimitAndTruncation`, `tests/chatHost.test.mjs`)
 - [x] One active turn per conversation (409), stop/cancel, post-turn SSE replay without re-running tools (`TestChatModuleTurnLifecycle`), and global/per-user cap of 4 configured in `cmd/chat_module.go` (live reconnect & concurrency enforcement owned by `pocketbase-mcp`)

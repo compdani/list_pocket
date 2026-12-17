@@ -591,10 +591,14 @@ func (c *Core) UpdateCampaignStatus(recordID string, status string) (models.Camp
 		return models.Campaign{}, apperr.BadRequest("Choose a subject winner in Review to continue.")
 	}
 	errMsg := ""
+	betweenBatches := cm.BetweenBatches()
 	switch status {
 	case models.CampaignStatusDraft:
 		if cm.Status != models.CampaignStatusScheduled || cm.SubjectTest != nil {
 			errMsg = c.i18n.T("campaigns.onlyScheduledAsDraft")
+		} else if betweenBatches {
+			// Part of the audience already has it; a draft would invite edits.
+			errMsg = "This campaign is sending in batches. Pause or cancel it instead."
 		}
 	case models.CampaignStatusScheduled:
 		if cm.Status != models.CampaignStatusDraft && cm.Status != models.CampaignStatusPaused {
@@ -609,11 +613,12 @@ func (c *Core) UpdateCampaignStatus(recordID string, status string) (models.Camp
 			errMsg = c.i18n.T("campaigns.onlyPausedDraft")
 		}
 	case models.CampaignStatusPaused:
-		if cm.Status != models.CampaignStatusRunning && !(cm.Status == models.CampaignStatusScheduled && cm.SubjectTest != nil) {
+		if cm.Status != models.CampaignStatusRunning && !betweenBatches &&
+			!(cm.Status == models.CampaignStatusScheduled && cm.SubjectTest != nil) {
 			errMsg = c.i18n.T("campaigns.onlyActivePause")
 		}
 	case models.CampaignStatusCancelled:
-		if cm.Status != models.CampaignStatusRunning && cm.Status != models.CampaignStatusPaused {
+		if cm.Status != models.CampaignStatusRunning && cm.Status != models.CampaignStatusPaused && !betweenBatches {
 			errMsg = c.i18n.T("campaigns.onlyActiveCancel")
 		}
 	default:

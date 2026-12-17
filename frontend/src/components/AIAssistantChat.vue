@@ -68,7 +68,7 @@
 import {
   computed, defineAsyncComponent, getCurrentInstance, onBeforeUnmount, onMounted, ref, shallowRef, watch,
 } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import AppRightSidebar from './AppRightSidebar.vue';
 import { pb } from '../api';
 import {
@@ -88,6 +88,7 @@ import {
   proposalFor, renderModuleProposal, renderNoticeWithOpen,
 } from '../assistant/chat-ui.mjs';
 import { applyEditorPatch, revision } from '../assistant/patches.mjs';
+import { hostOpenUI } from '../assistant/openui-lazy.mjs';
 // Defines <lp-agent-panel>. The module host feeds it through the chat binding.
 import '../assistant/lp-agent-panel';
 import { shortStamp } from '../utils/crm.mjs';
@@ -100,6 +101,7 @@ const CHAT_MOUNT = '/api/mcp/chat/v1';
 
 const { proxy } = getCurrentInstance();
 const route = useRoute();
+const router = useRouter();
 const panel = ref(null);
 const pictures = ref([]);
 const conversationOpen = ref(false);
@@ -479,6 +481,7 @@ onMounted(async () => {
     registerEntries: false,
     errorText: (code) => chatErrorText(code, proxy.$t('agent.noProvider')),
     contextReferences: referencesFromContext,
+    openUI: hostOpenUI(chat, router),
   });
   const removeConversation = chat.remove.bind(chat);
   chat.remove = (id) => {

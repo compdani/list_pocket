@@ -20,8 +20,10 @@ import (
 )
 
 const (
-	agentTurnTimeoutSeconds  = 3600
-	assistantMaxRounds       = 16
+	agentTurnTimeoutSeconds = 3600
+	// Model steps per turn on both chat surfaces, with room for the Agent
+	// page's OpenUI find_ui lookups, which each use one.
+	assistantMaxRounds       = 36
 	assistantMaxOutputTokens = 128000
 
 	agentHistoryMessages = 60

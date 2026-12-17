@@ -8,8 +8,8 @@ require (
 	ganigeorgiev.com/pocketbase/pocketbase v0.43.0
 	github.com/Masterminds/sprig/v3 v3.3.0
 	github.com/altcha-org/altcha-lib-go v1.0.0
-	github.com/compdani/pocketbase-mcp v0.3.0
-	github.com/compdani/pocketbase-mcp/adapters/pocketbase v0.3.0
+	github.com/compdani/pocketbase-mcp v0.3.4
+	github.com/compdani/pocketbase-mcp/adapters/pocketbase v0.3.4
 	github.com/disintegration/imaging v1.6.2
 	github.com/dop251/goja v0.0.0-20261023121931-6ace4dde0b29
 	github.com/emersion/go-message v0.18.2

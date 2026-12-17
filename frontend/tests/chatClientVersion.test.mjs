@@ -30,7 +30,10 @@ test('the installed chat client is compatible with the pocketbase-mcp version in
   // each backend release names the client it ships with. Through v0.1.x they
   // moved in lockstep (same major.minor, client patch >= module patch).
   const minimumClientFor = {
-    '0.3': '0.1.10', // pocketbase-mcp v0.3.0 released with chat-client v0.1.10
+    // pocketbase-mcp v0.3.0 released with chat-client v0.1.10, v0.3.2 with
+    // v0.2.0 (the openui entry point), v0.3.3 with v0.3.0 and v0.3.4 with v0.3.1
+    // (withSourceLinks, which openui-library.mjs needs).
+    '0.3': '0.3.1',
   };
   const [modMajor, modMinor, modPatch] = parseSemver(moduleVersion);
   const client = parseSemver(pkg.version);

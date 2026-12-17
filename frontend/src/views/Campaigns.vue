@@ -125,8 +125,9 @@
         <div>
           <div>
             <router-link :to="{ name: 'campaign', params: { id: item.id } }">
-              <v-chip :class="item.status" size="small">
-                {{ $t(`campaigns.status.${item.status}`) }}
+              <v-chip :class="isSendingInBatches(item) ? 'running' : item.status" size="small"
+                data-cy="campaign-status">
+                {{ isSendingInBatches(item) ? $t('campaigns.status.sendingBatches') : $t(`campaigns.status.${item.status}`) }}
               </v-chip>
               <v-progress-circular
                 v-if="isRunning(item.id)"
@@ -142,7 +143,21 @@
             :to="{ name: 'campaign', params: { id: item.id }, hash: '#review' }">
             {{ { pending: 'Awaiting review', changes: 'Changes requested', approved: 'Approved', revised: 'Edited since review' }[item.reviewState] }}
           </v-chip>
-          <div v-if="isSheduled(item) && !isDone(item) && item.status !== 'draft'" class="text-caption text-medium-emphasis mt-2">
+          <div v-if="isSendingInBatches(item)" class="batch-progress text-caption text-medium-emphasis mt-2"
+            data-cy="campaign-batch-progress">
+            <v-progress-linear :model-value="sendProgress(getCampaignStats(item)).percent" color="success"
+              rounded height="4" class="mb-1" :aria-label="$t('campaigns.status.sendingBatches')" />
+            {{ $t('campaigns.batchProgress', {
+              sent: $utils.formatNumber(sendProgress(getCampaignStats(item)).sent),
+              total: $utils.formatNumber(sendProgress(getCampaignStats(item)).toSend),
+            }) }}
+            <br />
+            <v-icon size="small">mdi-timer-sand</v-icon>
+            {{ $t('campaigns.nextBatch', { time: $utils.duration(new Date(), item.sendAt, true) }) }}
+            <br />
+            {{ formatListTimestamp(item.sendAt) }}
+          </div>
+          <div v-else-if="isSheduled(item) && !isDone(item) && item.status !== 'draft'" class="text-caption text-medium-emphasis mt-2">
             <v-icon size="small">mdi-alarm</v-icon>
             <span v-if="!isDone(item) && !isRunning(item)">
               {{ $utils.duration(new Date(), item.sendAt, true) }}
@@ -314,7 +329,7 @@
         <div class="d-flex align-center justify-end ga-1">
           <v-btn v-if="item.status === 'finished' && $can('campaigns:get_analytics')" variant="tonal" size="small" color="primary"
             :to="{ name: 'campaignAnalytics', query: { id: item.id } }">View report</v-btn>
-          <v-btn v-else-if="item.status === 'running' && $can('campaigns:manage', 'campaigns:manage_all')" variant="tonal" size="small"
+          <v-btn v-else-if="(item.status === 'running' || isSendingInBatches(item)) && $can('campaigns:manage', 'campaigns:manage_all')" variant="tonal" size="small"
             @click="$utils.confirm(null, () => changeCampaignStatus(item, 'paused'))">{{ $t('campaigns.pause') }}</v-btn>
           <v-btn v-else variant="tonal" size="small" color="primary"
             :to="{ name: 'campaign', params: { id: item.id }, hash: item.reviewState || ['scheduled', 'paused'].includes(item.status) ? '#review' : '' }">
@@ -479,6 +494,7 @@ import BulkActionBar from '../components/BulkActionBar.vue';
 import RowActions from '../components/RowActions.vue';
 import AdminDataTable from '../components/AdminDataTable.vue';
 import { events } from '../utils/events';
+import { isSendingInBatches, sendProgress } from '../utils/campaignBatching.mjs';
 import { messengersInGroup, pluginChannels, SMS_GROUP } from '../utils/channels';
 
 export default {
@@ -519,6 +535,9 @@ export default {
   },
 
   methods: {
+    isSendingInBatches,
+    sendProgress,
+
     async refreshInbox() {
       if (document.hidden) return;
       try {
@@ -622,10 +641,10 @@ export default {
       return this.$can('campaigns:send') && c.status === 'draft' && c.sendAt;
     },
     canPause(c) {
-      return c.status === 'running' || (c.status === 'scheduled' && !!c.subjectTest);
+      return c.status === 'running' || isSendingInBatches(c) || (c.status === 'scheduled' && !!c.subjectTest);
     },
     canCancel(c) {
-      return c.status === 'running' || c.status === 'paused';
+      return c.status === 'running' || c.status === 'paused' || isSendingInBatches(c);
     },
     canResume(c) {
       return this.$can('campaigns:send') && c.status === 'paused' && !c.subjectTest?.awaiting;
@@ -1092,6 +1111,10 @@ export default {
 :deep(.campaigns-table td ul) {
   margin: 0;
   padding-left: 1rem;
+}
+
+.batch-progress {
+  max-width: 10rem;
 }
 
 .table-pagination {

@@ -232,11 +232,17 @@ type DashboardCampaign struct {
 	Status  string `json:"status"`
 	Created string `json:"created"`
 	SendAt  string `db:"send_at" json:"send_at,omitempty"`
+	// Sent, ToSend and Batching let the dashboard tell a campaign between
+	// batches (stored as scheduled) from one that hasn't started.
+	Sent     int  `db:"sent" json:"sent"`
+	ToSend   int  `db:"to_send" json:"to_send"`
+	Batching bool `db:"batching" json:"batching"`
 }
 
 func (c *Core) RecentCampaigns(all bool, listIDs []string) ([]DashboardCampaign, error) {
 	rows := []DashboardCampaign{}
-	q := `SELECT c.id, c.name, c.status, c.created, COALESCE(c.send_at,'') AS send_at FROM campaigns c`
+	q := `SELECT c.id, c.name, c.status, c.created, COALESCE(c.send_at,'') AS send_at,
+ c.sent, c.to_send, COALESCE(lower(trim(json_extract(c.attribs,'$.batching.enabled'))) IN ('1','true'),0) AS batching FROM campaigns c`
 	var args []any
 	if !all {
 		if len(listIDs) == 0 {

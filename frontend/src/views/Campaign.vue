@@ -4,8 +4,8 @@
       <v-row class="align-center" dense>
         <v-col cols="12" md="6">
           <div v-if="isEditing && data.status" class="d-flex flex-wrap align-center ga-2 mb-3">
-            <v-chip :class="data.status" size="small">
-              {{ $t(`campaigns.status.${data.status}`) }}
+            <v-chip :class="sendingInBatches ? 'running' : data.status" size="small" data-cy="campaign-status">
+              {{ sendingInBatches ? $t('campaigns.status.sendingBatches') : $t(`campaigns.status.${data.status}`) }}
             </v-chip>
             <v-chip v-if="data.type === 'optin'" :class="data.type" size="small">
               {{ $t('lists.optin') }}
@@ -22,6 +22,16 @@
           <h1 class="text-h5 font-weight-semibold mb-0">
             {{ isEditing ? data.name : $t('campaigns.newCampaign') }}
           </h1>
+          <div v-if="sendingInBatches" class="batch-progress text-caption text-medium-emphasis mt-2"
+            data-cy="campaign-batch-progress">
+            <v-progress-linear :model-value="batchProgress.percent" color="success" rounded height="4" class="mb-1"
+              :aria-label="$t('campaigns.status.sendingBatches')" />
+            {{ $t('campaigns.batchProgress', {
+              sent: $utils.formatNumber(batchProgress.sent),
+              total: $utils.formatNumber(batchProgress.toSend),
+            }) }}
+            · {{ $t('campaigns.nextBatchAt', { time: $utils.niceDate(data.sendAt, true) }) }}
+          </div>
           <campaign-messages v-if="canManage && form.messenger === 'email' && data.type !== 'optin' && (isNew || data.id)"
             :key="data.id || 'new'" :campaign-id="isNew ? undefined : data.id" :templates="templates"
             :editable="canEdit && (isNew || data.status === 'draft') && !saving" :dirty="saving || isUnsaved()"
@@ -80,6 +90,32 @@
               <v-icon start icon="mdi-clock-start" />
               <span>{{ $t('campaigns.unSchedule') }}</span>
             </v-btn>
+            <template v-if="canStopBatches">
+              <v-btn
+                type="button"
+                color="primary"
+                variant="outlined"
+                class="action-btn"
+                :disabled="loading.campaigns || saving"
+                data-cy="btn-pause"
+                @click="$utils.confirm(null, () => setStatus('paused'))"
+              >
+                <v-icon start icon="mdi-pause-circle-outline" />
+                <span>{{ $t('campaigns.pause') }}</span>
+              </v-btn>
+              <v-btn
+                type="button"
+                color="error"
+                variant="outlined"
+                class="action-btn"
+                :disabled="loading.campaigns || saving"
+                data-cy="btn-cancel"
+                @click="$utils.confirm(null, () => setStatus('cancelled'))"
+              >
+                <v-icon start icon="mdi-cancel" />
+                <span>{{ $t('globals.buttons.cancel') }}</span>
+              </v-btn>
+            </template>
           </div>
         </v-col>
       </v-row>
@@ -503,13 +539,13 @@
                 :disabled="!canEdit"
                 required
                 type="datetime-local"
-                :label="$t('campaigns.dateAndTime')"
+                :label="sendingInBatches ? $t('campaigns.nextBatchLabel') : $t('campaigns.dateAndTime')"
                 variant="outlined"
                 density="comfortable"
                 @update:model-value="onSendAtInput"
               />
               <p v-if="form.sendAtDate" class="form-help send-at-help">
-                {{ $utils.duration(Date(), form.sendAtDate) }}
+                {{ sendingInBatches ? $t('campaigns.nextBatch', { time: $utils.duration(Date(), form.sendAtDate) }) : $utils.duration(Date(), form.sendAtDate) }}
               </p>
             </div>
           </v-col>
@@ -996,6 +1032,7 @@
 
 <script>
 import { getBatching, normalizeTagsArray } from '../api/campaignFields.mjs';
+import { isSendingInBatches, sendProgress } from '../utils/campaignBatching.mjs';
 import dayjs from 'dayjs';
 import htmlToPlainText from 'textversionjs';
 import { defineAsyncComponent } from 'vue';
@@ -1849,6 +1886,12 @@ export default {
       });
     },
 
+    setStatus(status) {
+      return this.$api.changeCampaignStatus(this.data.id, status).then((d) => {
+        this.data = d;
+      });
+    },
+
     unscheduleCampaign() {
       this.$api.changeCampaignStatus(this.data.id, 'draft').then((d) => {
         this.data = d;
@@ -1857,6 +1900,16 @@ export default {
   },
 
   computed: {
+    // Between batches the campaign is stored as scheduled with send_at on
+    // the next batch, so "Scheduled" alone hides that it is mid-send.
+    sendingInBatches() {
+      return isSendingInBatches(this.data);
+    },
+
+    batchProgress() {
+      return sendProgress(this.data);
+    },
+
     ...mapState(['serverConfig', 'loading', 'lists', 'templates']),
 
     steps() {
@@ -2024,7 +2077,12 @@ export default {
     },
 
     canUnSchedule() {
-      return !this.data.subjectTest && this.data.status === 'scheduled';
+      return !this.data.subjectTest && this.data.status === 'scheduled' && !this.sendingInBatches;
+    },
+
+    // Between batches the server allows pause and cancel, not unschedule.
+    canStopBatches() {
+      return this.sendingInBatches && this.$can('campaigns:manage', 'campaigns:manage_all');
     },
 
     canStart() {
@@ -2251,7 +2309,8 @@ export default {
 
     estimateRequest() {
       const req = this.audienceRequest;
-      if (!req || !req.id || this.activeTab !== 'review' || this.hidesContentTab
+      // Pre-send checks don't apply once batches have started going out.
+      if (!req || !req.id || this.activeTab !== 'review' || this.hidesContentTab || this.sendingInBatches
         || !(req.messenger === 'email' || req.messenger?.startsWith('email-'))) return req;
       const f = this.form;
       return { ...req, review: {
@@ -2461,6 +2520,10 @@ export default {
 </script>
 
 <style scoped>
+.batch-progress {
+  max-width: 24rem;
+}
+
 
 .campaign-form-panel {
   background: rgb(var(--v-theme-surface));

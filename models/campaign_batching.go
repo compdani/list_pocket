@@ -22,6 +22,15 @@ func (c Campaign) Batching() CampaignBatching {
 	return ParseCampaignBatching(c.Attribs)
 }
 
+// BetweenBatches reports a batched campaign waiting for its next batch: the
+// manager stores it as scheduled with send_at on that batch
+// (ScheduleCampaignBatch), after it has already sent to part of its audience.
+// It can be paused or cancelled like a running campaign, but not returned to
+// draft.
+func (c Campaign) BetweenBatches() bool {
+	return c.Status == CampaignStatusScheduled && c.SubjectTest == nil && c.Sent > 0 && c.Batching().Enabled
+}
+
 func ParseCampaignBatching(attribs JSON) CampaignBatching {
 	out := CampaignBatching{}
 	if attribs == nil {
