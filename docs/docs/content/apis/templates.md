@@ -2,25 +2,25 @@
 
 | Method | Endpoint                                                                      | Description                    |
 |:-------|:------------------------------------------------------------------------------|:-------------------------------|
-| GET    | [/api/templates](#get-apitemplates)                                           | Retrieve all templates         |
-| GET    | [/api/templates/{id}](#get-apitemplatesid)                  | Retrieve a template            |
-| GET    | [/api/templates/{id}/preview](#get-apitemplatesidpreview)   | Retrieve template HTML preview |
-| POST   | [/api/templates](#post-apitemplates)                                          | Create a template              |
-| POST   | /api/templates/preview                                                        | Render and preview a template  |
-| PUT    | [/api/templates/{id}](#put-apitemplatesid)                  | Update a template              |
-| PUT    | [/api/templates/{id}/default](#put-apitemplatesiddefault)   | Set default template           |
-| DELETE | [/api/templates/{id}](#delete-apitemplatesid)               | Delete a template              |
+| GET    | [/mailapi/templates](#get-mailapitemplates)                                           | Retrieve all templates         |
+| GET    | [/mailapi/templates/{id}](#get-mailapitemplatesid)                  | Retrieve a template            |
+| GET    | [/mailapi/templates/{id}/preview](#get-mailapitemplatesidpreview)   | Retrieve template HTML preview |
+| POST   | [/mailapi/templates](#post-mailapitemplates)                                          | Create a template              |
+| POST   | /mailapi/templates/preview                                                        | Render and preview a template  |
+| PUT    | [/mailapi/templates/{id}](#put-mailapitemplatesid)                  | Update a template              |
+| PUT    | [/mailapi/templates/{id}/default](#put-mailapitemplatesiddefault)   | Set default template           |
+| DELETE | [/mailapi/templates/{id}](#delete-mailapitemplatesid)               | Delete a template              |
 
 ______________________________________________________________________
 
-#### GET /api/templates
+#### GET /mailapi/templates
 
 Retrieve all templates.
 
 ##### Example Request
 
 ```shell
-curl -u "api_user:token" -X GET 'http://localhost:9000/api/templates'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X GET 'http://localhost:9000/mailapi/templates'
 ```
 
 ##### Example Response
@@ -44,7 +44,7 @@ curl -u "api_user:token" -X GET 'http://localhost:9000/api/templates'
 
 ______________________________________________________________________
 
-#### GET /api/templates/{id}
+#### GET /mailapi/templates/{id}
 
 Retrieve a specific template.
 
@@ -57,7 +57,7 @@ Retrieve a specific template.
 ##### Example Request
 
 ```shell
-curl -u "api_user:token" -X GET 'http://localhost:9000/api/templates/1'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X GET 'http://localhost:9000/mailapi/templates/1'
 ```
 
 ##### Example Response
@@ -79,7 +79,7 @@ curl -u "api_user:token" -X GET 'http://localhost:9000/api/templates/1'
 
 ______________________________________________________________________
 
-#### GET /api/templates/{id}/preview
+#### GET /mailapi/templates/{id}/preview
 
 Retrieve the HTML preview of a template.
 
@@ -92,7 +92,7 @@ Retrieve the HTML preview of a template.
 ##### Example Request
 
 ```shell
-curl -u "api_user:token" -X GET 'http://localhost:9000/api/templates/1/preview'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X GET 'http://localhost:9000/mailapi/templates/1/preview'
 ```
 
 ##### Example Response
@@ -114,7 +114,7 @@ curl -u "api_user:token" -X GET 'http://localhost:9000/api/templates/1/preview'
 
 ______________________________________________________________________
 
-#### POST /api/templates
+#### POST /mailapi/templates
 
 Create a template.
 
@@ -131,7 +131,7 @@ Create a template.
 ##### Example Request
 
 ```shell
-curl -u "api_user:token" -X POST 'http://localhost:9000/api/templates' \
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X POST 'http://localhost:9000/mailapi/templates' \
 -H 'Content-Type: application/json' \
 -d '{
     "name": "New template",
@@ -162,15 +162,15 @@ curl -u "api_user:token" -X POST 'http://localhost:9000/api/templates' \
 
 ______________________________________________________________________
 
-#### PUT /api/templates/{id}
+#### PUT /mailapi/templates/{id}
 
 Update a template.
 
-> Refer to parameters from [POST /api/templates](#post-apitemplates)
+> Refer to parameters from [POST /mailapi/templates](#post-mailapitemplates)
 
 ______________________________________________________________________
 
-#### PUT /api/templates/{id}/default
+#### PUT /mailapi/templates/{id}/default
 
 Set a template as the default.
 
@@ -183,7 +183,7 @@ Set a template as the default.
 ##### Example Request
 
 ```shell
-curl -u "api_user:token" -X PUT 'http://localhost:9000/api/templates/1/default'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X PUT 'http://localhost:9000/mailapi/templates/1/default'
 ```
 
 ##### Example Response
@@ -205,7 +205,7 @@ curl -u "api_user:token" -X PUT 'http://localhost:9000/api/templates/1/default'
 
 ______________________________________________________________________
 
-#### DELETE /api/templates/{id}
+#### DELETE /mailapi/templates/{id}
 
 Delete a template.
 
@@ -218,7 +218,7 @@ Delete a template.
 ##### Example Request
 
 ```shell
-curl -u "api_user:token" -X DELETE 'http://localhost:9000/api/templates/35'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X DELETE 'http://localhost:9000/mailapi/templates/35'
 ```
 
 ##### Example Response

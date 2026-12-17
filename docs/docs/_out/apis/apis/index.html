@@ -977,41 +977,13 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#auth" class="md-nav__link">
+  <a href="#authentication" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Auth
+        Authentication
       </span>
     </span>
   </a>
-  
-    <nav class="md-nav" aria-label="Auth">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#basicauth-example" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        BasicAuth example
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#authorization-token-example" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Authorization token example
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
   
 </li>
       
@@ -1596,41 +1568,13 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#auth" class="md-nav__link">
+  <a href="#authentication" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Auth
+        Authentication
       </span>
     </span>
   </a>
-  
-    <nav class="md-nav" aria-label="Auth">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#basicauth-example" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        BasicAuth example
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#authorization-token-example" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Authorization token example
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
   
 </li>
       
@@ -1735,24 +1679,20 @@
 
 
 <h1 id="apis">APIs<a class="headerlink" href="#apis" title="Permanent link">&para;</a></h1>
-<p>All features that are available on the List Pocket admin dashboard are also available as REST-like HTTP APIs that can be interacted with directly. Request and response bodies are JSON. This allows easy scripting and integration with other systems, for instance, synchronisation with external subscriber databases.</p>
-<p>Custom List Pocket APIs are registered under <strong><code>/mailapi</code></strong> (for example <code>/mailapi/subscribers</code>, <code>/mailapi/lists</code>). When calling the server directly, use that prefix. The admin UI dev server may proxy the same routes as <code>/api/...</code>.</p>
-<div class="admonition note">
-<p class="admonition-title">Note</p>
-<p>If you come across API calls that are yet to be documented, please consider contributing to docs.</p>
-</div>
-<h2 id="auth">Auth<a class="headerlink" href="#auth" title="Permanent link">&para;</a></h2>
-<p>HTTP API requests support BasicAuth and a Authorization <code>token</code> headers. API users and tokens with the required permissions can be created and managed on the admin UI (Admin -&gt; Users).</p>
-<h5 id="basicauth-example">BasicAuth example<a class="headerlink" href="#basicauth-example" title="Permanent link">&para;</a></h5>
-<div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-u<span class="w"> </span><span class="s2">"api_user:token"</span><span class="w"> </span>http://localhost:9000/mailapi/lists
+<p>List Pocket serves its application API under <code>/mailapi</code>. Open <a href="/swagger/">Swagger UI</a> to try requests against this server or download the <a href="/openapi.yaml">OpenAPI definition</a>. Use JSON unless an endpoint specifies another format.</p>
+<h2 id="authentication">Authentication<a class="headerlink" href="#authentication" title="Permanent link">&para;</a></h2>
+<ol>
+<li>POST <code>{"username":"your-username","password":"your-password"}</code> as JSON to <code>/mailapi/auth/login</code> over HTTPS or on localhost.</li>
+<li>If <code>data.status</code> is <code>twofa_required</code>, POST the temporary <code>data.token</code> and your current code to <code>/mailapi/auth/twofa</code> as <code>{"token":"temporary-token","totp_code":"123456"}</code>. The challenge expires after five minutes.</li>
+<li>When <code>data.status</code> is <code>authenticated</code>, use the returned <code>data.token</code> in <strong>Authorize</strong> in Swagger UI. For the shell examples, store it in <code>LISTPOCKET_TOKEN</code> and replace sample record IDs with IDs from your server.</li>
+</ol>
+<div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="nv">$LISTPOCKET_TOKEN</span><span class="s2">"</span><span class="w"> </span>http://localhost:9000/mailapi/lists
 </code></pre></div>
-<h5 id="authorization-token-example">Authorization token example<a class="headerlink" href="#authorization-token-example" title="Permanent link">&para;</a></h5>
-<div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: token api_user:token"</span><span class="w"> </span>http://localhost:9000/mailapi/lists
-</code></pre></div>
+<p>Public list and subscription routes under <code>/mailapi/public/</code> do not require a user token.</p>
 <h2 id="permissions">Permissions<a class="headerlink" href="#permissions" title="Permanent link">&para;</a></h2>
 <p><strong>User role</strong>: Permissions allowed for a user are defined as a <em>User role</em> (Admin -&gt; User roles) and then attached to a user. </p>
 <p><strong>List role</strong>: Read / write permissions per-list can be defined as a <em>List role</em> (Admin -&gt; User roles) and then attached to a user. </p>
-<p>In a <em>User role</em>, <code>lists:get_all</code> or <code>lists:manage_all</code> permission supercede and override any list specific permissions for a user defined in a <em>List role</em>.</p>
+<p>In a <em>User role</em>, <code>lists:get_all</code> or <code>lists:manage_all</code> permission supersede and override any list specific permissions for a user defined in a <em>List role</em>.</p>
 <p>To manage lists and subscriber list subscriptions via API requests, ensure that the appropriate permissions are attached to the API user.</p>
 <hr />
 <h2 id="response-structure">Response structure<a class="headerlink" href="#response-structure" title="Permanent link">&para;</a></h2>
@@ -1790,8 +1730,12 @@
 <td>Missing or bad request parameters or values</td>
 </tr>
 <tr>
+<td>401</td>
+<td>Missing, invalid or expired authentication token</td>
+</tr>
+<tr>
 <td>403</td>
-<td>Session expired or invalidate. Must relogin</td>
+<td>The signed-in user lacks permission</td>
 </tr>
 <tr>
 <td>404</td>
@@ -1833,7 +1777,7 @@
 </table>
 <h2 id="openapi-swagger-spec">OpenAPI (Swagger) spec<a class="headerlink" href="#openapi-swagger-spec" title="Permanent link">&para;</a></h2>
 <p>When the app is running, the OpenAPI spec is served at <strong><code>/openapi.yaml</code></strong> and interactive <strong>Swagger UI</strong> at <strong><code>/swagger/</code></strong> (when <code>docs/swagger</code> exists or <code>app.swagger_dir</code> is set).</p>
-<p>The same files live in the repository under <a href="https://github.com/compdani/list_pocket/tree/master/docs/swagger"><code>docs/swagger/</code></a>; you can also import <code>collections.yaml</code> into external tooling.</p>
+<p>The same files live in the repository under <a href="https://github.com/compdani/list_pocket/tree/main/docs/swagger"><code>docs/swagger/</code></a>; you can also import <code>collections.yaml</code> into external tooling.</p>
 <p>The documentation manual is served at <strong><code>/docs/</code></strong> after you run <code>zensical build</code> in <code>docs/docs</code> (or set <code>app.docs_dir</code> to your <code>site_dir</code> output).</p>
 
 

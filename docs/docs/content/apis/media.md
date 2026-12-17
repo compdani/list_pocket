@@ -2,21 +2,21 @@
 
 Method | Endpoint                                             | Description
 -------|------------------------------------------------------|---------------------------------
-GET    | [/api/media](#get-apimedia)                          | Get uploaded media file
-GET    | [/api/media/{id}](#get-apimediaid)       | Get specific uploaded media file
-POST   | [/api/media](#post-apimedia)                         | Upload media file
-DELETE | [/api/media/{id}](#delete-apimediaid)    | Delete uploaded media file
+GET    | [/mailapi/media](#get-mailapimedia)                          | Get uploaded media file
+GET    | [/mailapi/media/{id}](#get-mailapimediaid)       | Get specific uploaded media file
+POST   | [/mailapi/media](#post-mailapimedia)                         | Upload media file
+DELETE | [/mailapi/media/{id}](#delete-mailapimediaid)    | Delete uploaded media file
 
 ______________________________________________________________________
 
-#### GET /api/media
+#### GET /mailapi/media
 
 Get an uploaded media file.
 
 ##### Example Request
 
 ```shell
-curl -u "api_user:token" -X GET 'http://localhost:9000/api/media' \
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X GET 'http://localhost:9000/mailapi/media' \
 --header 'Content-Type: multipart/form-data; boundary=--------------------------093715978792575906250298'
 ```
 
@@ -38,7 +38,7 @@ curl -u "api_user:token" -X GET 'http://localhost:9000/api/media' \
 ```
 ______________________________________________________________________
 
-#### GET /api/media/{id}
+#### GET /mailapi/media/{id}
 
 Retrieve a specific media.
 
@@ -51,7 +51,7 @@ Retrieve a specific media.
 ##### Example Request
 
 ```shell
-curl -u 'api_username:access_token' 'http://localhost:9000/api/media/media7xyz01' 
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" 'http://localhost:9000/mailapi/media/media7xyz01'
 ```
 
 ##### Example Response
@@ -74,7 +74,7 @@ curl -u 'api_username:access_token' 'http://localhost:9000/api/media/media7xyz01
 ```
 ______________________________________________________________________
 
-#### POST /api/media
+#### POST /mailapi/media
 
 Upload a media file.
 
@@ -87,7 +87,7 @@ Upload a media file.
 ##### Example Request
 
 ```shell
-curl -u "api_user:token" -X POST 'http://localhost:9000/api/media' \
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X POST 'http://localhost:9000/mailapi/media' \
 --header 'Content-Type: multipart/form-data; boundary=--------------------------183679989870526937212428' \
 --form 'file=@/path/to/image.jpg'
 ```
@@ -109,7 +109,7 @@ curl -u "api_user:token" -X POST 'http://localhost:9000/api/media' \
 
 ______________________________________________________________________
 
-#### DELETE /api/media/{id}
+#### DELETE /mailapi/media/{id}
 
 Delete an uploaded media file.
 
@@ -122,7 +122,7 @@ Delete an uploaded media file.
 ##### Example Request
 
 ```shell
-curl -u "api_user:token" -X DELETE 'http://localhost:9000/api/media/abc123xyz'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X DELETE 'http://localhost:9000/mailapi/media/abc123xyz'
 ```
 
 ##### Example Response

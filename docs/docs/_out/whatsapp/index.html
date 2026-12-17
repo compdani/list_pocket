@@ -1771,9 +1771,9 @@
 </tbody>
 </table>
 <p>Bounces on WhatsApp never run the email bounce actions, so they can't unsubscribe or delete anyone.</p>
-<p>As with email and SMS, if a campaign finishes with fewer errors than the pause threshold, those recipients aren't retried automatically.</p>
+<p>A failure reported by webhook after the provider accepted a send does not automatically requeue it. Errors returned during a campaign send follow the <a href="../configuration/#batch-size">batch retry rules</a> when the recipient is returned to pending.</p>
 <h2 id="transactional-messages">Transactional messages<a class="headerlink" href="#transactional-messages" title="Permanent link">&para;</a></h2>
-<p>Send to <code>/api/tx</code> with <code>messenger</code> set to <code>ch:whatsapp</code>. On the Cloud API, name the template in the data:</p>
+<p>Send to <code>/mailapi/tx</code> with <code>messenger</code> set to <code>ch:whatsapp</code>. On the Cloud API, name the template in the data:</p>
 <div class="highlight"><pre><span></span><code><span class="p">{</span>
 <span class="w">  </span><span class="nt">"subscriber_record_ids"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"&lt;id&gt;"</span><span class="p">],</span>
 <span class="w">  </span><span class="nt">"template_id"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span>

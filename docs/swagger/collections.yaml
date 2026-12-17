@@ -1,18 +1,22 @@
 openapi: 3.0.0
 
 servers:
-  - description: ListPocket Development Server
-    url: http://localhost:9000/mailapi
+  - description: Current List Pocket server
+    url: /mailapi
 
 info:
   version: "1.0.0"
-  title: ListPocket
-  description: The API collection for listpocket
+  title: List Pocket
+  description: Sign in with /auth/login, complete two-factor authentication if prompted, then enter the authenticated data.token in Authorize.
   license:
     name: AGPL-3.0 license
     url: https://github.com/compdani/list_pocket/blob/main/LICENSE
 
+security:
+  - userToken: []
+
 tags:
+  - name: Authentication
   - name: Miscellaneous
     description: Misc API
   - name: Settings
@@ -24,39 +28,77 @@ tags:
   - name: Subscribers
     description: Subscribers API
     externalDocs:
-      url: https://listmonk.app/docs/apis/subscribers/
+      url: /docs/apis/subscribers/
   - name: Bounces
     description: Bounce API
   - name: Lists
     description: Subscriber List API
     externalDocs:
-      url: https://listmonk.app/docs/apis/lists/
+      url: /docs/apis/lists/
   - name: Import
     description: Import API
     externalDocs:
-      url: https://listmonk.app/docs/apis/lists/
+      url: /docs/apis/import/
   - name: Campaigns
     description: Campaign API
     externalDocs:
-      url: https://listmonk.app/docs/apis/campaigns/
+      url: /docs/apis/campaigns/
   - name: Media
     description: Media API
     externalDocs:
-      url: https://listmonk.app/docs/apis/media/
+      url: /docs/apis/media/
   - name: Templates
     description: Templates API
     externalDocs:
-      url: https://listmonk.app/docs/apis/templates/
+      url: /docs/apis/templates/
   - name: Transactional
     description: Transactional API
     externalDocs:
-      url: https://listmonk.app/docs/apis/transactional/
+      url: /docs/apis/transactional/
   - name: Maintenance
     description: Maintenance API
   - name: Public
     description: ListPocket Public API
 
 paths:
+  /auth/login:
+    post:
+      security: []
+      tags: [Authentication]
+      operationId: login
+      summary: Sign in with a username and password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: {type: string}
+                password: {type: string, format: password}
+      responses:
+        "200": {$ref: '#/components/responses/LoginResult'}
+
+  /auth/twofa:
+    post:
+      security: []
+      tags: [Authentication]
+      operationId: verifyTwoFactorCode
+      summary: Complete a twofa_required challenge within five minutes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, totp_code]
+              properties:
+                token: {type: string, description: Temporary token from login}
+                totp_code: {type: string}
+      responses:
+        "200": {$ref: '#/components/responses/LoginResult'}
+
   /health:
     get:
       tags:
@@ -93,6 +135,7 @@ paths:
 
   "/lang/{lang}":
     get:
+      security: []
       tags:
         - Miscellaneous
       description: returns the JSON language pack given the language code
@@ -1089,7 +1132,7 @@ paths:
                                 name: {type: string}
                                 status: {type: string}
                                 created: {type: string}
-        "400": {description: Invalid range, interval or pagination}
+        "400": {description: 'Invalid range, interval or pagination'}
         "403": {description: List access denied}
         "404": {description: Unknown list}
   "/lists/{id}":
@@ -1199,7 +1242,7 @@ paths:
               properties:
                 params:
                   type: string
-                  description: JSON string containing import parameters for more detail https://listmonk.app/docs/apis/import/#params-json-string
+                  description: JSON string containing import parameters for more detail /docs/apis/import/#params-json-string
                   example: '{"mode":"subscribe", "subscription_status":"confirmed", "delim":",", "lists":[1, 2], "overwrite": true}'
                 file:
                   type: string
@@ -1249,7 +1292,149 @@ paths:
                   data:
                     type: string
 
+  /campaigns/draft-preview:
+    post:
+      tags: [Campaigns]
+      operationId: previewCampaignDraft
+      summary: Render an unsaved email with a sample subscriber
+      description: Requires campaign management access. Uses dummy tracking identifiers and sends no mail.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                subject: {type: string}
+                preheader: {type: string}
+                body: {type: string}
+                content_type: {type: string}
+                template_id: {type: string, description: Email wrapper record ID}
+            example:
+              subject: Welcome
+              content_type: html
+              body: '<p>Thanks for joining!</p>'
+      responses:
+        "200":
+          description: Rendered message
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      html: {type: string}
+        "400": {description: Invalid draft or incompatible wrapper}
+
+  /campaigns/audience:
+    post:
+      tags: [Campaigns]
+      operationId: estimateCampaignAudience
+      summary: Estimate recipients before delivery
+      description: Requires campaign management access. Preview takes precedence over review and requires subscriber read access.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/CampaignAudience'
+                - type: object
+                  properties:
+                    id: {type: string, description: Existing campaign record ID}
+                    preview:
+                      type: object
+                      description: Return a page of recipients for email or SMS.
+                      required: [page]
+                      properties:
+                        page: {type: integer, minimum: 1, maximum: 1000000}
+                        search: {type: string, description: Up to 500 bytes}
+                        fatigue: {type: boolean}
+                    review:
+                      type: object
+                      description: Include content checks with the count.
+                      properties:
+                        subject: {type: string}
+                        subject_b: {type: string}
+                        resend_subject: {type: string}
+                        body: {type: string}
+                        content_type: {type: string}
+                        template_id: {type: string}
+                        steps: {type: array, items: {type: object}}
+            example:
+              type: regular
+              messenger: email
+              list_record_ids: [list1xyz01]
+              include_tags: [members]
+              exclude_tags: [staff]
+      responses:
+        "200":
+          description: Count with optional checks, or results and has_more for a recipient preview
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      count: {type: integer}
+                      checks: {type: object}
+                      results: {type: array, items: {type: object}}
+                      has_more: {type: boolean}
+        "400": {description: Invalid audience or preview options}
+        "403": {description: Insufficient campaign or subscriber access}
+
+  /campaign-reviews/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: {type: string}
+    get:
+      tags: [Campaigns]
+      operationId: getCampaignReview
+      summary: Read a campaign review and its history
+      responses:
+        "200": {$ref: '#/components/responses/CampaignReview'}
+    post:
+      tags: [Campaigns]
+      operationId: reviewCampaign
+      summary: Comment on a campaign or change its review state
+      description: Actions other than comment require a draft and its current updated timestamp and review revision. Only another teammate with send permission can decide a pending request.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: {type: string, enum: [comment, request, approve, changes]}
+                comment: {type: string, maxLength: 2000, description: Required for comment and changes}
+                required: {type: boolean, description: Require approval when requesting review}
+                updated: {type: string, format: date-time, description: Campaign updated_at}
+                revision: {type: integer, description: Current data.review.revision}
+      responses:
+        "200": {$ref: '#/components/responses/CampaignReview'}
+        "400": {description: Invalid action or stale draft or review}
+        "403": {description: Review decision is not permitted}
+
   /campaigns:
+    delete:
+      tags: [Campaigns]
+      operationId: deleteCampaigns
+      summary: Delete campaigns by record IDs or search query
+      description: Supply repeated record_id values, a query, or all=true. IDs take precedence.
+      parameters:
+        - {in: query, name: record_id, schema: {type: array, items: {type: string}}}
+        - {in: query, name: query, schema: {type: string}}
+        - {in: query, name: all, schema: {type: boolean, default: false}}
+      responses:
+        "200": {description: Campaigns deleted}
+        "400": {description: Missing selection}
     get:
       description: handles retrieval of campaigns
       operationId: getCampaigns
@@ -1262,7 +1447,7 @@ paths:
             type: array
             items:
               type: string
-              enum: ["scheduled", "running", "paused", "cancelled"]
+              enum: ["draft", "scheduled", "running", "paused", "cancelled", "finished"]
         - in: query
           name: no_body
           description: When set to true, returns response without body content
@@ -1310,7 +1495,7 @@ paths:
             enum: ["name", "status", "created_at", "updated_at"]
         - in: query
           name: query
-          description: SQL query expression to filter campaigns by custom criteria
+          description: Search campaign names and subjects
           required: false
           schema:
             type: string
@@ -1361,7 +1546,7 @@ paths:
                 type: object
                 properties:
                   data:
-                    $ref: "#/components/schemas/CampaignUpdate"
+                    $ref: "#/components/schemas/Campaign"
 
   "/campaigns/{id}":
     get:
@@ -1375,7 +1560,7 @@ paths:
           required: true
           description: The id value of the campaign you want to get.
           schema:
-            type: integer
+            type: string
         - in: query
           name: no_body
           required: false
@@ -1394,7 +1579,7 @@ paths:
                     $ref: "#/components/schemas/Campaign"
 
     put:
-      description: handle updation of campaign
+      summary: Update a campaign
       operationId: updateCampaignById
       tags:
         - Campaigns
@@ -1404,7 +1589,7 @@ paths:
           required: true
           description: the id value of campaign you want to update
           schema:
-            type: integer
+            type: string
       requestBody:
         description: updated campaign fields
         content:
@@ -1420,7 +1605,7 @@ paths:
                 type: object
                 properties:
                   data:
-                    $ref: "#/components/schemas/CampaignUpdate"
+                    $ref: "#/components/schemas/Campaign"
 
     delete:
       description: deletes specified campaign
@@ -1433,7 +1618,7 @@ paths:
           required: true
           description: The id value of the campaign you want to get.
           schema:
-            type: integer
+            type: string
       responses:
         "200":
           description: OK
@@ -1447,20 +1632,12 @@ paths:
 
   /campaigns/running/stats:
     get:
-      description: returns stats of a given set of campaign IDs.
+      summary: Get delivery statistics for running campaigns
       operationId: getRunningCampaignStats
-      tags:
-        - Campaigns
-      parameters:
-        - in: query
-          name: campaign_id
-          description: Campaign IDs to get stats for.
-          required: true
-          schema:
-            type: number
+      tags: [Campaigns]
       responses:
         "200":
-          description: list of stats for given set of campaign ids
+          description: Running campaign statistics
           content:
             application/json:
               schema:
@@ -1500,10 +1677,11 @@ paths:
             type: string
         - in: query
           name: id
-          description: campaign id/s to retrive view counts
+          description: Repeat id for multiple campaign record IDs.
           required: true
           schema:
-            type: string
+            type: array
+            items: {type: string}
       responses:
         "200":
           description: list of stats for given set of campaign ids
@@ -1529,7 +1707,7 @@ paths:
           required: true
           description: The id value of the campaign you want to get the preview of
           schema:
-            type: integer
+            type: string
       responses:
         "200":
           description: HTML Preview of requested campaign
@@ -1550,7 +1728,7 @@ paths:
           required: true
           description: The id value of the campaign you want to get the preview of
           schema:
-            type: integer
+            type: string
       requestBody:
         required: true
         description: template id, body and content type
@@ -1606,7 +1784,7 @@ paths:
           required: true
           description: The id value of the campaign you want to get the preview of
           schema:
-            type: integer
+            type: string
       responses:
         "200":
           description: response
@@ -1628,7 +1806,7 @@ paths:
           required: true
           description: The id value of the campaign you want to get the preview of
           schema:
-            type: integer
+            type: string
       requestBody:
         description: campaign status update
         content:
@@ -1662,7 +1840,7 @@ paths:
           required: true
           description: The id value of the campaign you want to get the preview of
           schema:
-            type: integer
+            type: string
       requestBody:
         description: archive campaign related parameters
         content:
@@ -1673,7 +1851,7 @@ paths:
                 archive:
                   type: boolean
                 archive_template_id:
-                  type: integer
+                  type: string
                 archive_meta:
                   type: object
       responses:
@@ -1705,7 +1883,7 @@ paths:
           description: ID of campaign that you choose to create content
           required: true
           schema:
-            type: integer
+            type: string
 
       responses:
         "200":
@@ -1730,21 +1908,20 @@ paths:
           description: ID of campaign that you want to test
           required: true
           schema:
-            type: integer
+            type: string
       requestBody:
         required: true
-        description: template id
         content:
-          application/x-www-form-urlencoded:
-            schema:
-              type: object
-              properties:
-                template_id:
-                  description: template id
-                  type: integer
           application/json:
             schema:
-              $ref: "#/components/schemas/CampaignRequest"
+              allOf:
+                - $ref: '#/components/schemas/CampaignRequest'
+                - type: object
+                  required: [subscribers]
+                  properties:
+                    subscribers:
+                      type: array
+                      items: {type: string, format: email}
       responses:
         "200":
           description: response
@@ -2178,6 +2355,7 @@ paths:
 
   "/public/lists":
     get:
+      security: []
       description: returns the list of public lists with minimal fields
       operationId: getPublicLists
       tags:
@@ -2199,6 +2377,7 @@ paths:
 
   "/public/subscription":
     post:
+      security: []
       description: handles subscription requests coming from public API calls.
       operationId: handlePublicSubscription
       tags:
@@ -2231,6 +2410,53 @@ paths:
                     type: boolean
 
 components:
+  securitySchemes:
+    userToken:
+      type: http
+      scheme: bearer
+      description: Enter the PocketBase user token returned after authentication.
+  responses:
+    LoginResult:
+      description: Only an authenticated token can be used for API access.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                type: object
+                properties:
+                  status: {type: string, enum: [authenticated, twofa_required]}
+                  token: {type: string}
+                  next: {type: string}
+                  record: {type: object}
+    CampaignReview:
+      description: Current review and event history
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                type: object
+                properties:
+                  review:
+                    type: object
+                    properties:
+                      state: {type: string}
+                      required: {type: boolean}
+                      revision: {type: integer}
+                      can_decide: {type: boolean}
+                  events:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: integer}
+                        author: {type: string}
+                        action: {type: string}
+                        comment: {type: string}
+                        created: {type: string}
   schemas:
     LanguagePack:
       type: object
@@ -4086,13 +4312,11 @@ components:
       type: object
       properties:
         id:
-          type: integer
+          type: string
         created_at:
           type: string
         updated_at:
           type: string
-        CampaignID:
-          type: integer
         views:
           type: integer
         clicks:
@@ -4103,7 +4327,7 @@ components:
             type: object
             properties:
               id:
-                type: integer
+                type: string
               name:
                 type: string
         started_at:
@@ -4131,13 +4355,15 @@ components:
           type: string
         content_type:
           type: string
-          enum: [richtext, html, markdown, plain]
+          enum: [richtext, html, markdown, plain, visual]
+        include_tags: {type: array, items: {type: string}}
+        exclude_tags: {type: array, items: {type: string}}
         tags:
           type: array
           items:
             type: string
         template_id:
-          type: integer
+          type: string
         messenger:
           type: string
 
@@ -4145,13 +4371,11 @@ components:
       type: object
       properties:
         id:
-          type: integer
+          type: string
         created_at:
           type: string
         updated_at:
           type: string
-        CampaignID:
-          type: integer
         views:
           type: integer
         clicks:
@@ -4162,7 +4386,7 @@ components:
             type: object
             properties:
               id:
-                type: integer
+                type: string
               name:
                 type: string
         started_at:
@@ -4190,13 +4414,13 @@ components:
           type: string
         content_type:
           type: string
-          enum: [richtext, html, markdown, plain]
+          enum: [richtext, html, markdown, plain, visual]
         tags:
           type: array
           items:
             type: string
         template_id:
-          type: integer
+          type: string
         messenger:
           type: string
         from:
@@ -4204,84 +4428,57 @@ components:
         to:
           type: string
 
-    CampaignRequest:
+    CampaignAudience:
       type: object
+      description: Regular campaigns need explicit lists or include tags. Tag-only drafts capture all accessible active lists when saved. Opt-in campaigns require explicit lists.
       properties:
-        name:
-          type: string
-        subject:
-          type: string
-        lists:
+        type: {type: string, enum: [regular, optin]}
+        messenger: {type: string, example: email}
+        list_record_ids: {type: array, items: {type: string}}
+        lists: {type: array, deprecated: true, items: {type: integer}}
+        include_tags:
           type: array
-          items:
-            type: number
-        from_email:
-          type: string
-        content_type:
-          type: string
-        messenger:
-          type: string
-        type:
-          type: string
-        tags:
+          description: Match any of these subscriber tags within eligible lists.
+          items: {type: string}
+        exclude_tags:
           type: array
-          items:
-            type: string
-        send_later:
-          type: boolean
-        send_at:
-          type: object
-          properties:
-            headers:
-              type: array
-              items:
-                type: object
-            template_id:
-              type: number
+          description: Exclude subscribers matching any of these tags.
+          items: {type: string}
+        engagement: {type: string}
+        non_opener_source: {type: string}
+        activity_rules: {type: object}
+        delivery_rules: {type: object}
 
-    CampaignUpdate:
-      type: object
-      properties:
-        name:
-          type: string
-        subject:
-          type: string
-        lists:
-          type: array
-          items:
-            type: integer
-        from_email:
-          type: string
-        messenger:
-          type: string
-        type:
-          type: string
-        tags:
-          type: array
-          items:
-            type: string
-        send_later:
-          type: boolean
-        send_at:
-          type: object
-        headers:
-          type: array
-          items:
-            type: object
-        template_id:
-          type: integer
-        content_type:
-          type: string
-        body:
-          type: string
-        altbody:
-          type: string
-        archive:
-          type: boolean
-        archive_template_id:
-          type: integer
-        archive_meta:
-          type: object
+    CampaignRequest:
+      allOf:
+        - $ref: '#/components/schemas/CampaignAudience'
+        - type: object
+          properties:
+            name: {type: string}
+            subject: {type: string}
+            subject_b: {type: string}
+            from_email: {type: string}
+            content_type: {type: string, enum: [richtext, html, markdown, plain, visual]}
+            body: {type: string}
+            body_source: {type: string, nullable: true}
+            altbody: {type: string, nullable: true}
+            template_id: {type: string, nullable: true}
+            tags: {type: array, description: Campaign labels, items: {type: string}}
+            media_record_ids: {type: array, items: {type: string}}
+            send_at: {type: string, format: date-time, nullable: true}
+            headers: {type: array, items: {type: object}}
+            attribs: {type: object}
+            batching:
+              type: object
+              properties:
+                enabled: {type: boolean}
+                batch_size: {type: integer}
+                repeat_value: {type: integer}
+                repeat_unit: {type: string}
+                days: {type: array, items: {type: string}}
+                start_time: {type: string}
+                end_time: {type: string}
+                timezone: {type: string}
 
     CampaignStats:
       type: object
@@ -4309,7 +4506,7 @@ components:
       type: object
       properties:
         campaign_id:
-          type: integer
+          type: string
         count:
           type: integer
         timestamp:

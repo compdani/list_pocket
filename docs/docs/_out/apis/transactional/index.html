@@ -1193,15 +1193,15 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#post-apitx" class="md-nav__link">
+  <a href="#post-mailapitx" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        POST /api/tx
+        POST /mailapi/tx
       </span>
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="POST &#x2f;api&#x2f;tx">
+    <nav class="md-nav" aria-label="POST &#x2f;mailapi&#x2f;tx">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -1557,15 +1557,15 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#post-apitx" class="md-nav__link">
+  <a href="#post-mailapitx" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        POST /api/tx
+        POST /mailapi/tx
       </span>
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="POST &#x2f;api&#x2f;tx">
+    <nav class="md-nav" aria-label="POST &#x2f;mailapi&#x2f;tx">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -1668,13 +1668,13 @@
 <tbody>
 <tr>
 <td style="text-align: left;">POST</td>
-<td style="text-align: left;">/api/tx</td>
+<td style="text-align: left;">/mailapi/tx</td>
 <td style="text-align: left;">Send transactional messages</td>
 </tr>
 </tbody>
 </table>
 <hr />
-<h4 id="post-apitx">POST /api/tx<a class="headerlink" href="#post-apitx" title="Permanent link">&para;</a></h4>
+<h4 id="post-mailapitx">POST /mailapi/tx<a class="headerlink" href="#post-mailapitx" title="Permanent link">&para;</a></h4>
 <p>Allows sending transactional messages to one or more subscribers via a preconfigured transactional template.</p>
 <h5 id="parameters">Parameters<a class="headerlink" href="#parameters" title="Permanent link">&para;</a></h5>
 <table>
@@ -1733,7 +1733,7 @@
 <td style="text-align: left;">from_email</td>
 <td style="text-align: left;">string</td>
 <td style="text-align: left;"></td>
-<td style="text-align: left;">Optional sender email.</td>
+<td style="text-align: left;">Optional sender email. The <code>email</code> messenger routes by mailbox, then domain, then default pool.</td>
 </tr>
 <tr>
 <td style="text-align: left;">subject</td>
@@ -1798,7 +1798,7 @@
 </tbody>
 </table>
 <h5 id="example">Example<a class="headerlink" href="#example" title="Permanent link">&para;</a></h5>
-<div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-u<span class="w"> </span><span class="s2">"api_user:token"</span><span class="w"> </span><span class="s2">"http://localhost:9000/api/tx"</span><span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span><span class="se">\</span>
+<div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="nv">$LISTPOCKET_TOKEN</span><span class="s2">"</span><span class="w"> </span><span class="s2">"http://localhost:9000/mailapi/tx"</span><span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span><span class="se">\</span>
 <span class="w">     </span>-H<span class="w"> </span><span class="s1">'Content-Type: application/json; charset=utf-8'</span><span class="w"> </span><span class="se">\</span>
 <span class="w">     </span>--data-binary<span class="w"> </span>@-<span class="w"> </span><span class="s">&lt;&lt; EOF</span>
 <span class="s">    {</span>
@@ -1816,7 +1816,7 @@
 </code></pre></div>
 <h5 id="example-with-external-mode">Example with external mode<a class="headerlink" href="#example-with-external-mode" title="Permanent link">&para;</a></h5>
 <p>Send to arbitrary email addresses without requiring them to be subscribers:</p>
-<div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-u<span class="w"> </span><span class="s2">"api_user:token"</span><span class="w"> </span><span class="s2">"http://localhost:9000/api/tx"</span><span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span><span class="se">\</span>
+<div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="nv">$LISTPOCKET_TOKEN</span><span class="s2">"</span><span class="w"> </span><span class="s2">"http://localhost:9000/mailapi/tx"</span><span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span><span class="se">\</span>
 <span class="w">     </span>-H<span class="w"> </span><span class="s1">'Content-Type: application/json; charset=utf-8'</span><span class="w"> </span><span class="se">\</span>
 <span class="w">     </span>--data-binary<span class="w"> </span>@-<span class="w"> </span><span class="s">&lt;&lt; EOF</span>
 <span class="s">    {</span>
@@ -1832,7 +1832,7 @@
 <hr />
 <h4 id="file-attachments">File Attachments<a class="headerlink" href="#file-attachments" title="Permanent link">&para;</a></h4>
 <p>To include file attachments in a transactional message, use the <code>multipart/form-data</code> Content-Type. Use <code>data</code> param for the parameters described above as a JSON object. Include any number of attachments via the <code>file</code> param.</p>
-<div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-u<span class="w"> </span><span class="s2">"api_user:token"</span><span class="w"> </span><span class="s2">"http://localhost:9000/api/tx"</span><span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span><span class="se">\</span>
+<div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="nv">$LISTPOCKET_TOKEN</span><span class="s2">"</span><span class="w"> </span><span class="s2">"http://localhost:9000/mailapi/tx"</span><span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span><span class="se">\</span>
 -F<span class="w"> </span><span class="s1">'data=\"{</span>
 <span class="s1">    \"subscriber_email\": \"user@test.com\",</span>
 <span class="s1">    \"template_id\": 4</span>

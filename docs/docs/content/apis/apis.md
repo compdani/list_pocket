@@ -1,32 +1,25 @@
 # APIs
 
-All features that are available on the List Pocket admin dashboard are also available as REST-like HTTP APIs that can be interacted with directly. Request and response bodies are JSON. This allows easy scripting and integration with other systems, for instance, synchronisation with external subscriber databases.
+List Pocket serves its application API under `/mailapi`. Open [Swagger UI](/swagger/) to try requests against this server or download the [OpenAPI definition](/openapi.yaml). Use JSON unless an endpoint specifies another format.
 
-Custom List Pocket APIs are registered under **`/mailapi`** (for example `/mailapi/subscribers`, `/mailapi/lists`). When calling the server directly, use that prefix. The admin UI dev server may proxy the same routes as `/api/...`.
+## Authentication
 
-!!! note
-    If you come across API calls that are yet to be documented, please consider contributing to docs.
+1. POST `{"username":"your-username","password":"your-password"}` as JSON to `/mailapi/auth/login` over HTTPS or on localhost.
+2. If `data.status` is `twofa_required`, POST the temporary `data.token` and your current code to `/mailapi/auth/twofa` as `{"token":"temporary-token","totp_code":"123456"}`. The challenge expires after five minutes.
+3. When `data.status` is `authenticated`, use the returned `data.token` in **Authorize** in Swagger UI. For the shell examples, store it in `LISTPOCKET_TOKEN` and replace sample record IDs with IDs from your server.
 
-
-## Auth
-HTTP API requests support BasicAuth and a Authorization `token` headers. API users and tokens with the required permissions can be created and managed on the admin UI (Admin -> Users).
-
-##### BasicAuth example
 ```shell
-curl -u "api_user:token" http://localhost:9000/mailapi/lists
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" http://localhost:9000/mailapi/lists
 ```
 
-##### Authorization token example
-```shell
-curl -H "Authorization: token api_user:token" http://localhost:9000/mailapi/lists
-```
+Public list and subscription routes under `/mailapi/public/` do not require a user token.
 
 ## Permissions
 **User role**: Permissions allowed for a user are defined as a *User role* (Admin -> User roles) and then attached to a user. 
 
 **List role**: Read / write permissions per-list can be defined as a *List role* (Admin -> User roles) and then attached to a user. 
 
-In a *User role*, `lists:get_all` or `lists:manage_all` permission supercede and override any list specific permissions for a user defined in a *List role*.
+In a *User role*, `lists:get_all` or `lists:manage_all` permission supersede and override any list specific permissions for a user defined in a *List role*.
 
 To manage lists and subscriber list subscriptions via API requests, ensure that the appropriate permissions are attached to the API user.
 
@@ -69,7 +62,8 @@ All timestamp fields are in the format `2019-01-01T09:00:00.000000+05:30`. The s
 | Code  |                                                                             |
 | ----- | ----------------------------------------------------------------------------|
 |  400  | Missing or bad request parameters or values                                 |
-|  403  | Session expired or invalidate. Must relogin                                 |
+|  401  | Missing, invalid or expired authentication token |
+|  403  | The signed-in user lacks permission                                 |
 |  404  | Request resource was not found                                              |
 |  405  | Request method (GET, POST etc.) is not allowed on the requested endpoint    |
 |  410  | The requested resource is gone permanently                                  |
@@ -85,7 +79,7 @@ All timestamp fields are in the format `2019-01-01T09:00:00.000000+05:30`. The s
 
 When the app is running, the OpenAPI spec is served at **`/openapi.yaml`** and interactive **Swagger UI** at **`/swagger/`** (when `docs/swagger` exists or `app.swagger_dir` is set).
 
-The same files live in the repository under [`docs/swagger/`](https://github.com/compdani/list_pocket/tree/master/docs/swagger); you can also import `collections.yaml` into external tooling.
+The same files live in the repository under [`docs/swagger/`](https://github.com/compdani/list_pocket/tree/main/docs/swagger); you can also import `collections.yaml` into external tooling.
 
 The documentation manual is served at **`/docs/`** after you run `zensical build` in `docs/docs` (or set `app.docs_dir` to your `site_dir` output).
 

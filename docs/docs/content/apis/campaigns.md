@@ -2,29 +2,32 @@
 
 | Method | Endpoint                                                                    | Description                               |
 | :----- | :-------------------------------------------------------------------------- | :---------------------------------------- |
-| GET    | [/api/campaigns](#get-apicampaigns)                                         | Retrieve all campaigns.                   |
-| GET    | [/api/campaigns/{id}](#get-apicampaignsid)                | Retrieve a specific campaign.             |
-| GET    | [/api/campaigns/{id}/preview](#get-apicampaignsidpreview) | Retrieve preview of a campaign.           |
-| GET    | [/api/campaigns/running/stats](#get-apicampaignsrunningstats)               | Retrieve stats of specified campaigns.    |
-| GET    | [/api/campaigns/analytics/{type}](#get-apicampaignsanalyticstype)           | Retrieve view counts for a  campaign.     |
-| POST   | [/api/campaigns](#post-apicampaigns)                                        | Create a new campaign.                    |
-| POST   | [/api/campaigns/{id}/test](#post-apicampaignsidtest)      | Test campaign with arbitrary subscribers. |
-| PUT    | [/api/campaigns/{id}](#put-apicampaignsid)                | Update a campaign.                        |
-| PUT    | [/api/campaigns/{id}/status](#put-apicampaignsidstatus)   | Change status of a campaign.              |
-| PUT    | [/api/campaigns/{id}/archive](#put-apicampaignsidarchive) | Publish campaign to public archive.       |
-| DELETE | [/api/campaigns/{id}](#delete-apicampaignsid)             | Delete a campaign.                        |
-| DELETE | [/api/campaigns](#delete-apicampaigns)                                      | Delete multiple campaigns.                |
+| GET    | [/mailapi/campaigns](#get-mailapicampaigns)                                         | Retrieve all campaigns.                   |
+| GET    | [/mailapi/campaigns/{id}](#get-mailapicampaignsid)                | Retrieve a specific campaign.             |
+| GET    | [/mailapi/campaigns/{id}/preview](#get-mailapicampaignsidpreview) | Retrieve preview of a campaign.           |
+| GET    | [/mailapi/campaigns/running/stats](#get-mailapicampaignsrunningstats)               | Retrieve stats for running campaigns.    |
+| GET    | [/mailapi/campaigns/analytics/{type}](#get-mailapicampaignsanalyticstype)           | Retrieve view counts for a  campaign.     |
+| POST | [`/mailapi/campaigns/draft-preview`](#post-mailapicampaignsdraft-preview) | Render an unsaved email. |
+| POST | [`/mailapi/campaigns/audience`](#post-mailapicampaignsaudience) | Count or inspect eligible recipients. |
+| GET, POST | [`/mailapi/campaign-reviews/{id}`](#campaign-reviews) | Read feedback or review a saved draft. |
+| POST   | [/mailapi/campaigns](#post-mailapicampaigns)                                        | Create a new campaign.                    |
+| POST   | [/mailapi/campaigns/{id}/test](#post-mailapicampaignsidtest)      | Test campaign with arbitrary subscribers. |
+| PUT    | [/mailapi/campaigns/{id}](#put-mailapicampaignsid)                | Update a campaign.                        |
+| PUT    | [/mailapi/campaigns/{id}/status](#put-mailapicampaignsidstatus)   | Change status of a campaign.              |
+| PUT    | [/mailapi/campaigns/{id}/archive](#put-mailapicampaignsidarchive) | Publish campaign to public archive.       |
+| DELETE | [/mailapi/campaigns/{id}](#delete-mailapicampaignsid)             | Delete a campaign.                        |
+| DELETE | [/mailapi/campaigns](#delete-mailapicampaigns)                                      | Delete multiple campaigns.                |
 
 ____________________________________________________________________________________________________________________________________
 
-#### GET /api/campaigns
+#### GET /mailapi/campaigns
 
 Retrieve all campaigns.
 
 ##### Example Request
 
 ```shell
- curl -u "api_user:token" -X GET 'http://localhost:9000/api/campaigns?page=1&per_page=100'
+ curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X GET 'http://localhost:9000/mailapi/campaigns?page=1&per_page=100'
 ```
 
 ##### Parameters
@@ -33,7 +36,7 @@ Retrieve all campaigns.
 | :------- | :------- | :------- | :----------------------------------------------------------------------- |
 | order    | string   |          | Sorting order: ASC for ascending, DESC for descending.                   |
 | order_by | string   |          | Result sorting field. Options: name, status, created_at, updated_at.     |
-| query    | string   |          | String to filtter by campaign name and subject (fulltext and substring). |
+| query    | string   |          | String to filter by campaign name and subject (fulltext and substring). |
 | status   | []string |          | Status to filter campaigns. Repeat in the query for multiple values.     |
 | tags     | []string |          | Tags to filter campaigns. Repeat in the query for multiple values.       |
 | page     | number   |          | Page number for paginated results.                                       |
@@ -88,7 +91,7 @@ Retrieve all campaigns.
 
 ______________________________________________________________________
 
-#### GET /api/campaigns/{id}
+#### GET /mailapi/campaigns/{id}
 
 Retrieve a specific campaign.
 
@@ -102,7 +105,7 @@ Retrieve a specific campaign.
 ##### Example Request
 
 ```shell
-curl -u "api_user:token" -X GET 'http://localhost:9000/api/campaigns/camp1xyz01'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X GET 'http://localhost:9000/mailapi/campaigns/camp1xyz01'
 ```
 
 ##### Example Response
@@ -145,7 +148,7 @@ curl -u "api_user:token" -X GET 'http://localhost:9000/api/campaigns/camp1xyz01'
 
 ______________________________________________________________________
 
-#### GET /api/campaigns/{id}/preview
+#### GET /mailapi/campaigns/{id}/preview
 
 Preview a specific campaign.
 
@@ -158,7 +161,7 @@ Preview a specific campaign.
 ##### Example Request
 
 ```shell
-curl -u "api_user:token" -X GET 'http://localhost:9000/api/campaigns/1/preview'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X GET 'http://localhost:9000/mailapi/campaigns/camp1xyz01/preview'
 ```
 
 ##### Example Response
@@ -170,20 +173,14 @@ This is a test e-mail campaign. Your second name is Doe and you are from Bengalu
 
 ______________________________________________________________________
 
-#### GET /api/campaigns/running/stats
+#### GET /mailapi/campaigns/running/stats
 
-Retrieve stats of specified campaigns.
-
-##### Parameters
-
-| Name        | Type   | Required | Description                    |
-| :---------- | :----- | :------- | :----------------------------- |
-| id | string | Yes      | Campaign IDs to get stats for. |
+Retrieve stats for running campaigns.
 
 ##### Example Request
 
 ```shell
-curl -u "api_user:token" -X GET 'http://localhost:9000/api/campaigns/running/stats?campaign_id=camp1xyz01'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X GET 'http://localhost:9000/mailapi/campaigns/running/stats'
 ```
 
 ##### Example Response
@@ -196,9 +193,9 @@ curl -u "api_user:token" -X GET 'http://localhost:9000/api/campaigns/running/sta
 
 ______________________________________________________________________
 
-#### GET /api/campaigns/analytics/{type}
+#### GET /mailapi/campaigns/analytics/{type}
 
-Retrieve stats of specified campaigns.
+Retrieve stats for running campaigns.
 
 ##### Parameters
 
@@ -213,7 +210,7 @@ Retrieve stats of specified campaigns.
 ##### Example Request
 
 ```shell
-curl -u "api_user:token" -X GET 'http://localhost:9000/api/campaigns/analytics/views?id=camp1xyz01&from=2024-08-04&to=2024-08-12'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X GET 'http://localhost:9000/mailapi/campaigns/analytics/views?id=camp1xyz01&from=2024-08-04&to=2024-08-12'
 ```
 
 ##### Example Response
@@ -253,7 +250,7 @@ curl -u "api_user:token" -X GET 'http://localhost:9000/api/campaigns/analytics/v
 ##### Example Request
 
 ```shell
-curl -u "api_user:token" -X GET 'http://localhost:9000/api/campaigns/analytics/links?id=camp1xyz01&from=2024-08-04T18%3A30%3A00.624Z&to=2024-08-12T18%3A29%3A00.624Z'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X GET 'http://localhost:9000/mailapi/campaigns/analytics/links?id=camp1xyz01&from=2024-08-04T18%3A30%3A00.624Z&to=2024-08-12T18%3A29%3A00.624Z'
 ```
 
 ##### Example Response
@@ -283,7 +280,50 @@ curl -u "api_user:token" -X GET 'http://localhost:9000/api/campaigns/analytics/l
 
 ______________________________________________________________________
 
-#### POST /api/campaigns
+#### POST /mailapi/campaigns/draft-preview
+
+Render an email against a sample subscriber without saving a campaign or sending mail.
+The response contains HTML in `data.html`. Supply an email wrapper record ID in
+`template_id` to preview the layout. A template that cannot wrap an email returns HTTP 400.
+Preview tracking uses dummy identifiers.
+
+```shell
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -H 'Content-Type: application/json' \
+  http://localhost:9000/mailapi/campaigns/draft-preview \
+  -d '{"subject":"Welcome","preheader":"Start here","content_type":"html","body":"<p>Thanks for joining!</p>"}'
+```
+
+#### POST /mailapi/campaigns/audience
+
+Use the same targeting fields as the campaign. The response gives the current estimate in
+`data.count`. Membership and eligibility can change before delivery.
+
+```shell
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -H 'Content-Type: application/json' \
+  http://localhost:9000/mailapi/campaigns/audience \
+  -d '{"type":"regular","messenger":"email","list_record_ids":["list1xyz01"],"include_tags":["members"],"exclude_tags":["staff"]}'
+```
+
+- Add `"preview":{"page":1,"search":"alex"}` to get `data.results` and `data.has_more` instead of a count. Recipient previews require subscriber read access and support email and SMS.
+- For content checks, omit `preview` and pass `review` with the subject, body, content type and optional template ID. Inspect `data.checks` for rendering errors, invalid links, missing image descriptions and unsubscribe information.
+
+#### Campaign reviews
+
+GET `/mailapi/campaign-reviews/{id}` returns `data.review` and a history in `data.events`.
+POST to the same URL to add a comment or change the review state. These operations require
+campaign management access. A review request applies to a saved draft.
+
+```json
+{"action":"request","required":true,"updated":"2026-04-01T12:00:00Z","revision":0}
+```
+
+Copy `updated` from the campaign's `updated_at` and `revision` from `data.review.revision`.
+If either has changed, reload both records and inspect the draft before retrying.
+A different teammate with send permission can `approve` or request `changes` while the review
+is pending. Both `changes` and `comment` require a nonempty `comment` of up to 2,000 characters.
+A standalone `comment` needs neither version field.
+
+#### POST /mailapi/campaigns
 
 Create a new campaign.
 
@@ -309,7 +349,7 @@ An unsubscribe applies to all recorded lists for that channel. Opt-in campaigns 
 | altbody      | string     |          | Alternate plain text body for HTML (and richtext) emails.                                                              |
 | send_at      | string     |          | Timestamp to schedule campaign. Format: 'YYYY-MM-DDTHH:MM:SSZ'.                                                        |
 | messenger    | string     |          | 'email' or a custom messenger defined in settings. Defaults to 'email' if not provided.                                |
-| template_id  | number     |          | Template ID to use. Defaults to default template if not provided.                                                      |
+| template_id  | string     |          | Template ID to use. Defaults to default template if not provided.                                                      |
 | tags         | string\[\] |          | Tags to mark campaign.                                                                                                 |
 | headers      | JSON       |          | Key-value pairs to send as SMTP headers. Example: \[{"x-custom-header": "value"}\].                                    |
 | attribs      | JSON       |          | Optional template attributes. Set `{"embed_images": true}` to embed uploaded images when sending HTML email. |
@@ -317,7 +357,7 @@ An unsubscribe applies to all recorded lists for that channel. Opt-in campaigns 
 ##### Example request
 
 ```shell
-curl -u "api_user:token" 'http://localhost:9000/api/campaigns' -X POST -H 'Content-Type: application/json;charset=utf-8' --data-raw '{"name":"Test campaign","subject":"Hello, world","lists":[],"list_record_ids":["list1xyz01"],"from_email":"listpocket <noreply@listpocket.yoursite.com>","content_type":"richtext","messenger":"email","type":"regular","tags":["test"],"template_id":1}'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" 'http://localhost:9000/mailapi/campaigns' -X POST -H 'Content-Type: application/json;charset=utf-8' --data-raw '{"name":"Test campaign","subject":"Hello, world","lists":[],"list_record_ids":["list1xyz01"],"from_email":"listpocket <noreply@listpocket.yoursite.com>","content_type":"richtext","messenger":"email","type":"regular","tags":["test"],"body":"<p>Hello!</p>","template_id":"tpl1xyz001"}'
 ```
 
 ##### Example response
@@ -360,11 +400,11 @@ curl -u "api_user:token" 'http://localhost:9000/api/campaigns' -X POST -H 'Conte
 
 ______________________________________________________________________
 
-#### POST /api/campaigns/{id}/test
+#### POST /mailapi/campaigns/{id}/test
 
 Test campaign with arbitrary subscribers.
 
-Use the same parameters in [POST /api/campaigns](#post-apicampaigns) in addition to the below parameters.
+Use the same parameters in [POST /mailapi/campaigns](#post-mailapicampaigns) in addition to the below parameters.
 
 ##### Parameters
 
@@ -374,23 +414,15 @@ Use the same parameters in [POST /api/campaigns](#post-apicampaigns) in addition
 
 ______________________________________________________________________
 
-#### PUT /api/campaigns/{id}
-
-Update a campaign.
-
-> Refer to parameters from [POST /api/campaigns](#post-apicampaigns)
-
-______________________________________________________________________
-
-#### PUT /api/campaigns/{id}
+#### PUT /mailapi/campaigns/{id}
 
 Update a specific campaign.
 
-> Refer to parameters from [POST /api/campaigns](#post-apicampaigns)
+> Refer to parameters from [POST /mailapi/campaigns](#post-mailapicampaigns)
 
 ______________________________________________________________________
 
-#### PUT /api/campaigns/{id}/status
+#### PUT /mailapi/campaigns/{id}/status
 
 Change status of a campaign.
 
@@ -411,7 +443,7 @@ Change status of a campaign.
 ##### Example Request
 
 ```shell
-curl -u "api_user:token" -X PUT 'http://localhost:9000/api/campaigns/1/status' \
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X PUT 'http://localhost:9000/mailapi/campaigns/camp1xyz01/status' \
 --header 'Content-Type: application/json' \
 --data-raw '{"status":"scheduled"}'
 ```
@@ -455,7 +487,7 @@ curl -u "api_user:token" -X PUT 'http://localhost:9000/api/campaigns/1/status' \
 
 ______________________________________________________________________
 
-#### PUT /api/campaigns/{id}/archive
+#### PUT /mailapi/campaigns/{id}/archive
 
 Publish campaign to public archive.
 
@@ -465,7 +497,7 @@ Publish campaign to public archive.
 | :------------------ | :---------- | :------- | :------------------------------------------------------------------------ |
 | id                  | string      | Yes      | Campaign record ID to publish to public archive.                                 |
 | archive             | bool        | Yes      | State of the public archive.                                              |
-| archive_template_id | number      | No       | Archive template id. Defaults to 0.                                       |
+| archive_template_id | string      | No       | Archive template record ID.                                       |
 | archive_meta        | JSON string | No       | Optional Metadata to use in campaign message or template.Eg: name, email. |
 | archive_slug        | string      | No       | Name for page to be used in public archive URL                            |
 
@@ -474,9 +506,9 @@ Publish campaign to public archive.
 
 ```shell
 
-curl -u "api_user:token" -X PUT 'http://localhost:9000/api/campaigns/33/archive' 
---header 'Content-Type: application/json' 
---data-raw '{"archive":true,"archive_template_id":1,"archive_meta":{},"archive_slug":"my-newsletter-old-edition"}'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X PUT 'http://localhost:9000/mailapi/campaigns/camp1xyz01/archive' \
+--header 'Content-Type: application/json' \
+--data-raw '{"archive":true,"archive_template_id":"tpl1xyz001","archive_meta":{},"archive_slug":"my-newsletter-old-edition"}'
 ```
 
 ##### Example Response
@@ -485,7 +517,7 @@ curl -u "api_user:token" -X PUT 'http://localhost:9000/api/campaigns/33/archive'
 {
   "data": {
     "archive": true,
-    "archive_template_id": 1,
+    "archive_template_id": "tpl1xyz001",
     "archive_meta": {},
     "archive_slug": "my-newsletter-old-edition"
   }
@@ -494,7 +526,7 @@ curl -u "api_user:token" -X PUT 'http://localhost:9000/api/campaigns/33/archive'
 
 ______________________________________________________________________
 
-#### DELETE /api/campaigns/{id}
+#### DELETE /mailapi/campaigns/{id}
 
 Delete a campaign.
 
@@ -507,7 +539,7 @@ Delete a campaign.
 ##### Example Request
 
 ```shell
-curl -u "api_user:token" -X DELETE 'http://localhost:9000/api/campaigns/34'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X DELETE 'http://localhost:9000/mailapi/campaigns/camp1xyz01'
 ```
 
 ##### Example Response
@@ -520,7 +552,7 @@ curl -u "api_user:token" -X DELETE 'http://localhost:9000/api/campaigns/34'
 
 ______________________________________________________________________
 
-#### DELETE /api/campaigns
+#### DELETE /mailapi/campaigns
 
 Delete multiple campaigns by IDs or by a search query.
 
@@ -528,19 +560,19 @@ Delete multiple campaigns by IDs or by a search query.
 
 | Name  | Type       | Required                      | Description                                                                 |
 | :---- | :--------- | :---------------------------- | :-------------------------------------------------------------------------- |
-| id    | string\[\] | Yes (if `query` not provided) | One or more campaign record IDs to delete.                                         |
-| query | string     | Yes (if `id` not provided)    | Fulltext search query to filter campaigns for deletion (same as GET query). |
+| record_id | string\[\] | Yes (if `query` not provided) | One or more campaign record IDs to delete.                                         |
+| query | string     | Yes (if `record_id` not provided)    | Fulltext search query to filter campaigns for deletion (same as GET query). |
 
 ##### Example Request (by IDs)
 
 ```shell
-curl -u "api_user:token" -X DELETE 'http://localhost:9000/api/campaigns?id=camp10xyz0&id=camp11xyz0&id=camp12xyz0'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X DELETE 'http://localhost:9000/mailapi/campaigns?record_id=camp10xyz0&record_id=camp11xyz0&record_id=camp12xyz0'
 ```
 
 ##### Example Request (by search query)
 
 ```shell
-curl -u "api_user:token" -X DELETE 'http://localhost:9000/api/campaigns?query=test%20campaign'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X DELETE 'http://localhost:9000/mailapi/campaigns?query=test%20campaign'
 ```
 
 ##### Example Response

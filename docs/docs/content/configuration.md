@@ -36,22 +36,26 @@ See [system templates](templating.md#system-templates).
 ### HTTP routes
 When configuring auth proxies and web application firewalls, use this table.
 
-#### Private admin endpoints.
+The app also serves the manual at `/docs/`, Swagger UI at `/swagger/` and its definition at `/openapi.yaml` when those files are installed. These routes do not require sign-in.
+
+#### Admin endpoints
 
 | Methods | Route              | Description             |
 | ------- | ------------------ | ----------------------- |
-| `*`     | `/api/*`           | Admin APIs              |
+| `*`     | `/mailapi/*` | Application APIs. Allow `/mailapi/auth/*` for sign-in and account recovery and see public exceptions below. |
 | `GET`   | `/admin/*`         | Admin UI and HTML pages |
-| `POST`  | `/webhooks/bounce` | Admin bounce webhook    |
+| `POST`  | `/mailapi/webhooks/bounce` | Admin bounce webhook    |
 
 
 #### Public endpoints to expose to the internet.
 
 | Methods     | Route                 | Description                                   |
 | ----------- | --------------------- | --------------------------------------------- |
+| `GET, POST` | `/mailapi/public/*` | Public lists, subscriptions, CAPTCHA and optional archive |
+| `GET` | `/mailapi/lang/*` | Language packs |
 | `GET, POST` | `/subscription/*`     | HTML subscription pages (legacy UUID paths)   |
 | `GET, POST` | `/s/*`, `/o/*`        | Short subscription / opt-in URLs (record ids) |
-| `GET, `     | `/l/*`                | Tracked link redirection (record ids)         |
+| `GET`     | `/l/*`                | Tracked link redirection (record ids)         |
 | `GET`       | `/link/*`             | Tracked link redirection (legacy UUID paths)   |
 | `GET`       | `/v/*`                | Open tracking pixel (record ids)              |
 | `GET`       | `/campaign/*`         | Open tracking pixel (legacy UUID paths)       |

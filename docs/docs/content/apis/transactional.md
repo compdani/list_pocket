@@ -2,11 +2,11 @@
 
 | Method | Endpoint | Description                 |
 | :----- | :------- | :-------------------------- |
-| POST   | /api/tx  | Send transactional messages |
+| POST   | /mailapi/tx  | Send transactional messages |
 
 ______________________________________________________________________
 
-#### POST /api/tx
+#### POST /mailapi/tx
 
 Allows sending transactional messages to one or more subscribers via a preconfigured transactional template.
 
@@ -42,7 +42,7 @@ The `subscriber_mode` parameter controls how the recipients (subscribers or non-
 ##### Example
 
 ```shell
-curl -u "api_user:token" "http://localhost:9000/api/tx" -X POST \
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" "http://localhost:9000/mailapi/tx" -X POST \
      -H 'Content-Type: application/json; charset=utf-8' \
      --data-binary @- << EOF
     {
@@ -67,7 +67,7 @@ EOF
 Send to arbitrary email addresses without requiring them to be subscribers:
 
 ```shell
-curl -u "api_user:token" "http://localhost:9000/api/tx" -X POST \
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" "http://localhost:9000/mailapi/tx" -X POST \
      -H 'Content-Type: application/json; charset=utf-8' \
      --data-binary @- << EOF
     {
@@ -89,7 +89,7 @@ ______________________________________________________________________
 To include file attachments in a transactional message, use the `multipart/form-data` Content-Type. Use `data` param for the parameters described above as a JSON object. Include any number of attachments via the `file` param.
 
 ```shell
-curl -u "api_user:token" "http://localhost:9000/api/tx" -X POST \
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" "http://localhost:9000/mailapi/tx" -X POST \
 -F 'data=\"{
     \"subscriber_email\": \"user@test.com\",
     \"template_id\": 4

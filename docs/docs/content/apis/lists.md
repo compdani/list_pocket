@@ -2,17 +2,17 @@
 
 | Method | Endpoint                                        | Description               |
 | :----- | :---------------------------------------------- | :------------------------ |
-| GET    | [/api/lists](#get-apilists)                     | Retrieve all lists.       |
-| GET    | [/api/public/lists](#get-apipubliclists)        | Retrieve public lists.    |
-| GET    | [/api/lists/{id}](#get-apilistsid)    | Retrieve a specific list. |
-| POST   | [/api/lists](#post-apilists)                    | Create a new list.        |
-| PUT    | [/api/lists/{id}](#put-apilistsid)    | Update a list.            |
-| DELETE | [/api/lists/{id}](#delete-apilistsid) | Delete a list.            |
-| DELETE | [/api/lists](#delete-apilists)                  | Delete multiple lists.    |
+| GET    | [/mailapi/lists](#get-mailapilists)                     | Retrieve all lists.       |
+| GET    | [/mailapi/public/lists](#get-mailapipubliclists)        | Retrieve public lists.    |
+| GET    | [/mailapi/lists/{id}](#get-mailapilistsid)    | Retrieve a specific list. |
+| POST   | [/mailapi/lists](#post-mailapilists)                    | Create a new list.        |
+| PUT    | [/mailapi/lists/{id}](#put-mailapilistsid)    | Update a list.            |
+| DELETE | [/mailapi/lists/{id}](#delete-mailapilistsid) | Delete a list.            |
+| DELETE | [/mailapi/lists](#delete-mailapilists)                  | Delete multiple lists.    |
 
 ______________________________________________________________________
 
-#### GET /api/lists
+#### GET /mailapi/lists
 
 Retrieve lists.
 
@@ -35,13 +35,13 @@ Retrieve lists.
 
 ```shell
 # Get all lists
-curl -u "api_user:token" -X GET 'http://localhost:9000/api/lists?page=1&per_page=100'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X GET 'http://localhost:9000/mailapi/lists?page=1&per_page=100'
 
 # Get only active lists
-curl -u "api_user:token" -X GET 'http://localhost:9000/api/lists?status=active&per_page=100'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X GET 'http://localhost:9000/mailapi/lists?status=active&per_page=100'
 
 # Get archived lists with minimal data
-curl -u "api_user:token" -X GET 'http://localhost:9000/api/lists?status=archived&minimal=true&per_page=all'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X GET 'http://localhost:9000/mailapi/lists?status=archived&minimal=true&per_page=all'
 ```
 
 ##### Example Response
@@ -86,7 +86,7 @@ curl -u "api_user:token" -X GET 'http://localhost:9000/api/lists?status=archived
 
 ______________________________________________________________________
 
-#### GET /api/public/lists
+#### GET /mailapi/public/lists
 
 Retrieve public lists with name and uuid to submit a subscription. This is an unauthenticated call to enable scripting to subscription form.
 
@@ -95,7 +95,7 @@ Retrieve public lists with name and uuid to submit a subscription. This is an un
 ##### Example Request
 
 ```shell
-curl -X GET 'http://localhost:9000/api/public/lists'
+curl -X GET 'http://localhost:9000/mailapi/public/lists'
 ```
 
 ##### Example Response
@@ -110,7 +110,7 @@ curl -X GET 'http://localhost:9000/api/public/lists'
 ```
 ______________________________________________________________________
 
-#### GET /api/lists/{id}
+#### GET /mailapi/lists/{id}
 
 Retrieve a specific list.
 
@@ -123,7 +123,7 @@ Retrieve a specific list.
 ##### Example Request
 
 ```shell
-curl -u "api_user:token" -X GET 'http://localhost:9000/api/lists/ghi789rst'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X GET 'http://localhost:9000/mailapi/lists/ghi789rst'
 ```
 
 ##### Example Response
@@ -147,7 +147,7 @@ curl -u "api_user:token" -X GET 'http://localhost:9000/api/lists/ghi789rst'
 
 ______________________________________________________________________
 
-#### POST /api/lists
+#### POST /mailapi/lists
 
 Create a new list.
 
@@ -165,7 +165,7 @@ Create a new list.
 ##### Example Request
 
 ```shell
-curl -u "api_user:token" -X POST 'http://localhost:9000/api/lists'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X POST 'http://localhost:9000/mailapi/lists'
 ```
 
 ##### Example Response
@@ -190,7 +190,7 @@ curl -u "api_user:token" -X POST 'http://localhost:9000/api/lists'
 
 ______________________________________________________________________
 
-#### PUT /api/lists/{id}
+#### PUT /mailapi/lists/{id}
 
 Update a list.
 
@@ -209,7 +209,7 @@ Update a list.
 ##### Example Request
 
 ```shell
-curl -u "api_user:token" -X PUT 'http://localhost:9000/api/lists/ghi789rst' \
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X PUT 'http://localhost:9000/mailapi/lists/ghi789rst' \
 --form 'name=modified test list' \
 --form 'type=private'
 ```
@@ -236,7 +236,7 @@ curl -u "api_user:token" -X PUT 'http://localhost:9000/api/lists/ghi789rst' \
 
 ______________________________________________________________________
 
-#### DELETE /api/lists/{id}
+#### DELETE /mailapi/lists/{id}
 
 Delete a specific list.
 
@@ -249,7 +249,7 @@ Delete a specific list.
 ##### Example Request
 
 ```shell
-curl -u 'api_username:access_token' -X DELETE 'http://localhost:9000/api/lists/abc123xyz'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X DELETE 'http://localhost:9000/mailapi/lists/abc123xyz'
 ```
 
 ##### Example Response
@@ -262,7 +262,7 @@ curl -u 'api_username:access_token' -X DELETE 'http://localhost:9000/api/lists/a
 
 ______________________________________________________________________
 
-#### DELETE /api/lists
+#### DELETE /mailapi/lists
 
 Delete multiple lists by IDs or by a search query.
 
@@ -278,13 +278,13 @@ Delete multiple lists by IDs or by a search query.
 ##### Example Request (by IDs)
 
 ```shell
-curl -u "api_user:token" -X DELETE 'http://localhost:9000/api/lists?id=abc123xyz&id=def456uvw&id=ghi789rst'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X DELETE 'http://localhost:9000/mailapi/lists?id=abc123xyz&id=def456uvw&id=ghi789rst'
 ```
 
 ##### Example Request (by search query)
 
 ```shell
-curl -u "api_user:token" -X DELETE 'http://localhost:9000/api/lists?query=test%20list'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X DELETE 'http://localhost:9000/mailapi/lists?query=test%20list'
 ```
 
 ##### Example Response

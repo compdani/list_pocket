@@ -53,3 +53,17 @@ Conversations are private to the person who has them, and each can use its own m
   opens a preview you can edit: a graph of what changes for workflows, the rendered email for
   campaigns and templates, and the exact text for replies. Nothing happens until you apply it.
   A proposal that fails isn't retried, because it may have partly worked.
+
+### Reviewing a campaign proposal
+
+Open **Review** to check the sender, audience, template and delivery settings. The estimated
+recipient count reflects the current list and tag filters. If the count is unavailable, check
+the audience before applying the proposal.
+
+For email, switch between desktop and phone previews. Remote images load by default, so
+opening the preview may contact the image host. While the proposal is pending, edit the
+campaign name or subject, then use **Edit body** to change the message. Return to **Preview**
+to check the result. Closing the dialog discards those edits.
+
+Applying a draft proposal saves the draft. If the campaign requires another person's
+approval, request it on the saved campaign. See [campaign reviews](apis/campaigns.md#campaign-reviews).

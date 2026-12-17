@@ -78,7 +78,7 @@ A failure reported by webhook after the provider accepted a send does not automa
 
 ## Transactional messages
 
-Send to `/api/tx` with `messenger` set to `ch:whatsapp`. On the Cloud API, name the template in the data:
+Send to `/mailapi/tx` with `messenger` set to `ch:whatsapp`. On the Cloud API, name the template in the data:
 
 ```json
 {

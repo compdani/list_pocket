@@ -94,7 +94,7 @@ If using SES as your SMTP provider, automatic bounce processing is the recommend
 
 Bounces can be exported via the JSON API:
 ```shell
-curl -u 'username:passsword' 'http://localhost:9000/api/bounces'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" 'http://localhost:9000/mailapi/bounces'
 ```
 
 Or by querying the database directly:

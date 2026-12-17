@@ -2,14 +2,14 @@
 
 Method   | Endpoint                                                | Description
 ---------|---------------------------------------------------------|------------------------------------------------
-GET      | [/api/bounces](#get-apibounces)                         | Retrieve bounce records.
-DELETE   | [/api/bounces](#delete-apibounces)                      | Delete all/multiple bounce records.
-DELETE   | [/api/bounces/{id}](#delete-apibouncesid) | Delete specific bounce record.
+GET      | [/mailapi/bounces](#get-mailapibounces)                         | Retrieve bounce records.
+DELETE   | [/mailapi/bounces](#delete-mailapibounces)                      | Delete all/multiple bounce records.
+DELETE   | [/mailapi/bounces/{id}](#delete-mailapibouncesid) | Delete specific bounce record.
 
 
 ______________________________________________________________________
 
-#### GET /api/bounces
+#### GET /mailapi/bounces
 
 Retrieve the bounce records.
 
@@ -27,7 +27,7 @@ Retrieve the bounce records.
 ##### Example Request
 
 ```shell
-curl -u "api_user:token" -X GET 'http://localhost:9000/api/bounces?campaign_id=camp1xyz01&page=1&per_page=2' \ 
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X GET 'http://localhost:9000/mailapi/bounces?campaign_id=camp1xyz01&page=1&per_page=2' \
     -H 'accept: application/json' -H 'Content-Type: application/x-www-form-urlencoded' \
     --data '{"source":"demo","order_by":"created_at","order":"asc"}'
 ```
@@ -81,7 +81,7 @@ curl -u "api_user:token" -X GET 'http://localhost:9000/api/bounces?campaign_id=c
 
 ______________________________________________________________________
 
-#### DELETE /api/bounces
+#### DELETE /mailapi/bounces
 
 To delete all bounces.
 
@@ -94,7 +94,7 @@ To delete all bounces.
 ##### Example Request
 
 ```shell
-curl -u 'api_username:access_token' -X DELETE 'http://localhost:9000/api/bounces?all=true'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X DELETE 'http://localhost:9000/mailapi/bounces?all=true'
 ```
 
 ##### Example Response
@@ -107,7 +107,7 @@ curl -u 'api_username:access_token' -X DELETE 'http://localhost:9000/api/bounces
 
 ______________________________________________________________________
 
-#### DELETE /api/bounces
+#### DELETE /mailapi/bounces
 
 To delete multiple bounce records.
 
@@ -120,7 +120,7 @@ To delete multiple bounce records.
 ##### Example Request
 
 ```shell
-curl -u 'api_username:access_token' -X DELETE 'http://localhost:9000/api/bounces?id=840965&id=840168&id=840879'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X DELETE 'http://localhost:9000/mailapi/bounces?id=840965&id=840168&id=840879'
 ```
 
 ##### Example Response
@@ -133,14 +133,14 @@ curl -u 'api_username:access_token' -X DELETE 'http://localhost:9000/api/bounces
 
 ______________________________________________________________________
 
-#### DELETE /api/bounces/{id}
+#### DELETE /mailapi/bounces/{id}
 
 To delete specific bounce id.
 
 ##### Example Request
 
 ```shell
-curl -u 'api_username:access_token' -X DELETE 'http://localhost:9000/api/bounces/bounce840965'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X DELETE 'http://localhost:9000/mailapi/bounces/bounce840965'
 ```
 
 ##### Example Response

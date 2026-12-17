@@ -2,34 +2,32 @@
 
 Subscriber **identifiers** in URLs and JSON are **PocketBase record ids** (the `subscribers.id` string returned as `id` on subscriber objects), not numeric SQLite rowids. Bulk actions use the repeated query parameter `subscriber_record_id` or the JSON field `subscriber_record_ids`.
 
-Custom List Pocket APIs are served under **`/mailapi`** (for example `/mailapi/subscribers`). The admin UI dev proxy may expose the same routes as `/api/...`; use `/mailapi` when calling the backend directly.
-
 | Method | Endpoint                                                                                | Description                                    |
 | ------ | --------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| GET    | [/api/subscribers](#get-apisubscribers)                                                 | Query and retrieve subscribers.                |
-| GET    | [/api/subscribers/{id}](#get-apisubscribersid)                    | Retrieve a specific subscriber.                |
-| GET    | [/api/subscribers/{id}/export](#get-apisubscribersidexport)       | Export a specific subscriber.                  |
-| GET    | [/api/subscribers/{id}/bounces](#get-apisubscribersidbounces)     | Retrieve a  subscriber bounce records.         |
-| GET    | [/api/inbound-email-replies/{replyId}/attachments](#get-apiinbound-email-repliesreplyidattachments) | List inbound email attachments for a timeline email reply event. |
-| GET    | [/api/inbound-email-attachments/{id}/download](#get-apiinbound-email-attachmentsiddownload) | Download an inbound email attachment file. |
-| POST   | [/api/subscribers](#post-apisubscribers)                                                | Create a new subscriber.                       |
+| GET    | [/mailapi/subscribers](#get-mailapisubscribers)                                                 | Query and retrieve subscribers.                |
+| GET    | [/mailapi/subscribers/{id}](#get-mailapisubscribersid)                    | Retrieve a specific subscriber.                |
+| GET    | [/mailapi/subscribers/{id}/export](#get-mailapisubscribersidexport)       | Export a specific subscriber.                  |
+| GET    | [/mailapi/subscribers/{id}/bounces](#get-mailapisubscribersidbounces)     | Retrieve a  subscriber bounce records.         |
+| GET    | [/mailapi/inbound-email-replies/{replyId}/attachments](#get-mailapiinbound-email-repliesreplyidattachments) | List inbound email attachments for a timeline email reply event. |
+| GET    | [/mailapi/inbound-email-attachments/{id}/download](#get-mailapiinbound-email-attachmentsiddownload) | Download an inbound email attachment file. |
+| POST   | [/mailapi/subscribers](#post-mailapisubscribers)                                                | Create a new subscriber.                       |
 | POST   | [/mailapi/subscribers/bulk-add](#post-mailapisubscribersbulk-add)                         | Bulk upsert subscribers from JSON contacts.    |
-| POST   | [/api/subscribers/{id}/optin](#post-apisubscribersidoptin)        | Sends optin confirmation email to subscribers. |
-| POST   | [/api/public/subscription](#post-apipublicsubscription)                                 | Create a public subscription.                  |
-| PUT    | [/api/subscribers/lists](#put-apisubscriberslists)                                      | Modify subscriber list memberships.            |
+| POST   | [/mailapi/subscribers/{id}/optin](#post-mailapisubscribersidoptin)        | Sends optin confirmation email to subscribers. |
+| POST   | [/mailapi/public/subscription](#post-mailapipublicsubscription)                                 | Create a public subscription.                  |
+| PUT    | [/mailapi/subscribers/lists](#put-mailapisubscriberslists)                                      | Modify subscriber list memberships.            |
 | PUT    | [/mailapi/subscribers/bulk-update](#put-mailapisubscribersbulk-update)                  | Bulk tag/list updates for existing contacts.   |
-| PUT    | [/api/subscribers/{id}](#put-apisubscribersid)                    | Update a specific subscriber.                  |
-| PUT    | [/api/subscribers/{id}/blocklist](#put-apisubscribersidblocklist) | Blocklist a specific subscriber.               |
-| PUT    | [/api/subscribers/blocklist](#put-apisubscribersblocklist)                              | Blocklist one or many subscribers.             |
-| PUT    | [/api/subscribers/query/blocklist](#put-apisubscribersqueryblocklist)                   | Blocklist subscribers based on SQL expression. |
-| DELETE | [/api/subscribers/{id}](#delete-apisubscribersid)                 | Delete a specific subscriber.                  |
-| DELETE | [/api/subscribers/{id}/bounces](#delete-apisubscribersidbounces)  | Delete a specific subscriber's bounce records. |
-| DELETE | [/api/subscribers](#delete-apisubscribers)                                              | Delete one or more subscribers.                |
-| POST   | [/api/subscribers/query/delete](#post-apisubscribersquerydelete)                        | Delete subscribers based on SQL expression.    |
+| PUT    | [/mailapi/subscribers/{id}](#put-mailapisubscribersid)                    | Update a specific subscriber.                  |
+| PUT    | [/mailapi/subscribers/{id}/blocklist](#put-mailapisubscribersidblocklist) | Blocklist a specific subscriber.               |
+| PUT    | [/mailapi/subscribers/blocklist](#put-mailapisubscribersblocklist)                              | Blocklist one or many subscribers.             |
+| PUT    | [/mailapi/subscribers/query/blocklist](#put-mailapisubscribersqueryblocklist)                   | Blocklist subscribers based on SQL expression. |
+| DELETE | [/mailapi/subscribers/{id}](#delete-mailapisubscribersid)                 | Delete a specific subscriber.                  |
+| DELETE | [/mailapi/subscribers/{id}/bounces](#delete-mailapisubscribersidbounces)  | Delete a specific subscriber's bounce records. |
+| DELETE | [/mailapi/subscribers](#delete-mailapisubscribers)                                              | Delete one or more subscribers.                |
+| POST   | [/mailapi/subscribers/query/delete](#post-mailapisubscribersquerydelete)                        | Delete subscribers based on SQL expression.    |
 
 ______________________________________________________________________
 
-#### GET /api/subscribers
+#### GET /mailapi/subscribers
 
 Retrieve all subscribers.
 
@@ -50,22 +48,22 @@ Retrieve all subscribers.
 ##### Example Request
 
 ```shell
-curl -u 'api_username:access_token' 'http://localhost:9000/api/subscribers?page=1&per_page=100' 
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" 'http://localhost:9000/mailapi/subscribers?page=1&per_page=100'
 ```
 
 ```shell
-curl -u 'api_username:access_token' 'http://localhost:9000/api/subscribers?list_record_id=pbc_list_default_001&list_record_id=pbc_list_second_002&page=1&per_page=100'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" 'http://localhost:9000/mailapi/subscribers?list_record_id=pbc_list_default_001&list_record_id=pbc_list_second_002&page=1&per_page=100'
 ```
 
 ```shell
-curl -u 'api_username:access_token' -X GET 'http://localhost:9000/api/subscribers' \
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X GET 'http://localhost:9000/mailapi/subscribers' \
     --url-query 'page=1' \
     --url-query 'per_page=100' \
     --url-query 'filters={"logic":"and","rules":[{"field":"attrib","key":"city","op":"eq","value":"Bengaluru"}]}'
 ```
 
 ```shell
-curl -u 'api_username:access_token' -X GET 'http://localhost:9000/api/subscribers' \
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X GET 'http://localhost:9000/mailapi/subscribers' \
     --url-query 'page=1' \
     --url-query 'per_page=100' \
     --url-query "query=subscribers.name LIKE 'Test%' AND json_extract(subscribers.attribs, '$.city') = 'Bengaluru'"
@@ -151,7 +149,7 @@ curl -u 'api_username:access_token' -X GET 'http://localhost:9000/api/subscriber
 
 ______________________________________________________________________
 
-#### GET /api/subscribers/{id}
+#### GET /mailapi/subscribers/{id}
 
 Retrieve a specific subscriber.
 
@@ -164,7 +162,7 @@ Retrieve a specific subscriber.
 ##### Example Request
 
 ```shell
-curl -u 'api_username:access_token' 'http://localhost:9000/api/subscribers/pbc_subscriber_john_001'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" 'http://localhost:9000/mailapi/subscribers/pbc_subscriber_john_001'
 ```
 
 ##### Example Response
@@ -203,7 +201,7 @@ curl -u 'api_username:access_token' 'http://localhost:9000/api/subscribers/pbc_s
 ```
 ______________________________________________________________________
 
-#### GET /api/subscribers/{id}/export
+#### GET /mailapi/subscribers/{id}/export
 
 Export a specific subscriber data that gives profile, list subscriptions, campaign views and link clicks information. Names of private lists are replaced with "Private list". 
 
@@ -216,7 +214,7 @@ Export a specific subscriber data that gives profile, list subscriptions, campai
 ##### Example Request
 
 ```shell
-curl -u 'api_username:access_token' 'http://localhost:9000/api/subscribers/pbc_subscriber_john_001/export'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" 'http://localhost:9000/mailapi/subscribers/pbc_subscriber_john_001/export'
 ```
 
 ##### Example Response
@@ -253,7 +251,7 @@ curl -u 'api_username:access_token' 'http://localhost:9000/api/subscribers/pbc_s
 ```
 ______________________________________________________________________
 
-#### GET /api/subscribers/{id}/bounces
+#### GET /mailapi/subscribers/{id}/bounces
 
 Get a specific subscriber bounce records.
 ##### Parameters
@@ -265,7 +263,7 @@ Get a specific subscriber bounce records.
 ##### Example Request
 
 ```shell
-curl -u 'api_username:access_token' 'http://localhost:9000/api/subscribers/pbc_subscriber_john_001/bounces'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" 'http://localhost:9000/mailapi/subscribers/pbc_subscriber_john_001/bounces'
 ```
 
 ##### Example Response
@@ -311,7 +309,7 @@ curl -u 'api_username:access_token' 'http://localhost:9000/api/subscribers/pbc_s
 
 ______________________________________________________________________
 
-#### GET /api/inbound-email-replies/{replyId}/attachments
+#### GET /mailapi/inbound-email-replies/{replyId}/attachments
 
 List attachment records associated with an inbound email reply timeline entry.
 
@@ -324,7 +322,7 @@ List attachment records associated with an inbound email reply timeline entry.
 ##### Example Request
 
 ```shell
-curl -u 'api_username:access_token' 'http://localhost:9000/api/inbound-email-replies/pbc_inreply_001/attachments'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" 'http://localhost:9000/mailapi/inbound-email-replies/pbc_inreply_001/attachments'
 ```
 
 ##### Example Response
@@ -339,7 +337,7 @@ curl -u 'api_username:access_token' 'http://localhost:9000/api/inbound-email-rep
       "content_type": "application/pdf",
       "size_bytes": 184322,
       "file_name": "invoice_abcd1234.pdf",
-      "download_url": "/api/inbound-email-attachments/pbc_inattach_001/download",
+      "download_url": "/mailapi/inbound-email-attachments/pbc_inattach_001/download",
       "created": "2026-04-20 14:18:39.138Z"
     }
   ]
@@ -348,7 +346,7 @@ curl -u 'api_username:access_token' 'http://localhost:9000/api/inbound-email-rep
 
 ______________________________________________________________________
 
-#### GET /api/inbound-email-attachments/{id}/download
+#### GET /mailapi/inbound-email-attachments/{id}/download
 
 Download a single inbound email attachment file.
 
@@ -356,12 +354,12 @@ Download a single inbound email attachment file.
 
 | Name | Type   | Required | Description |
 | :--- | :----- | :------- | :---------- |
-| id   | string | Yes      | Attachment PocketBase record id from `/api/inbound-email-replies/{replyId}/attachments`. |
+| id   | string | Yes      | Attachment PocketBase record id from `/mailapi/inbound-email-replies/{replyId}/attachments`. |
 
 ##### Example Request
 
 ```shell
-curl -u 'api_username:access_token' -L 'http://localhost:9000/api/inbound-email-attachments/pbc_inattach_001/download' -o invoice.pdf
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -L 'http://localhost:9000/mailapi/inbound-email-attachments/pbc_inattach_001/download' -o invoice.pdf
 ```
 
 ##### Example Response
@@ -370,7 +368,7 @@ curl -u 'api_username:access_token' -L 'http://localhost:9000/api/inbound-email-
 
 ______________________________________________________________________
 
-#### POST /api/subscribers
+#### POST /mailapi/subscribers
 
 Create a new subscriber.
 
@@ -389,7 +387,7 @@ Create a new subscriber.
 ##### Example Request
 
 ```shell
-curl -u 'api_username:access_token' 'http://localhost:9000/api/subscribers' -H 'Content-Type: application/json' \
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" 'http://localhost:9000/mailapi/subscribers' -H 'Content-Type: application/json' \
     --data '{"email":"subscriber@domain.com","name":"The Subscriber","status":"enabled","list_record_ids":["pbc_list_default_001"],"attribs":{"city":"Bengaluru","projects":3,"stack":{"languages":["go","python"]}}}'
 ```
 
@@ -417,14 +415,14 @@ curl -u 'api_username:access_token' 'http://localhost:9000/api/subscribers' -H '
 
 ______________________________________________________________________
 
-#### POST /api/subscribers/{id}/optin
+#### POST /mailapi/subscribers/{id}/optin
 
 Sends optin confirmation email to subscribers.
 
 ##### Example Request
 
 ```shell
-curl -u 'api_username:access_token' 'http://localhost:9000/api/subscribers/pbc_subscriber_john_001/optin' -H 'Content-Type: application/json' \
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" 'http://localhost:9000/mailapi/subscribers/pbc_subscriber_john_001/optin' -H 'Content-Type: application/json' \
 --data {}
 ```
 
@@ -437,7 +435,7 @@ curl -u 'api_username:access_token' 'http://localhost:9000/api/subscribers/pbc_s
 ```
 ______________________________________________________________________
 
-#### POST /api/public/subscription
+#### POST /mailapi/public/subscription
 
 Create a public subscription, accepts both form encoded or JSON encoded body.
 
@@ -452,14 +450,14 @@ Create a public subscription, accepts both form encoded or JSON encoded body.
 ##### Example JSON Request
 
 ```shell
-curl 'http://localhost:9000/api/public/subscription' -H 'Content-Type: application/json' \
+curl 'http://localhost:9000/mailapi/public/subscription' -H 'Content-Type: application/json' \
     --data '{"email":"subscriber@domain.com","name":"The Subscriber","list_uuids": ["eb420c55-4cfb-4972-92ba-c93c34ba475d", "0c554cfb-eb42-4972-92ba-c93c34ba475d"]}'
 ```
 
 ##### Example Form Request
 
 ```shell
-curl 'http://localhost:9000/api/public/subscription' \
+curl 'http://localhost:9000/mailapi/public/subscription' \
     -d 'email=subscriber@domain.com' -d 'name=The Subscriber' -d 'l=eb420c55-4cfb-4972-92ba-c93c34ba475d' -d 'l=0c554cfb-eb42-4972-92ba-c93c34ba475d'
 ```
 
@@ -475,7 +473,7 @@ Note: For form request, use `l` for multiple lists instead of `lists`.
 
 ______________________________________________________________________
 
-#### PUT /api/subscribers/lists
+#### PUT /mailapi/subscribers/lists
 
 Modify subscriber list memberships.
 
@@ -491,7 +489,7 @@ Modify subscriber list memberships.
 ##### Example Request
 
 ```shell
-curl -u 'api_username:access_token' -X PUT 'http://localhost:9000/api/subscribers/lists' \
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X PUT 'http://localhost:9000/mailapi/subscribers/lists' \
 -H 'Content-Type: application/json' \
 --data-raw '{"subscriber_record_ids": ["pbc_subscriber_john_001", "pbc_subscriber_quadri_002"], "action": "add", "target_list_record_ids": ["pbc_list_a_004", "pbc_list_b_005"], "status": "confirmed"}'
 ```
@@ -543,7 +541,7 @@ At least one of `tags_add`, `tags_remove`, `list_remove`, or `list_update` must 
 ##### Example Request
 
 ```shell
-curl -u 'api_username:access_token' -X PUT 'http://localhost:9000/mailapi/subscribers/bulk-update' \
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X PUT 'http://localhost:9000/mailapi/subscribers/bulk-update' \
 -H 'Content-Type: application/json' \
 --data-raw '{"contacts":["john@example.com","missing@example.com"],"tags_add":["vip"],"tags_remove":["old-tag"],"list_update":["pbc_list_a_004"],"list_remove":["pbc_list_b_005"],"subscription_status":"confirmed"}'
 ```
@@ -621,7 +619,7 @@ Global `tags_add`, `tags_remove`, `list_update`, and `list_remove` are applied t
 ##### Example Request
 
 ```shell
-curl -u 'api_username:access_token' -X POST 'http://localhost:9000/mailapi/subscribers/bulk-add' \
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X POST 'http://localhost:9000/mailapi/subscribers/bulk-add' \
 -H 'Content-Type: application/json' \
 --data-raw '{"contacts":[{"email":"john@example.com","first_name":"John","last_name":"Doe","attribs":{"city":"Berlin"}}],"tags_add":["vip"],"list_update":["pbc_list_a_004"],"subscription_status":"confirmed","override_details":false}'
 ```
@@ -645,15 +643,15 @@ curl -u 'api_username:access_token' -X POST 'http://localhost:9000/mailapi/subsc
 
 ______________________________________________________________________
 
-#### PUT /api/subscribers/{id}
+#### PUT /mailapi/subscribers/{id}
 
 Update a specific subscriber. The `{id}` path segment is the subscriber's PocketBase record id (same as JSON `id`).
 
-> Refer to parameters from [POST /api/subscribers](#post-apisubscribers). Note: All parameters must be set, if not, the subscriber will be removed from all previously assigned lists.
+> Refer to parameters from [POST /mailapi/subscribers](#post-mailapisubscribers). Note: All parameters must be set, if not, the subscriber will be removed from all previously assigned lists.
 
 ______________________________________________________________________
 
-#### PUT /api/subscribers/{id}/blocklist
+#### PUT /mailapi/subscribers/{id}/blocklist
 
 Blocklist a specific subscriber.
 
@@ -666,7 +664,7 @@ Blocklist a specific subscriber.
 ##### Example Request
 
 ```shell
-curl -u 'api_username:access_token' -X PUT 'http://localhost:9000/api/subscribers/pbc_subscriber_john_001/blocklist'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X PUT 'http://localhost:9000/mailapi/subscribers/pbc_subscriber_john_001/blocklist'
 ```
 
 ##### Example Response
@@ -679,7 +677,7 @@ curl -u 'api_username:access_token' -X PUT 'http://localhost:9000/api/subscriber
 
 ______________________________________________________________________
 
-#### PUT /api/subscribers/blocklist
+#### PUT /mailapi/subscribers/blocklist
 
 Blocklist multiple subscriber.
 
@@ -692,7 +690,7 @@ Blocklist multiple subscriber.
 ##### Example Request
 
 ```shell
-curl -u 'api_username:access_token' -X PUT 'http://localhost:9000/api/subscribers/blocklist' -H 'Content-Type: application/json' --data-raw '{"subscriber_record_ids":["pbc_subscriber_quadri_002","pbc_subscriber_john_001"]}'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X PUT 'http://localhost:9000/mailapi/subscribers/blocklist' -H 'Content-Type: application/json' --data-raw '{"subscriber_record_ids":["pbc_subscriber_quadri_002","pbc_subscriber_john_001"]}'
 ```
 
 ##### Example Response
@@ -705,7 +703,7 @@ curl -u 'api_username:access_token' -X PUT 'http://localhost:9000/api/subscriber
 
 ______________________________________________________________________
 
-#### PUT /api/subscribers/query/blocklist
+#### PUT /mailapi/subscribers/query/blocklist
 
 Blocklist subscribers matching `search`, structured `filters`, and/or a SQL `query`.
 
@@ -723,7 +721,7 @@ Blocklist subscribers matching `search`, structured `filters`, and/or a SQL `que
 ##### Example Request
 
 ```shell
-curl -u 'api_username:access_token' -X PUT 'http://localhost:9000/api/subscribers/query/blocklist' \
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X PUT 'http://localhost:9000/mailapi/subscribers/query/blocklist' \
 -H 'Content-Type: application/json' \
 --data-raw '{"filters":{"logic":"and","rules":[{"field":"attrib","key":"city","op":"eq","value":"Bengaluru"}]}}'
 ```
@@ -738,7 +736,7 @@ curl -u 'api_username:access_token' -X PUT 'http://localhost:9000/api/subscriber
 
 ______________________________________________________________________
 
-#### DELETE /api/subscribers/{id}
+#### DELETE /mailapi/subscribers/{id}
 
 Delete a specific subscriber.
 
@@ -751,7 +749,7 @@ Delete a specific subscriber.
 ##### Example Request
 
 ```shell
-curl -u 'api_username:access_token' -X DELETE 'http://localhost:9000/api/subscribers/pbc_subscriber_john_001'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X DELETE 'http://localhost:9000/mailapi/subscribers/pbc_subscriber_john_001'
 ```
 
 ##### Example Response
@@ -764,7 +762,7 @@ curl -u 'api_username:access_token' -X DELETE 'http://localhost:9000/api/subscri
 
 ______________________________________________________________________
 
-#### DELETE /api/subscribers/{id}/bounces
+#### DELETE /mailapi/subscribers/{id}/bounces
 
 Delete a subscriber's bounce records
 
@@ -777,7 +775,7 @@ Delete a subscriber's bounce records
 ##### Example Request
 
 ```shell
-curl -u 'api_username:access_token' -X DELETE 'http://localhost:9000/api/subscribers/pbc_subscriber_john_001/bounces'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X DELETE 'http://localhost:9000/mailapi/subscribers/pbc_subscriber_john_001/bounces'
 ```
 
 ##### Example Response
@@ -790,7 +788,7 @@ curl -u 'api_username:access_token' -X DELETE 'http://localhost:9000/api/subscri
 
 ______________________________________________________________________
 
-#### DELETE /api/subscribers
+#### DELETE /mailapi/subscribers
 
 Delete one or more subscribers.
 
@@ -803,7 +801,7 @@ Delete one or more subscribers.
 ##### Example Request
 
 ```shell
-curl -u 'api_username:access_token' -X DELETE 'http://localhost:9000/api/subscribers?subscriber_record_id=pbc_subscriber_john_001&subscriber_record_id=pbc_subscriber_quadri_002'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X DELETE 'http://localhost:9000/mailapi/subscribers?subscriber_record_id=pbc_subscriber_john_001&subscriber_record_id=pbc_subscriber_quadri_002'
 ```
 
 ##### Example Response
@@ -816,7 +814,7 @@ curl -u 'api_username:access_token' -X DELETE 'http://localhost:9000/api/subscri
 
 ______________________________________________________________________
 
-#### POST /api/subscribers/query/delete
+#### POST /mailapi/subscribers/query/delete
 
 Delete subscribers matching `search`, structured `filters`, and/or a SQL `query`.
 
@@ -834,7 +832,7 @@ Delete subscribers matching `search`, structured `filters`, and/or a SQL `query`
 ##### Example Request
 
 ```shell
-curl -u 'api_username:access_token' -X POST 'http://localhost:9000/api/subscribers/query/delete' \
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X POST 'http://localhost:9000/mailapi/subscribers/query/delete' \
 -H 'Content-Type: application/json' \
 --data-raw '{"filters":{"logic":"and","rules":[{"field":"tag","op":"has_any","value":["do-not-contact"]}]}}'
 ```

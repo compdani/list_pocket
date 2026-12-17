@@ -2,21 +2,21 @@
 
 Method   | Endpoint                                        | Description
 ---------|-------------------------------------------------|------------------------------------------------
-GET      | [/api/import/subscribers](#get-apiimportsubscribers) | Retrieve import statistics.
-GET      | [/api/import/subscribers/logs](#get-apiimportsubscriberslogs) | Retrieve import logs.
-POST     | [/api/import/subscribers](#post-apiimportsubscribers) | Upload a file for bulk subscriber import.
-DELETE   | [/api/import/subscribers](#delete-apiimportsubscribers) | Stop and remove an import.
+GET      | [/mailapi/import/subscribers](#get-mailapiimportsubscribers) | Retrieve import statistics.
+GET      | [/mailapi/import/subscribers/logs](#get-mailapiimportsubscriberslogs) | Retrieve import logs.
+POST     | [/mailapi/import/subscribers](#post-mailapiimportsubscribers) | Upload a file for bulk subscriber import.
+DELETE   | [/mailapi/import/subscribers](#delete-mailapiimportsubscribers) | Stop and remove an import.
 
 ______________________________________________________________________
 
-#### GET /api/import/subscribers
+#### GET /mailapi/import/subscribers
 
 Retrieve the status of an ongoing import.
 
 ##### Example Request
 
 ```shell
-curl -u "api_user:token" -X GET 'http://localhost:9000/api/import/subscribers'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X GET 'http://localhost:9000/mailapi/import/subscribers'
 ```
 
 ##### Example Response
@@ -34,14 +34,14 @@ curl -u "api_user:token" -X GET 'http://localhost:9000/api/import/subscribers'
 
 ______________________________________________________________________
 
-#### GET /api/import/subscribers/logs
+#### GET /mailapi/import/subscribers/logs
 
 Retrieve logs from an ongoing import.
 
 ##### Example Request
 
 ```shell
-curl -u "api_user:token" -X GET 'http://localhost:9000/api/import/subscribers/logs'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X GET 'http://localhost:9000/mailapi/import/subscribers/logs'
 ```
 
 ##### Example Response
@@ -54,7 +54,7 @@ curl -u "api_user:token" -X GET 'http://localhost:9000/api/import/subscribers/lo
 
 ______________________________________________________________________
 
-#### POST /api/import/subscribers
+#### POST /mailapi/import/subscribers
 
 Send a CSV (optionally ZIP compressed) file to import subscribers. Use a multipart form POST.
 
@@ -79,7 +79,7 @@ For smaller JSON-based upserts without a file upload, see [POST /mailapi/subscri
 ##### Example Request
 
 ```shell
-curl -u "api_user:token" -X POST 'http://localhost:9000/api/import/subscribers' \
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X POST 'http://localhost:9000/mailapi/import/subscribers' \
   -F 'params={"mode":"subscribe", "subscription_status":"confirmed", "delim":",", "lists":[1, 2], "overwrite": true}' \
   -F "file=@/path/to/subs.csv"
 ```
@@ -97,14 +97,14 @@ curl -u "api_user:token" -X POST 'http://localhost:9000/api/import/subscribers' 
 
 ______________________________________________________________________
 
-#### DELETE /api/import/subscribers
+#### DELETE /mailapi/import/subscribers
 
 Stop and delete an ongoing import.
 
 ##### Example Request
 
 ```shell
-curl -u "api_user:token" -X DELETE 'http://localhost:9000/api/import/subscribers' 
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X DELETE 'http://localhost:9000/mailapi/import/subscribers'
 ```
 
 ##### Example Response
