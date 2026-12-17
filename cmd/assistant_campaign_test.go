@@ -92,6 +92,17 @@ func TestAssistantVisualWrapper(t *testing.T) {
 	re := &pbcore.RequestEvent{App: a.pb}
 	re.Request = httptest.NewRequest("POST", "/", nil)
 	re.Set(auth.UserHTTPCtxKey, auth.User{UserRoleID: auth.SuperAdminRoleID})
+	previewBody, err := json.Marshal(draft)
+	check(err)
+	event := &pbcore.RequestEvent{App: a.pb}
+	event.Request = httptest.NewRequest("POST", "/", bytes.NewReader(previewBody))
+	event.Request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	event.Response = response
+	check(a.PreviewCampaignDraft(event))
+	if !bytes.Contains(response.Body.Bytes(), []byte("Logo Message Footer")) {
+		t.Fatalf("unsaved preview %s", response.Body.String())
+	}
 	raw, err := json.Marshal(args)
 	check(err)
 	_, err = a.executeAssistantTool(re, "create_campaign_draft", raw, true)

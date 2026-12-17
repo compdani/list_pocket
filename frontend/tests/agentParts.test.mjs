@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  contextInUse, diffNodes, fileProblem, formatBytes, isBinaryFile, lineDiff, pluginAddons, pluginFileChanges, proposalInfo, proposalTitle,
+  campaignDetails, contextInUse, diffNodes, fileProblem, formatBytes, isBinaryFile, lineDiff, pluginAddons, pluginFileChanges, proposalInfo, proposalTitle,
 } from '../src/agent/parts.mjs';
 import { sameDefinition } from '../src/utils/flowGraph.mjs';
 
@@ -84,4 +84,14 @@ test('campaign proposals identify the template and tag-only scope', () => {
   assert.equal(proposalTitle(proposal), 'Invite · Base DREIA · All accessible active lists · Include any of VIP · Exclude Staff');
   draft.list_record_ids = ['news'];
   assert.doesNotMatch(proposalTitle(proposal), /All accessible/);
+});
+
+test('draft card and preview share scope, include and exclude rules', () => {
+  const draft = { template_name: 'Base DREIA', include_tags: ['dealroom'], exclude_tags: ['staff'] };
+  assert.deepEqual(campaignDetails(draft).rows, [
+    ['Audience', 'All accessible active lists'], ['Include any', 'dealroom'], ['Exclude', 'staff'], ['Template', 'Base DREIA'],
+  ]);
+  const selected = campaignDetails({ ...draft, lists: [{ id: 'one' }, 'two'], list_record_ids: ['one'] });
+  assert.deepEqual(selected.ids, ['one', 'two']);
+  assert.deepEqual(selected.rows[0], ['Audience', '2 lists']);
 });

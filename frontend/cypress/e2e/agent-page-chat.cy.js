@@ -288,6 +288,30 @@ describe('Agent page on the chat module', { includeShadowDom: true }, () => {
     cy.get('[data-cy=assistant-apply]').should('not.exist');
   });
 
+  it('shows a tagged draft, renders its template and refreshes the phone preview after edits', () => {
+    const draft = { name: 'Invitation', subject: 'Join us', body: '<p>Welcome</p>', content_type: 'html',
+      include_tags: ['dealroom'], template_id: 'brand', template_name: 'Base DREIA' };
+    stubPage({ detail: { id: 'c1', title: 'Invitation', messages: [assistantMessage('m1', 'Draft ready.')],
+      proposals: [pendingProposal({ arguments: { draft } })] } });
+    cy.intercept('POST', '**/mailapi/campaigns/audience', { data: { count: 22 } });
+    cy.intercept('POST', '**/mailapi/campaigns/draft-preview', (req) => {
+      expect(req.body.template_id).to.eq('brand');
+      req.reply({ data: { html: `<header>Logo</header>${req.body.body}<footer>Footer</footer>` } });
+    }).as('renderDraft');
+    cy.visit(`${fixture}?path=/agent/c1`);
+    cy.wait(['@status', '@list', '@conversation']);
+    cy.get('[data-cy=assistant-proposal]').should('contain.text', 'Base DREIA').and('contain.text', 'dealroom');
+    cy.get('[data-cy=assistant-review]').click();
+    cy.wait('@renderDraft');
+    cy.get('[data-cy=agent-review]').should('contain.text', '22 estimated recipients');
+    cy.get('[aria-label="Phone preview"]').click();
+    cy.get('[data-cy=agent-review-frame] iframe').should('have.attr', 'srcdoc').and('include', 'Logo').and('include', 'Footer');
+    cy.contains('button', 'Edit body').click();
+    cy.get('[data-cy=agent-review] textarea:visible').last().clear().type('Updated');
+    cy.contains('button', 'Preview').click();
+    cy.wait('@renderDraft').its('request.body.body').should('eq', 'Updated');
+  });
+
   it('reviews a proposal and sends the edited arguments with the approval', () => {
     stubPage({
       detail: {

@@ -380,6 +380,37 @@ func (a *App) PreviewCampaign(re *pbcore.RequestEvent) error {
 		}
 	}
 
+	return a.renderCampaignPreview(re, camp, false)
+}
+
+// PreviewCampaignDraft renders an unsaved email without creating a campaign.
+func (a *App) PreviewCampaignDraft(re *pbcore.RequestEvent) error {
+	var draft struct {
+		Subject     string `json:"subject"`
+		Body        string `json:"body"`
+		ContentType string `json:"content_type"`
+		TemplateID  string `json:"template_id"`
+		Preheader   string `json:"preheader"`
+	}
+	if err := bindJSON(re, &draft); err != nil {
+		return err
+	}
+	camp := models.Campaign{Type: models.CampaignTypeRegular, Messenger: "email", Body: draft.Body,
+		Subject: draft.Subject, ContentType: draft.ContentType, Attribs: models.JSON{"preheader": draft.Preheader}}
+	if draft.TemplateID != "" {
+		tpl, err := a.core.GetTemplate(draft.TemplateID, false)
+		if err != nil {
+			return err
+		}
+		if !tpl.IsEmailWrapper() {
+			return apperr.BadRequest("This template cannot wrap an email message.")
+		}
+		camp.TemplateBody, camp.TemplateType = tpl.Body, tpl.Type
+	}
+	return a.renderCampaignPreview(re, camp, true)
+}
+
+func (a *App) renderCampaignPreview(re *pbcore.RequestEvent, camp models.Campaign, asJSON bool) error {
 	// Use dummy identifiers so {{ TrackView }} / {{ TrackLink }} in previews never resolve to real analytics.
 	camp.UUID = dummySubscriber.UUID
 	camp.RecordID = models.PreviewTrackingRecordID
@@ -395,6 +426,9 @@ func (a *App) PreviewCampaign(re *pbcore.RequestEvent) error {
 		return apperr.BadRequest(a.i18n.Ts("templates.errorRendering", "error", err.Error()))
 	}
 
+	if asJSON {
+		return okJSON(re, map[string]string{"html": string(msg.Body())})
+	}
 	// Plaintext headers for plain body.
 	if camp.ContentType == models.CampaignContentTypePlain {
 		return writeBlob(re, http.StatusOK, "text/plain; charset=utf-8", msg.Body())

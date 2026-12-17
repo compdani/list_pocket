@@ -44,7 +44,7 @@ func (a *App) prepareCampaignProposal(_ context.Context, _ pbmcp.Principal, args
 	id := summaryText(draft, "template_id")
 	var candidates, defaults []models.Template
 	for _, t := range templates {
-		if (t.Type != models.TemplateTypeCampaign && t.Type != models.TemplateTypeCampaignVisual && t.Type != models.TemplateTypeCampaignGrapes) || !models.HasContentSlot(t.Body) {
+		if !t.IsEmailWrapper() {
 			continue
 		}
 		if id != "" && t.RecordID != id {

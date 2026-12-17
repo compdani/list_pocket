@@ -257,6 +257,7 @@ func registerHandlers(se *router.Router[*pbcore.RequestEvent], a *App) {
 	api.POST("/audience-segments", asHandler(pmRE(a.AudienceSegments, "campaigns:manage_all", "campaigns:manage")))
 	api.PUT("/audience-segments/{id}", asHandler(pmRE(a.AudienceSegments, "campaigns:manage_all", "campaigns:manage")))
 	api.DELETE("/audience-segments/{id}", asHandler(pmRE(a.AudienceSegments, "campaigns:manage_all", "campaigns:manage")))
+	api.POST("/campaigns/draft-preview", asHandler(pmRE(a.PreviewCampaignDraft, "campaigns:manage_all", "campaigns:manage")))
 	api.POST("/campaigns/audience", asHandler(pmRE(a.EstimateCampaignAudience, "campaigns:manage_all", "campaigns:manage")))
 	api.GET("/campaigns/{id}/conversions", asHandler(pmRE(a.CampaignConversions, "campaigns:get_analytics")))
 	api.POST("/campaigns/{id}/conversions", asHandler(pmRE(a.CampaignConversions, "campaigns:get_analytics")))

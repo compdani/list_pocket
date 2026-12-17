@@ -404,14 +404,21 @@
           :label="$t('globals.terms.lists')"
           :disabled="!canEdit"
           multiple
-          chips
-          closable-chips
           item-title="name"
           item-value="listValue"
           variant="outlined"
+          :chips="selectedListIds.length <= 2"
+          closable-chips
           class="mb-4 list-selector"
           @update:model-value="onListsChange"
-        />
+        >
+          <template #selection="{ index }">
+            <span v-if="index === 0" :title="form.lists.map((list) => list.name).join(', ')" class="d-inline-flex align-center ga-2">
+              <v-icon icon="mdi-format-list-bulleted" size="18" />
+              {{ selectedListIds.length }} lists selected
+            </span>
+          </template>
+        </v-select>
         <p v-if="data.type !== 'optin' && !selectedListIds.length" class="form-help mb-4">
           Leave lists empty to match tags across all active lists you can access.
           Saving records those lists. Unsubscribing applies to all of them.
@@ -2042,7 +2049,7 @@ export default {
           lines: [f.testEnabled && `Subject B · ${f.subjectB}`, this.testSummary, f.preheader, [f.messenger, f.fromEmail].filter(Boolean).join(' · ')].filter(Boolean) },
         { id: 'audience', label: 'Audience', title: this.canEdit ? reach : `${this.$utils.formatNumber(this.data.sent || 0)} sent`,
           lines: [
-            f.lists.map((list) => list.name).join(', '),
+            f.lists.length > 2 ? `${f.lists.length} lists` : f.lists.map((list) => list.name).join(', '),
             ...describeActivity(f, this.sourceOptions),
             f.deliveryRules.gap && `Skip recipients emailed within ${f.deliveryRules.gap} hours`,
             f.includeTags?.length && `Include any of: ${f.includeTags.join(', ')}`,

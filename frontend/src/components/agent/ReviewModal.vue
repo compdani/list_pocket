@@ -1,12 +1,12 @@
 <template>
-  <v-dialog :model-value="true" max-width="1000" scrollable @update:model-value="$emit('close')">
-    <v-card data-cy="agent-review">
+  <v-dialog :model-value="true" :max-width="campaign ? 1120 : 1000" scrollable @update:model-value="$emit('close')">
+    <v-card data-cy="agent-review" :class="{ 'campaign-review': campaign }">
       <v-card-title class="d-flex align-center ga-2">
         <span class="text-truncate">{{ info.label }}</span>
         <v-spacer />
         <v-btn :aria-label="$t('globals.buttons.close')" icon="mdi-close" size="small" variant="text" @click="$emit('close')" />
       </v-card-title>
-      <v-card-subtitle v-if="args.summary" class="agent-wrap">{{ args.summary }}</v-card-subtitle>
+      <v-card-subtitle v-if="args.summary && !campaign" class="agent-wrap">{{ args.summary }}</v-card-subtitle>
       <v-card-text>
         <v-alert v-if="pending && info.warning" type="warning" variant="tonal" density="compact" class="mb-3">{{ info.warning }}</v-alert>
         <v-alert v-for="warning in part.warnings || []" :key="warning" type="info" variant="tonal" density="compact" class="mb-2 text-body-2">{{ warning }}</v-alert>
@@ -44,6 +44,7 @@
         </template>
 
         <!-- campaigns and templates -->
+        <campaign-draft-review v-else-if="campaign" :draft="content" :pending="pending" />
         <template v-else-if="info.view === 'content'">
           <v-text-field v-if="content.name !== undefined" v-model="content.name" :label="$t('agent.review.name')" :readonly="!pending" density="compact" variant="outlined" class="mb-2" hide-details />
           <v-text-field v-if="content.subject !== undefined" v-model="content.subject" :label="$t('agent.review.subject')" :readonly="!pending" density="compact" variant="outlined" class="mb-2" hide-details data-cy="agent-review-subject" />
@@ -98,6 +99,7 @@
         <v-alert v-if="part.error || part.result?.error || error" type="error" variant="tonal" density="compact" class="mt-3 text-body-2">{{ part.error || part.result?.error || error }}</v-alert>
       </v-card-text>
       <v-card-actions>
+        <span v-if="campaign && pending" class="text-caption text-medium-emphasis ml-3 d-none d-sm-inline">Saving creates a draft only. Nothing will be sent.</span>
         <a v-if="resultHref" :href="resultHref" class="text-body-2 ml-2" data-cy="agent-review-open">{{ $t('agent.open') }}</a>
         <v-spacer />
         <v-btn class="text-none" @click="$emit('close')">{{ $t('globals.buttons.close') }}</v-btn>
@@ -115,6 +117,7 @@ import {
   diffNodes, lineDiff, pluginAddons, pluginFileChanges, proposalInfo,
 } from '../../agent/parts.mjs';
 import { sameDefinition } from '../../utils/flowGraph.mjs';
+import CampaignDraftReview from './CampaignDraftReview.vue';
 import EmailBodyFrame from '../EmailBodyFrame.vue';
 import JsonField from '../flow/JsonField.vue';
 // The flow canvas (vue-flow) only loads for workflow proposals.
@@ -129,6 +132,7 @@ const emit = defineEmits(['close', 'apply', 'reject']);
 
 const args = computed(() => props.part.arguments || {});
 const info = computed(() => proposalInfo(props.part.tool));
+const campaign = computed(() => props.part.tool === 'create_campaign_draft');
 const pending = computed(() => props.part.status === 'pending');
 const resultHref = computed(() => props.part.result?.source?.href || '');
 
@@ -205,6 +209,9 @@ if (info.value.view === 'plugin' && pending.value) loadPreview();
 </script>
 
 <style scoped>
+.campaign-review { height: min(90dvh, 960px); }
+.campaign-review > .v-card-title, .campaign-review > .v-card-actions { padding: 12px 20px; }
+.campaign-review > .v-card-text { background: rgb(var(--v-theme-surface-light)); padding: 16px !important; }
 .agent-wrap {
   overflow-wrap: anywhere;
   white-space: normal;

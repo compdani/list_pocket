@@ -2,10 +2,10 @@
 // markdown, proposal cards and icons for context references. Defines no tags.
 import {
   mdiAccountOutline, mdiFileImageOutline, mdiFormatListBulletedSquare, mdiForumOutline, mdiPaperclip,
-  mdiPlayOutline, mdiRocketLaunchOutline, mdiSourceBranch,
+  mdiPlayOutline, mdiRocketLaunchOutline, mdiEmailEditOutline, mdiSourceBranch,
 } from '@mdi/js';
 import { h, icon } from 'agent-panel/element';
-import { proposalInfo, proposalTitle } from '../agent/parts.mjs';
+import { campaignDetails, proposalInfo, proposalTitle } from '../agent/parts.mjs';
 import { renderAssistantMarkdown } from './markdown.mjs';
 
 const STATUS_TONES = {
@@ -50,6 +50,14 @@ export const LP_STYLES = `
 .proposal-head { align-items: flex-start; display: flex; gap: 8px; }
 .proposal-title { flex: 1; font-size: 13px; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
 .proposal-kind { color: var(--agent-muted); font-size: 12px; font-weight: 400; }
+.campaign-heading { color: var(--agent-primary); display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; }
+.campaign-name { font-size: 15px; line-height: 1.35; margin-top: 6px; }
+.campaign-fields { display: grid; grid-template-columns: max-content minmax(0,1fr); gap: 5px 14px; font-size: 12px; line-height: 1.45; margin: 12px 0; }
+.campaign-fields dt { color: var(--agent-muted); }
+.campaign-fields dd { margin: 0; overflow-wrap: anywhere; }
+.campaign-sample { background: var(--agent-surface-alt); border-radius: 8px; padding: 11px 13px; margin-top: 10px; overflow-wrap: anywhere; }
+.campaign-sample b { font-size: 13px; }
+.campaign-sample p { color: var(--agent-muted); font-size: 13px; margin: 4px 0 0; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .proposal-error { color: var(--agent-error); font-size: 12px; margin-top: 4px; }
 .proposal-state { color: var(--agent-muted); font-size: 12px; line-height: 1.45; margin: 6px 0 0; }
 .proposal-state.tone-warning { border-radius: 6px; padding: 4px 8px; }
@@ -78,7 +86,10 @@ export function referenceIcon(ref) {
 export function renderProposal(el, { proposal, busy = false, running = false, actionId }) {
   const { labels } = el;
   const info = proposalInfo(proposal.tool);
-  const title = proposalTitle(proposal);
+  const draft = proposal.tool === 'create_campaign_draft' && proposal.arguments?.draft;
+  const title = draft ? proposal.arguments.summary || draft.name || draft.subject : proposalTitle(proposal);
+  const sample = draft && String(draft.body || '').replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
+    .replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
   const operations = proposal.arguments?.operations;
   const act = (action) => () => el.emitAction(action, { id: actionId ?? proposal.id });
   const button = (label, variant, action, attrs = {}) => h('button', {
@@ -105,11 +116,18 @@ export function renderProposal(el, { proposal, busy = false, running = false, ac
       h(
         'div',
         { class: 'proposal-title' },
-        title === proposal.tool ? labels.proposedEdit : title,
-        info.label !== proposal.tool ? h('div', { class: 'proposal-kind' }, info.label) : null,
+        draft ? h('div', { class: 'campaign-heading' }, icon(mdiEmailEditOutline, 15), info.label) : null,
+        draft ? h('div', { class: 'campaign-name' }, title) : title === proposal.tool ? labels.proposedEdit : title,
+        !draft && info.label !== proposal.tool ? h('div', { class: 'proposal-kind' }, info.label) : null,
       ),
       proposal.status === 'pending' ? null : h('span', { class: `badge tone-${STATUS_TONES[proposal.status] || 'muted'}`, 'data-cy': 'assistant-proposal-status' }, proposal.statusLabel || proposal.status),
     ),
+    draft ? h('div', { class: 'campaign-sample' },
+      draft.subject ? h('b', null, draft.subject) : null,
+      sample ? h('p', null, sample) : null) : null,
+    draft ? h('dl', { class: 'campaign-fields' }, campaignDetails(draft).rows.flatMap(([label, value]) => [
+      h('dt', null, label), h('dd', null, value),
+    ])) : null,
     (proposal.error || proposal.result?.error) ? h('div', { class: 'proposal-error' }, proposal.error || proposal.result?.error) : null,
     proposal.stateText ? h('p', { class: `proposal-state${proposal.status === 'unknown' ? ' tone-warning' : ''}` }, proposal.stateText) : null,
     (proposal.warnings || []).map((warning) => h('div', { class: 'alert tone-warning' }, h('span', null, warning))),

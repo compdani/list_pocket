@@ -219,13 +219,29 @@
       </template>
 
       <template #[`item.lists`]="{ item }">
-        <ul>
-          <li v-for="l in item.lists" :key="l.id">
-            <router-link :to="{ name: 'subscribers_list', params: { listID: l.id } }">
-              {{ l.name }}
-            </router-link>
-          </li>
-        </ul>
+        <div class="audience-cell">
+          <span v-if="item.includeTags?.length" class="audience-tag" :title="item.includeTags.join(', ')">
+            <v-icon icon="mdi-tag-outline" size="14" />
+            <span class="text-truncate">{{ item.includeTags[0] }}</span>
+            <small v-if="item.includeTags.length > 1">+{{ item.includeTags.length - 1 }}</small>
+          </span>
+          <router-link v-if="item.lists?.length === 1" class="text-truncate" :title="item.lists[0].name"
+            :to="{ name: 'subscribers_list', params: { listID: item.lists[0].id } }">{{ item.lists[0].name }}</router-link>
+          <v-menu v-else-if="item.lists?.length" max-height="320" location="bottom start">
+            <template #activator="{ props }">
+              <button v-bind="props" type="button" class="text-primary text-caption">
+                {{ item.lists.length }} lists <v-icon icon="mdi-chevron-down" size="15" />
+              </button>
+            </template>
+            <v-list density="compact" min-width="190">
+              <v-list-item v-for="list in item.lists" :key="list.id" :title="list.name"
+                :to="{ name: 'subscribers_list', params: { listID: list.id } }" />
+            </v-list>
+          </v-menu>
+          <span v-if="item.excludeTags?.length" class="text-caption text-truncate" :title="item.excludeTags.join(', ')">
+            Excludes {{ item.excludeTags.join(', ') }}
+          </span>
+        </div>
       </template>
 
       <template #[`item.created_at`]="{ item }">
@@ -955,8 +971,8 @@ export default {
       return [
         { title: this.$t('globals.fields.status'), key: 'status', sortable: true, width: '108px' },
         { title: this.$t('globals.fields.name'), key: 'name', sortable: true },
-        { title: this.$t('globals.terms.lists'), key: 'lists', sortable: false, width: '95px' },
-        { title: this.$t('campaigns.timestamps'), key: 'created_at', sortable: true, width: '110px' },
+        { title: 'Audience', key: 'lists', sortable: false, width: '128px' },
+        { title: 'Created', key: 'created_at', sortable: true, width: '110px' },
         { title: this.$t('campaigns.stats'), key: 'stats', sortable: false, width: '185px' },
         {
           title: '',
@@ -1018,6 +1034,11 @@ export default {
 </script>
 
 <style scoped>
+.audience-cell { display: grid; justify-items: start; gap: 5px; width: 100px; }
+.audience-cell > * { max-width: 100%; }
+.audience-tag { display: flex; align-items: center; gap: 4px; padding: 3px 7px; border-radius: 6px; font-size: 12px;
+  color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), .09); }
+
 .campaigns {
   --campaigns-border: rgba(var(--v-border-color), var(--v-border-opacity));
   --campaigns-border-strong: rgba(var(--v-border-color), calc(var(--v-border-opacity) * 2));

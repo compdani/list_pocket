@@ -174,3 +174,18 @@ export function diffNodes(current, next, same) {
   const removed = (current.nodes || []).filter((n) => !ids.has(n.id)).map((n) => n.id);
   return { nodes, removed, isNew: false };
 }
+
+// Keep the proposal and review dialog aligned without modifying the approved payload.
+export function campaignDetails(draft) {
+  const ids = [...new Set([...(draft.list_record_ids || []), ...(draft.lists || []).map((l) => l?.id ?? l)])];
+  const tags = draft.include_tags || [];
+  const scope = ids.length ? `${ids.length} ${ids.length === 1 ? 'list' : 'lists'}`
+    : tags.length ? 'All accessible active lists' : 'No audience selected';
+  const rows = [
+    ['Audience', scope],
+    ['Include any', tags.join(', ')],
+    ['Exclude', draft.exclude_tags?.join(', ')],
+    ['Template', draft.template_name || draft.template_id],
+  ].filter(([, value]) => value);
+  return { ids, rows, email: !draft.messenger || /^email(?:-|$)/.test(draft.messenger) };
+}

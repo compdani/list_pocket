@@ -91,3 +91,7 @@ var (
 )
 
 func HasContentSlot(body string) bool { return contentSlot.MatchString(body) }
+
+func (t Template) IsEmailWrapper() bool {
+	return (t.Type == TemplateTypeCampaign || t.Type == TemplateTypeCampaignVisual || t.Type == TemplateTypeCampaignGrapes) && HasContentSlot(t.Body)
+}
