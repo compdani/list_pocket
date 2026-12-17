@@ -51,6 +51,7 @@
 
     <!-- Table -->
     <v-data-table-server
+      :hide-default-header="$vuetify.display.xs && !emails.length"
       :headers="tableHeaders"
       :items="emails"
       :items-length="total"
@@ -59,6 +60,7 @@
       :sort-by="sortBy"
       :items-per-page="perPage"
       class="admin-data-table inbox-table"
+      :class="{ 'has-emails': emails.length }"
       item-value="id"
       hide-default-footer
       @update:options="onTableOptionsChange"
@@ -443,7 +445,10 @@ onBeforeUnmount(() => searchChanged.cancel());
   cursor: pointer;
 }
 
-:deep(.inbox-table table) { table-layout: fixed; min-width: 900px; }
+:deep(.inbox-table table) { table-layout: fixed; }
+@media (min-width: 601px) {
+  :deep(.inbox-table.has-emails table) { min-width: 900px; }
+}
 :deep(.inbox-table td) { overflow-wrap: anywhere; }
 .email-address { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 :deep(.spam-rules-table table) { width: 100%; table-layout: fixed; }

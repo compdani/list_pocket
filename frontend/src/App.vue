@@ -62,7 +62,7 @@
           <span>{{ pageTitle }}</span>
         </v-toolbar-title>
 
-        <v-spacer />
+        <v-spacer v-if="!isMobile" />
         <v-btn icon="mdi-creation-outline" variant="text" aria-label="Open AI assistant" @click="assistantContext.open = !assistantContext.open" />
 
         <v-btn

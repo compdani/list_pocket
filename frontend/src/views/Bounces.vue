@@ -46,6 +46,7 @@
     </v-card>
 
     <v-data-table-server
+      :hide-default-header="$vuetify.display.xs && !(bounces.results || []).length"
       :headers="tableHeaders"
       :items="bounces.results || []"
       :items-length="bounces.total || 0"

@@ -138,6 +138,15 @@ export default {
   justify-content: space-between;
 }
 
+.section-head > .v-switch {
+  flex: 0 0 auto;
+}
+
+.section-head > div:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .toggle-field.slim {
   border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
   border-radius: 16px;

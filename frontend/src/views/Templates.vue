@@ -25,6 +25,7 @@
         :items-per-page-options="[10, 20, 25, 50]"
         :sort-by="sortBy"
         @update:options="options"
+        :hide-default-header="$vuetify.display.xs && !templates.length"
         :headers="tableHeaders"
         :items="templates" :search="local.query"
         :hide-default-footer="!templates.length"

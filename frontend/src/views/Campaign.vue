@@ -15,8 +15,8 @@
               class="inline-meta"
               :data-campaign-id="data.id"
             >
-              {{ $t('globals.fields.id') }}: <copy-text :text="`${data.id}`" />
-              {{ $t('globals.fields.uuid') }}: <copy-text :text="data.uuid" />
+              <span>{{ $t('globals.fields.id') }}:</span> <copy-text :text="`${data.id}`" />
+              <span>{{ $t('globals.fields.uuid') }}:</span> <copy-text :text="data.uuid" />
             </span>
           </div>
           <h1 class="text-h5 font-weight-semibold mb-0">
@@ -463,7 +463,7 @@
             <v-btn size="small" variant="text" color="primary" :disabled="estimating" @click="refreshAudience()">Recheck</v-btn>
           </div>
           <p v-if="!checks && !estimating" class="text-body-2">Email and audience checks unavailable. Retry before sending.</p>
-          <div v-for="warning in warnings" :key="warning.message" class="d-flex align-center ga-3 mt-3">
+          <div v-for="warning in warnings" :key="warning.message" class="check-warning d-flex align-center ga-3 mt-3">
             <v-icon color="warning" size="18" icon="mdi-alert-circle-outline" />
             <span class="text-body-2 flex-grow-1">{{ warning.message }}</span>
             <v-btn variant="text" color="primary" size="small" :data-cy="'fix-' + warning.step"
@@ -1986,7 +1986,7 @@ export default {
     reviewRows() {
       const f = this.form;
       const reach = this.estimating ? 'Counting recipients…' : this.audienceCount === null
-        ? 'Estimate unavailable' : `${this.$utils.formatNumber(this.audienceCount)} estimated recipients`;
+        ? 'Estimate unavailable' : `${this.$utils.formatNumber(this.audienceCount)} estimated ${this.audienceCount === 1 ? 'recipient' : 'recipients'}`;
       const rows = [
         { id: 'campaign', label: this.isSmsChannel ? 'Campaign' : 'Subject', title: this.isSmsChannel ? f.name : f.subject,
           lines: [f.testEnabled && `Subject B · ${f.subjectB}`, this.testSummary, f.preheader, [f.messenger, f.fromEmail].filter(Boolean).join(' · ')].filter(Boolean) },
@@ -2502,6 +2502,10 @@ export default {
 
 @media (max-width: 600px) {
   .campaign-form-panel { padding: 16px; }
+  .check-warning { flex-wrap: wrap; }
+  .check-warning > span { flex-basis: calc(100% - 32px); overflow-wrap: anywhere; }
+  .check-warning > button { margin-inline-start: 30px; }
+  .inline-meta { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px; }
   .campaign-tabs :deep(.v-tab) { padding-inline: 12px; }
 }
 
@@ -2516,8 +2520,8 @@ export default {
 .inline-meta {
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
   font-size: 0.8rem;
-  overflow-x: auto;
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .send-at-field {

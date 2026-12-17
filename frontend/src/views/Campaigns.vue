@@ -240,7 +240,7 @@
       <template #[`item.stats`]="{ item }">
         <div v-if="['draft', 'scheduled'].includes(item.status) && !item.startedAt" class="text-body-2">
           <span v-if="item.nonOpenerSource && !item.toSend">Audience checked at delivery</span>
-          <span v-else>{{ $utils.formatNumber(item.toSend || 0) }} estimated recipients</span>
+          <span v-else>{{ $utils.formatNumber(item.toSend || 0) }} estimated {{ item.toSend === 1 ? 'recipient' : 'recipients' }}</span>
         </div>
         <details v-else class="campaign-metric-details">
           <summary class="campaign-metric-summary">

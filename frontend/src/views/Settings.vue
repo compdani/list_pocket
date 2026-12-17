@@ -108,6 +108,7 @@
 import { mapState } from 'vuex';
 import { useDisplay } from 'vuetify';
 import { defineAsyncComponent } from 'vue';
+import { normalizeLineLists } from './settings/lineLists.mjs';
 import SettingsSearch from './settings/SettingsSearch.vue';
 import { settingsIndex, parentAnchor } from './settings/search.mjs';
 import GeneralSettings from './settings/general.vue';
@@ -280,16 +281,7 @@ export default {
         scan_interval: '15m',
       }];
 
-      d['privacy.domain_blocklist'] = Array.isArray(d['privacy.domain_blocklist'])
-        ? d['privacy.domain_blocklist']
-        : [];
-      d['privacy.domain_allowlist'] = Array.isArray(d['privacy.domain_allowlist'])
-        ? d['privacy.domain_allowlist']
-        : [];
-
-      d['bounce.ses_topic_arns'] = Array.isArray(d['bounce.ses_topic_arns'])
-        ? d['bounce.ses_topic_arns']
-        : [];
+      normalizeLineLists(d);
 
       d['bounce.actions'] = d['bounce.actions'] || {};
       ['soft', 'hard', 'complaint'].forEach((typ) => {
@@ -400,22 +392,6 @@ export default {
         this.$utils.toast(this.$t('globals.messages.passwordChangeFull', { name: hasDummy }), 'is-danger');
         return false;
       }
-
-      form['privacy.domain_blocklist'] = (Array.isArray(form['privacy.domain_blocklist'])
-        ? form['privacy.domain_blocklist']
-        : String(form['privacy.domain_blocklist'] || '').split('\n'))
-        .map((v) => String(v).trim().toLowerCase())
-        .filter((v) => v !== '');
-      form['bounce.ses_topic_arns'] = (Array.isArray(form['bounce.ses_topic_arns'])
-        ? form['bounce.ses_topic_arns']
-        : String(form['bounce.ses_topic_arns'] || '').split('\n'))
-        .map((v) => String(v).trim())
-        .filter((v) => v !== '');
-      form['privacy.domain_allowlist'] = (Array.isArray(form['privacy.domain_allowlist'])
-        ? form['privacy.domain_allowlist']
-        : String(form['privacy.domain_allowlist'] || '').split('\n'))
-        .map((v) => String(v).trim().toLowerCase())
-        .filter((v) => v !== '');
 
       this.isLoading = true;
       try {

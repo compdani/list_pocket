@@ -182,7 +182,7 @@
   :is(.admin-data-table, .inbox-table) td { font-variant-numeric: tabular-nums; }
 }
 @media (max-width: 600px) {
-  .app-shell .inbox-table table { min-width: 720px; }
+  .app-shell .inbox-table.has-emails table { min-width: 720px; }
   .app-shell :is(.query-form, .media-search-row) { flex-direction: row; }
   .app-shell :is(.query-form, .media-search-row) > .query-submit { width: 44px; flex: 0 0 44px; }
 }

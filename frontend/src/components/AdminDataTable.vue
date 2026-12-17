@@ -1,6 +1,6 @@
 <template>
   <div class="admin-table-shell">
-    <div class="table-wrap">
+    <div class="table-wrap" :class="{ 'mobile-cards': smAndDown }">
       <v-data-table-server
         v-bind="attrs"
         :mobile="smAndDown"
@@ -98,6 +98,21 @@ const pageCount = computed(() => {
   white-space: nowrap;
 }
 
+/* Grid rows inside a table row group otherwise occupy one anonymous cell. */
+.mobile-cards :deep(table),
+.mobile-cards :deep(tbody) {
+  display: block;
+  width: 100%;
+}
+
+.mobile-cards :deep(thead),
+.mobile-cards :deep(.v-data-table-rows-no-data),
+.mobile-cards :deep(.v-data-table-rows-loading) {
+  display: table;
+  table-layout: fixed;
+  width: 100%;
+}
+
 .table-wrap :deep(.v-data-table__tr--mobile) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -111,6 +126,8 @@ const pageCount = computed(() => {
   grid-column: 1 / -1;
   grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
   gap: 10px;
+  min-width: 0;
+  height: auto;
   min-height: 32px;
   padding-block: 4px;
   border: none !important;
@@ -126,6 +143,18 @@ const pageCount = computed(() => {
 
 .table-wrap :deep(.v-data-table__tr--mobile > td:last-child) {
   grid-column: 2;
+}
+
+@media (max-width: 360px) {
+  .table-wrap :deep(.v-data-table__tr--mobile > td) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
+  .table-wrap :deep(.v-data-table__td-title) {
+    color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+    font-size: 0.75rem;
+  }
 }
 
 .table-wrap :deep(.v-data-table__td-value) {

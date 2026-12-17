@@ -33,6 +33,7 @@
 
     <div class="table-wrap">
       <v-data-table
+        :hide-default-header="$vuetify.display.xs && !(txMessages.results || []).length"
         :headers="tableHeaders"
         :items="txMessages.results || []"
         :loading="loading.txMessages"

@@ -1,6 +1,6 @@
 <template>
   <div class="settings-section">
-    <v-card variant="outlined" class="pa-5">
+    <v-card variant="outlined" class="pa-3 pa-sm-5">
       <div class="toggle-field">
         <div>
           <div class="text-subtitle-2">{{ $t('settings.bounces.enable') }}</div>
@@ -48,7 +48,7 @@
       </v-row>
     </v-card>
 
-    <v-card variant="outlined" class="pa-5">
+    <v-card variant="outlined" class="pa-3 pa-sm-5">
       <div class="toggle-field">
         <div>
           <div class="text-subtitle-2">{{ $t('settings.bounces.enableWebhooks') }}</div>
@@ -95,7 +95,7 @@
         />
 
         <v-row>
-          <v-col cols="12" md="3">
+          <v-col cols="12" lg="4">
             <div class="toggle-field compact">
               <div class="text-subtitle-2">{{ $t('settings.bounces.enableSendgrid') }}</div>
               <v-switch data-setting="bounces-enable-sendgrid"
@@ -108,7 +108,7 @@
               />
             </div>
           </v-col>
-          <v-col cols="12" md="9">
+          <v-col cols="12" lg="8">
             <v-text-field data-setting="bounces-sendgrid-key"
               v-model="data['bounce.sendgrid_key']"
               :disabled="!data['bounce.sendgrid_enabled']"
@@ -122,7 +122,7 @@
         </v-row>
 
         <v-row>
-          <v-col cols="12" md="3">
+          <v-col cols="12" lg="4">
             <div class="toggle-field compact">
               <div class="text-subtitle-2">{{ $t('settings.bounces.enablePostmark') }}</div>
               <v-switch data-setting="bounces-enable-postmark"
@@ -135,7 +135,7 @@
               />
             </div>
           </v-col>
-          <v-col cols="12" md="4">
+          <v-col cols="12" lg="4">
             <v-text-field data-setting="bounces-postmark-username"
               v-model="data['bounce.postmark'].username"
               :disabled="!data['bounce.postmark'].enabled"
@@ -145,7 +145,7 @@
               persistent-hint
             />
           </v-col>
-          <v-col cols="12" md="5">
+          <v-col cols="12" lg="4">
             <v-text-field data-setting="bounces-postmark-password"
               v-model="data['bounce.postmark'].password"
               :disabled="!data['bounce.postmark'].enabled"
@@ -159,7 +159,7 @@
         </v-row>
 
         <v-row>
-          <v-col cols="12" md="3">
+          <v-col cols="12" lg="4">
             <div class="toggle-field compact">
               <div class="text-subtitle-2">{{ $t('settings.bounces.enableForwardemail') }}</div>
               <v-switch data-setting="bounces-enable-forwardemail"
@@ -172,7 +172,7 @@
               />
             </div>
           </v-col>
-          <v-col cols="12" md="9">
+          <v-col cols="12" lg="8">
             <v-text-field data-setting="bounces-forwardemail-key"
               v-model="data['bounce.forwardemail'].key"
               :disabled="!data['bounce.forwardemail'].enabled"
@@ -186,7 +186,7 @@
         </v-row>
 
         <v-row>
-          <v-col cols="12" md="3">
+          <v-col cols="12" lg="4">
             <div class="toggle-field compact">
               <div class="text-subtitle-2">{{ $t('settings.bounces.enableBrevo') }}</div>
               <v-switch data-setting="bounces-enable-brevo"
@@ -199,7 +199,7 @@
               />
             </div>
           </v-col>
-          <v-col cols="12" md="6">
+          <v-col cols="12" lg="5">
             <v-text-field data-setting="bounces-brevo-token"
               v-model="data['bounce.brevo'].token"
               :disabled="!data['bounce.brevo'].enabled"
@@ -210,7 +210,7 @@
               type="password"
             />
           </v-col>
-          <v-col cols="12" md="3" class="d-flex align-center">
+          <v-col cols="12" lg="3" class="d-flex align-center">
             <v-btn
               variant="tonal"
               color="primary"
@@ -224,7 +224,7 @@
       </div>
     </v-card>
 
-    <v-card variant="outlined" class="pa-5">
+    <v-card variant="outlined" class="pa-3 pa-sm-5">
       <div class="toggle-field">
         <div class="text-subtitle-2">{{ $t('settings.bounces.enableMailbox') }}</div>
         <v-switch data-setting="bounces-enable-mailbox"
@@ -463,6 +463,15 @@ export default {
   gap: 16px;
   justify-content: space-between;
   padding: 18px 20px;
+}
+
+.toggle-field > .v-switch {
+  flex: 0 0 auto;
+}
+
+.toggle-field > div:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .toggle-field.compact {
