@@ -294,15 +294,21 @@ describe('Agent page on the chat module', { includeShadowDom: true }, () => {
     stubPage({ detail: { id: 'c1', title: 'Invitation', messages: [assistantMessage('m1', 'Draft ready.')],
       proposals: [pendingProposal({ arguments: { draft } })] } });
     cy.intercept('POST', '**/mailapi/campaigns/audience', { data: { count: 22 } });
+    cy.intercept('GET', 'https://images.example.org/logo.svg', {
+      headers: { 'content-type': 'image/svg+xml' },
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><rect width="120" height="40"/></svg>',
+    }).as('campaignLogo');
     cy.intercept('POST', '**/mailapi/campaigns/draft-preview', (req) => {
       expect(req.body.template_id).to.eq('brand');
-      req.reply({ data: { html: `<header>Logo</header>${req.body.body}<footer>Footer</footer>` } });
+      req.reply({ data: { html: `<header><img src="https://images.example.org/logo.svg" alt="Logo"></header>${req.body.body}<footer>Footer</footer>` } });
     }).as('renderDraft');
     cy.visit(`${fixture}?path=/agent/c1`);
     cy.wait(['@status', '@list', '@conversation']);
     cy.get('[data-cy=assistant-proposal]').should('contain.text', 'Base DREIA').and('contain.text', 'dealroom');
     cy.get('[data-cy=assistant-review]').click();
     cy.wait('@renderDraft');
+    cy.wait('@campaignLogo');
+    cy.get('[data-cy=agent-review-frame] .email-frame-notice').should('not.exist');
     cy.get('[data-cy=agent-review]').should('contain.text', '22 estimated recipients');
     cy.get('[aria-label="Phone preview"]').click();
     cy.get('[data-cy=agent-review-frame] iframe').should('have.attr', 'srcdoc').and('include', 'Logo').and('include', 'Footer');
@@ -310,6 +316,9 @@ describe('Agent page on the chat module', { includeShadowDom: true }, () => {
     cy.get('[data-cy=agent-review] textarea:visible').last().clear().type('Updated');
     cy.contains('button', 'Preview').click();
     cy.wait('@renderDraft').its('request.body.body').should('eq', 'Updated');
+    cy.get('[data-cy=agent-review-frame] iframe').should(($frame) => {
+      expect($frame[0].contentDocument.querySelector('img').naturalWidth).to.eq(120);
+    });
   });
 
   it('reviews a proposal and sends the edited arguments with the approval', () => {

@@ -32,7 +32,7 @@
         <v-progress-linear v-if="loading" indeterminate color="primary" />
         <v-alert v-if="error" type="warning" density="compact" variant="tonal" class="mb-2">{{ error }}</v-alert>
         <pre v-if="!details.email || (message.content_type === 'plain' && !message.template_id)">{{ message.body }}</pre>
-        <email-body-frame v-else-if="!loading" :html="html" :title="message.subject || 'Campaign preview'" data-cy="agent-review-frame" />
+        <email-body-frame v-else-if="!loading" show-images-by-default :html="html" :title="message.subject || 'Campaign preview'" data-cy="agent-review-frame" />
       </div>
     </section>
   </div>

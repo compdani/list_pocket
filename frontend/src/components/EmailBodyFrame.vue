@@ -3,7 +3,7 @@
     <div v-if="hasRemoteImages && !showImages" class="email-frame-notice text-caption text-medium-emphasis">
       <v-icon icon="mdi-image-off-outline" size="16" />
       <span>{{ $t('conversations.imagesBlocked') }}</span>
-      <v-btn size="x-small" variant="text" class="text-none" @click="showImages = true">
+      <v-btn size="x-small" variant="text" class="text-none" @click="imagesRequested = true">
         {{ $t('conversations.showImages') }}
       </v-btn>
     </div>
@@ -27,13 +27,15 @@ import { computed, ref, watch } from 'vue';
 import { emailFrameDoc } from '../utils/crm.mjs';
 
 const props = defineProps({
+  showImagesByDefault: Boolean,
   html: { type: String, default: '' },
   title: { type: String, default: 'Email' },
 });
 
 const frame = ref(null);
 const height = ref(200);
-const showImages = ref(false);
+const imagesRequested = ref(false);
+const showImages = computed(() => props.showImagesByDefault || imagesRequested.value);
 
 const doc = computed(() => emailFrameDoc(props.html, { showImages: showImages.value }));
 const hasRemoteImages = computed(() => /<img\b[^>]*\bsrc\s*=\s*["']?https?:|url\(\s*["']?https?:/i.test(props.html));
@@ -46,7 +48,7 @@ function measure() {
 }
 
 watch(() => props.html, () => {
-  showImages.value = false;
+  imagesRequested.value = false;
 });
 </script>
 
