@@ -12,6 +12,7 @@ import (
 )
 
 type pipe struct {
+	variantB     *models.Campaign
 	images       InlineImages
 	camp         *models.Campaign
 	rate         *ratecounter.RateCounter
@@ -117,9 +118,24 @@ func (p *pipe) NextSubscribers() (bool, error) {
 		limit = batching.BatchSize
 	}
 
+	if p.camp.NeedsTracking() && (p.m.cfg.DisableTracking || !p.m.cfg.IndividualTracking) {
+		return false, fmt.Errorf("individual tracking is required for this activity filter")
+	}
 	if !p.prepared {
 		if err := p.m.store.PrepareCampaign(p.camp); err != nil {
 			return false, err
+		}
+		if p.camp.SubjectTest != nil && p.camp.SubjectTest.Awaiting {
+			p.Stop(false)
+			return false, nil
+		}
+		if p.camp.SubjectB != "" {
+			b := *p.camp
+			b.Subject, b.SubjectTpl = b.SubjectB, nil
+			if err := b.CompileSubjectTemplate(p.m.TemplateFuncs(&b)); err != nil {
+				return false, err
+			}
+			p.variantB = &b
 		}
 		p.prepared = true
 		if p.stopped.Load() {
@@ -336,7 +352,11 @@ func (p *pipe) afterBatch(more, fetchFailed bool) {
 // number of messages in the pipe wait group so that the status of every
 // message can be atomically tracked.
 func (p *pipe) newMessage(s models.Subscriber) (CampaignMessage, error) {
-	msg, err := p.m.NewCampaignMessage(p.camp, s)
+	camp := p.camp
+	if p.variantB != nil && (s.SubjectVariant == "B" || (s.SubjectVariant == "" && camp.SubjectTest != nil && camp.SubjectTest.Winner == "B")) {
+		camp = p.variantB
+	}
+	msg, err := p.m.NewCampaignMessage(camp, s)
 	if err != nil {
 		return msg, err
 	}
@@ -437,6 +457,16 @@ func (p *pipe) cleanup() {
 		return
 	}
 
+	if test := p.camp.SubjectTest; test != nil && test.Winner == "" {
+		next := time.Now().Add(time.Duration(p.camp.SubjectSettings.Defaults().Hours) * time.Hour)
+		if test.DecideAt != "" {
+			next, _ = time.Parse(time.RFC3339, test.DecideAt)
+		}
+		if err := p.m.store.ScheduleCampaignBatch(p.camp.ID, next); err != nil {
+			p.m.log.Printf("error scheduling subject decision (%s): %v", p.camp.Name, err)
+		}
+		return
+	}
 	if p.batchHasMore {
 		nextAt := nextBatchScheduleTime(p.camp.SendAt.Time, time.Now(), p.camp.Batching())
 		if err := p.m.store.ScheduleCampaignBatch(p.camp.ID, nextAt); err != nil {

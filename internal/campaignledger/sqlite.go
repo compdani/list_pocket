@@ -49,19 +49,20 @@ func normalizeMessageID(raw string) string {
 
 // SubscriberRow matches cmd.manager_store sqliteStoreSubscriberRow for conversion to models.Subscriber.
 type SubscriberRow struct {
-	MessageID string `db:"message_id"`
-	ID        int    `db:"id"`
-	RecordID  string `db:"record_id"`
-	CreatedAt string `db:"created_at"`
-	UpdatedAt string `db:"updated_at"`
-	UUID      string `db:"uuid"`
-	Email     string `db:"email"`
-	Phone     string `db:"phone"`
-	FirstName string `db:"first_name"`
-	LastName  string `db:"last_name"`
-	Name      string `db:"name"`
-	Attribs   []byte `db:"attribs"`
-	Status    string `db:"status"`
+	SubjectVariant string `db:"subject_variant"`
+	MessageID      string `db:"message_id"`
+	ID             int    `db:"id"`
+	RecordID       string `db:"record_id"`
+	CreatedAt      string `db:"created_at"`
+	UpdatedAt      string `db:"updated_at"`
+	UUID           string `db:"uuid"`
+	Email          string `db:"email"`
+	Phone          string `db:"phone"`
+	FirstName      string `db:"first_name"`
+	LastName       string `db:"last_name"`
+	Name           string `db:"name"`
+	Attribs        []byte `db:"attribs"`
+	Status         string `db:"status"`
 }
 
 // RecoverStats describes the current ledger coverage for a campaign recovery.
@@ -80,6 +81,69 @@ type RecoverStats struct {
 // RecipientMembershipSQL filters list membership using email list status or SMS-specific
 // sms_status (COALESCE with email status for rows before sms_status exists).
 func RecipientMembershipSQL() string {
+	return engagementSQL + deliverySQL + membershipSQL()
+}
+
+// A sequence never widens. Require a completed delivery at each prior step,
+// and recheck engagement and bounces on every claim, including after a pause.
+const deliverySQL = ` AND (
+ COALESCE(json_extract(c.delivery_rules,'$.gap'),0)=0 OR NOT EXISTS (
+ SELECT 1 FROM campaign_send_ledger recent JOIN campaigns other ON other.id=recent.campaign_id
+ WHERE recent.subscriber_id=s.id AND recent.campaign_id!=c.id
+ AND (other.messenger='email' OR other.messenger LIKE 'email-%')
+ AND (recent.status='inflight' OR (recent.status='sent'
+ AND julianday(recent.updated)>julianday('now')-json_extract(c.delivery_rules,'$.gap')/24.0))
+ ))
+ AND NOT EXISTS (
+ SELECT 1 FROM json_each(c.delivery_rules,'$.prior') step WHERE
+ NOT EXISTS (SELECT 1 FROM campaign_send_ledger prev JOIN campaigns p ON p.id=prev.campaign_id
+ WHERE p.id=step.value AND p.status='finished' AND prev.subscriber_id=s.id AND prev.status='sent')
+ OR EXISTS (SELECT 1 FROM bounces b WHERE b.subscriber_id=s.id AND b.campaign_id=step.value)
+ OR EXISTS (SELECT 1 FROM link_clicks k WHERE k.subscriber_id=s.id AND k.campaign_id=step.value)
+ OR (c.engagement='' AND EXISTS (SELECT 1 FROM campaign_views v WHERE v.subscriber_id=s.id AND v.campaign_id=step.value))
+ )`
+
+// Require positive send evidence. Missing history or a deleted source must never
+// turn a follow-up into a broadcast. Even privacy opens count as possible reads.
+const engagementSQL = ` AND (
+ (c.non_opener_source='' AND c.engagement='' AND COALESCE(json_array_length(c.activity_rules,'$.extra'),0)=0)
+ OR (c.non_opener_source!='' AND c.type='regular' AND c.messenger='email' AND (
+ SELECT CASE WHEN json_extract(c.activity_rules,'$.any') THEN MAX(matched) ELSE MIN(matched) END
+ FROM (
+  SELECT EXISTS(
+   SELECT 1 FROM campaigns src JOIN campaign_send_ledger original ON original.campaign_id=src.id
+   WHERE src.id=json_extract(r.value,'$.source') AND src.status='finished' AND src.type='regular' AND src.messenger='email'
+    AND original.subscriber_id=s.id AND original.status='sent'
+    AND NOT EXISTS (SELECT 1 FROM bounces b WHERE b.campaign_id=src.id AND b.subscriber_id=s.id)
+    AND (json_extract(r.value,'$.activity') IN ('opened','clicked','opened_no_click') OR json_extract(r.value,'$.days')=0
+         OR julianday(original.updated)>=julianday('now')-json_extract(r.value,'$.days'))
+    AND CASE json_extract(r.value,'$.activity')
+     WHEN 'sent' THEN 1
+     WHEN 'opened' THEN EXISTS (SELECT 1 FROM campaign_views v WHERE v.campaign_id=src.id AND v.subscriber_id=s.id
+       AND COALESCE(v.is_suspected_privacy_open,0)=0 AND (json_extract(r.value,'$.days')=0 OR julianday(v.created)>=julianday('now')-json_extract(r.value,'$.days')))
+     WHEN 'clicked' THEN EXISTS (SELECT 1 FROM link_clicks k WHERE k.campaign_id=src.id AND k.subscriber_id=s.id
+       AND (json_extract(r.value,'$.days')=0 OR julianday(k.created)>=julianday('now')-json_extract(r.value,'$.days')))
+     WHEN 'opened_no_click' THEN EXISTS (SELECT 1 FROM campaign_views v WHERE v.campaign_id=src.id AND v.subscriber_id=s.id
+       AND COALESCE(v.is_suspected_privacy_open,0)=0 AND (json_extract(r.value,'$.days')=0 OR julianday(v.created)>=julianday('now')-json_extract(r.value,'$.days')))
+       AND NOT EXISTS (SELECT 1 FROM link_clicks k WHERE k.campaign_id=src.id AND k.subscriber_id=s.id)
+     WHEN 'not_clicked' THEN NOT EXISTS (SELECT 1 FROM link_clicks k WHERE k.campaign_id=src.id AND k.subscriber_id=s.id)
+     WHEN '' THEN
+       NOT EXISTS (SELECT 1 FROM campaign_views v WHERE v.campaign_id=src.id AND v.subscriber_id=s.id)
+       AND NOT EXISTS (SELECT 1 FROM link_clicks k WHERE k.campaign_id=src.id AND k.subscriber_id=s.id)
+       AND NOT EXISTS (
+         SELECT 1 FROM campaigns sibling JOIN campaign_send_ledger prior ON prior.campaign_id=sibling.id
+         WHERE sibling.non_opener_source!='' AND sibling.non_opener_source=src.id
+           AND sibling.id!=c.id AND NOT EXISTS (SELECT 1 FROM json_each(c.delivery_rules,'$.prior') step WHERE step.value=sibling.id)
+           AND prior.subscriber_id=s.id AND prior.status IN ('sent','inflight')
+       )
+     ELSE 0 END
+  ) AS matched
+  FROM json_each(json_insert(COALESCE(json_extract(c.activity_rules,'$.extra'),'[]'),'$[#]',
+    json_object('source',c.non_opener_source,'activity',c.engagement,'days',COALESCE(json_extract(c.activity_rules,'$.days'),0)))) r
+ )
+ )))`
+
+func membershipSQL() string {
 	return ` AND (
     (trim(COALESCE(c.messenger, '')) = '` + models.CampaignMessengerQuo + `' AND (
       (c.type = 'optin' AND COALESCE(sl.sms_status, sl.status) = 'unconfirmed' AND l.optin = 'double') OR
@@ -366,13 +430,50 @@ func NextPending(db *pbdb.DB, campaignRecID string, limit int) ([]SubscriberRow,
 	}
 	defer tx.Rollback()
 
+	var source string
+	var sampling, testing, limited bool
+	if err := tx.QueryRow(`SELECT non_opener_source, COALESCE(json_extract(subject_test,'$.winner')='',0), json_extract(subject_test,'$.winner') IS NOT NULL, COALESCE(json_extract(delivery_rules,'$.gap'),0)>0 FROM campaigns WHERE id=?`, campaignRecID).Scan(&source, &sampling, &testing, &limited); err != nil {
+		return nil, false, err
+	}
+	filter := ""
+	if sampling {
+		filter = " AND subject_variant != ''"
+	}
 	var rowIDs []int64
-	if err := sqlx.SelectContext(ctx, tx, &rowIDs, `
+	for {
+		rowIDs = nil
+		if err := sqlx.SelectContext(ctx, tx, &rowIDs, `
 SELECT rowid FROM `+tableName+`
-WHERE campaign_id = ? AND status = 'pending'
+WHERE campaign_id = ? AND status = 'pending'`+filter+`
 ORDER BY created, id
 LIMIT ?`, campaignRecID, limit+1); err != nil {
-		return nil, false, err
+			return nil, false, err
+		}
+		if (source == "" && !testing && !limited) || len(rowIDs) == 0 {
+			break
+		}
+		// Recheck only the pending batch, including current consent and tag filters.
+		eligible, args, err := eligibleQueryArgs(tx, campaignRecID, false)
+		if err != nil {
+			return nil, false, err
+		}
+		ids, err := json.Marshal(rowIDs)
+		if err != nil {
+			return nil, false, err
+		}
+		result, err := tx.Exec(`DELETE FROM campaign_send_ledger
+ WHERE rowid IN (SELECT value FROM json_each(?)) AND status='pending'
+ AND NOT EXISTS (`+eligible+` AND s.id=campaign_send_ledger.subscriber_id)`, append([]any{string(ids)}, args...)...)
+		if err != nil {
+			return nil, false, err
+		}
+		removed, err := result.RowsAffected()
+		if err != nil {
+			return nil, false, err
+		}
+		if removed == 0 {
+			break
+		}
 	}
 	hasMore := len(rowIDs) > limit
 	if hasMore {
@@ -397,7 +498,7 @@ LIMIT ?`, campaignRecID, limit+1); err != nil {
 
 	q2 := `
 SELECT s.rowid AS id,
-       COALESCE(csl.message_id, '') AS message_id,
+       csl.subject_variant, COALESCE(csl.message_id, '') AS message_id,
        s.id AS record_id,
        s.created AS created_at,
        s.updated AS updated_at,
@@ -590,6 +691,14 @@ WHERE rowid = ?`, campaignRecID, campaignRecID, campaignRowID)
 	return err
 }
 
+// Active follow-ups still need the original's recipients and the delivery
+// evidence of earlier siblings for deduplication. Drafts do not pin history.
+const noActiveFollowUp = ` AND NOT EXISTS (
+ SELECT 1 FROM campaigns f WHERE f.status IN ('scheduled','running','paused')
+ AND f.non_opener_source != '' AND (f.non_opener_source IN (c.id,c.non_opener_source)
+ OR EXISTS (SELECT 1 FROM json_each(f.activity_rules,'$.extra') r WHERE json_extract(r.value,'$.source') IN (c.id,c.non_opener_source)))
+)`
+
 // CleanupSentOlderThan reconciles campaign counters from the ledger and then deletes old
 // sent/skipped rows for completed campaigns.
 //
@@ -608,7 +717,7 @@ func CleanupSentOlderThan(db *pbdb.DB, olderThan time.Time) (int, int, error) {
 	// Use the retention index to find one matching row per terminal campaign.
 	var campaigns []string
 	if err := db.SelectContext(ctx, &campaigns, `
-SELECT c.id FROM campaigns c WHERE c.status IN ('finished','cancelled')
+SELECT c.id FROM campaigns c WHERE c.status IN ('finished','cancelled')`+noActiveFollowUp+`
 AND EXISTS (SELECT 1 FROM `+tableName+` l WHERE l.campaign_id=c.id
 AND l.status IN ('sent','skipped') AND l.updated != '' AND l.updated <= ?)`, cutoff); err != nil {
 		return 0, 0, err
@@ -641,7 +750,7 @@ WHERE id=? AND status IN ('finished','cancelled')`, id, id, id)
 DELETE FROM `+tableName+` WHERE rowid IN (
  SELECT rowid FROM `+tableName+` WHERE campaign_id=? AND status IN ('sent','skipped')
  AND updated != '' AND updated <= ?
- AND EXISTS (SELECT 1 FROM campaigns WHERE id=? AND status IN ('finished','cancelled'))
+ AND EXISTS (SELECT 1 FROM campaigns c WHERE c.id=? AND c.status IN ('finished','cancelled')`+noActiveFollowUp+`)
  ORDER BY updated LIMIT ?)`, id, cutoff, id, chunk)
 			if err != nil {
 				return deleted, reconciled, err
@@ -672,6 +781,7 @@ JOIN lists l ON l.id = cl.list_id
 JOIN subscriber_lists sl ON sl.list_id = cl.list_id AND sl.subscriber_id = ?
 JOIN subscribers s ON s.id = sl.subscriber_id
 WHERE c.status IN ('scheduled', 'running', 'paused')
+  AND (c.non_opener_source = '' OR EXISTS (SELECT 1 FROM campaign_send_ledger queued WHERE queued.campaign_id=c.id))
   AND s.status != 'blocklisted'`
 	q += RecipientMembershipSQL()
 
@@ -877,4 +987,74 @@ SELECT EXISTS (
 		return false, err
 	}
 	return matches, nil
+}
+
+// draftAudienceSQL is shared by the live count and the recipient picker.
+// Project only the fields needed by each caller.
+func draftAudienceSQL(o models.Campaign, lists []string, projection string, projectionArgs ...any) (string, []any, error) {
+	raw, err := json.Marshal(lists)
+	if err != nil {
+		return "", nil, err
+	}
+	tags, tagArgs := sqliteSubscriberTagFilterClause(normalizeTagFilterSet(o.IncludeTags), normalizeTagFilterSet(o.ExcludeTags))
+	rules, err := json.Marshal(o.ActivityRules)
+	if err != nil {
+		return "", nil, err
+	}
+	delivery, err := json.Marshal(o.DeliveryRules)
+	if err != nil {
+		return "", nil, err
+	}
+	args := []any{o.RecordID, o.Type, o.Messenger, o.NonOpenerSource, o.Engagement, string(rules), string(delivery)}
+	args = append(args, projectionArgs...)
+	args = append(args, string(raw))
+	q := `WITH draft(id,type,messenger,non_opener_source,engagement,activity_rules,delivery_rules) AS (VALUES(?,?,?,?,?,?,?))
+ SELECT ` + projection + ` FROM draft c JOIN json_each(?) selected
+ JOIN lists l ON l.id=selected.value JOIN subscriber_lists sl ON sl.list_id=l.id
+ JOIN subscribers s ON s.id=sl.subscriber_id WHERE s.status!='blocklisted'` + RecipientMembershipSQL() + tags
+	return q, append(args, tagArgs...), nil
+}
+
+func EstimateAudience(ctx context.Context, db sqlx.ExtContext, o models.Campaign, lists []string) (int, error) {
+	q, args, err := draftAudienceSQL(o, lists, "COUNT(DISTINCT s.id)")
+	if err != nil {
+		return 0, err
+	}
+	var n int
+	err = sqlx.GetContext(ctx, db, &n, q, args...)
+	return n, err
+}
+
+type AudienceRecipient struct {
+	Emails  int    `json:"emails,omitempty" db:"emails"`
+	Name    string `json:"name"`
+	Address string `json:"address"`
+}
+
+const AudiencePageSize = 25
+
+func PreviewAudience(ctx context.Context, db sqlx.ExtContext, o models.Campaign, lists []string, search string, page int, fatigue ...FatigueScope) ([]AudienceRecipient, error) {
+	address := "s.email"
+	if o.Messenger == models.CampaignMessengerQuo {
+		address = "s.phone"
+	}
+	q, args, err := draftAudienceSQL(o, lists, `s.id AS sid, COALESCE(s.name,'') AS name, `+address+` AS address`)
+	if err != nil {
+		return nil, err
+	}
+	if term := strings.TrimSpace(search); term != "" {
+		q += ` AND (instr(lower(s.name),lower(?))>0 OR instr(lower(` + address + `),lower(?))>0)`
+		args = append(args, term, term)
+	}
+	q += ` GROUP BY s.id`
+	if len(fatigue) > 0 {
+		q = `WITH audience(id,name,address) AS MATERIALIZED (` + q + `) SELECT name,address,emails FROM audience a JOIN (` + fatigueSQL + `) f ON f.subscriber_id=a.id ORDER BY emails DESC,address COLLATE NOCASE,a.id`
+		args = append(args, fatigue[0].args(o.RecordID)...)
+	} else {
+		q = `SELECT name,address FROM (` + q + `) ORDER BY address COLLATE NOCASE,sid`
+	}
+	q += " LIMIT ? OFFSET ?"
+	rows := []AudienceRecipient{}
+	err = sqlx.SelectContext(ctx, db, &rows, q, append(args, AudiencePageSize+1, (page-1)*AudiencePageSize)...)
+	return rows, err
 }

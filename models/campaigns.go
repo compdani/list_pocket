@@ -37,6 +37,8 @@ type Campaigns []Campaign
 
 // Campaign represents an e-mail campaign.
 type Campaign struct {
+	ReviewState      string `db:"-" json:"review_state,omitempty"`
+	ApprovalRequired bool   `db:"-" json:"approval_required,omitempty"`
 	Base
 	CampaignMeta
 
@@ -52,6 +54,15 @@ type Campaign struct {
 	Status            string          `db:"status" json:"status"`
 	ContentType       string          `db:"content_type" json:"content_type"`
 	Tags              []string        `db:"tags" json:"tags"`
+	ResendDays        int             `db:"resend_days" json:"resend_days"`
+	ResendSubject     string          `db:"resend_subject" json:"resend_subject"`
+	SubjectB          string          `json:"subject_b" db:"-"`
+	SubjectSettings   SubjectSettings `db:"-" json:"subject_settings"`
+	SubjectTest       *SubjectTest    `json:"subject_test" db:"-"`
+	DeliveryRules     DeliveryRules   `json:"delivery_rules" db:"-"`
+	ActivityRules     ActivityRules   `json:"activity_rules" db:"-"`
+	Engagement        string          `db:"engagement" json:"engagement"`
+	NonOpenerSource   string          `db:"non_opener_source" json:"non_opener_source"`
 	IncludeTags       []string        `db:"include_tags" json:"include_tags"`
 	ExcludeTags       []string        `db:"exclude_tags" json:"exclude_tags"`
 	Headers           Headers         `db:"headers" json:"headers"`
@@ -286,4 +297,85 @@ func (c *Campaign) Preheader() string {
 	}
 
 	return strings.TrimSpace(s)
+}
+
+// ActivityRules extends the original campaign and engagement fields without
+// changing the source link used for automatic resends or linked reporting.
+type ActivityRules struct {
+	Days  int                 `json:"days"`
+	Any   bool                `json:"any"`
+	Extra []ActivityCondition `json:"extra"`
+}
+
+type ActivityCondition struct {
+	Source   string `json:"source"`
+	Activity string `json:"activity"`
+	Days     int    `json:"days"`
+}
+
+func (c Campaign) NeedsTracking() bool {
+	if c.SubjectB != "" || c.ResendDays > 0 || (c.NonOpenerSource != "" && c.Engagement != "sent") {
+		return true
+	}
+	for _, r := range c.ActivityRules.Extra {
+		if r.Activity != "sent" {
+			return true
+		}
+	}
+	return false
+}
+
+// SubjectTest is managed by the sender. The final counts are frozen at decision time.
+type SubjectTest struct {
+	Awaiting       bool   `json:"awaiting"`
+	ClicksA        int64  `json:"clicks_a"`
+	ClicksB        int64  `json:"clicks_b"`
+	ClicksMeasured bool   `json:"clicks_measured"`
+	DecideAt       string `json:"decide_at"`
+	Winner         string `json:"winner"`
+	SentA          int64  `json:"sent_a"`
+	SentB          int64  `json:"sent_b"`
+	OpensA         int64  `json:"opens_a"`
+	OpensB         int64  `json:"opens_b"`
+}
+
+// DeliveryRules keeps the next subject in the original resend fields for
+// compatibility. Prior contains the sender-assigned path back to the original.
+type DeliveryRules struct {
+	Stop  string         `json:"stop,omitempty"`
+	Gap   int            `json:"gap"`
+	Mode  string         `json:"mode"`
+	Steps []FollowUpStep `json:"steps"`
+	Prior []string       `json:"prior,omitempty"`
+}
+
+type FollowUpStep struct {
+	Days    int    `json:"days"`
+	Subject string `json:"subject"`
+}
+
+// SubjectSettings.Percent is the share of the audience assigned to each arm.
+type SubjectSettings struct {
+	Percent int    `json:"percent"`
+	Hours   int    `json:"hours"`
+	Metric  string `json:"metric"`
+}
+
+// Existing tests have no saved settings. Keep their original split and timing.
+func (s SubjectSettings) Defaults() SubjectSettings {
+	if s.Percent == 0 {
+		s.Percent = 10
+	}
+	if s.Hours == 0 {
+		s.Hours = 24
+	}
+	if s.Metric == "" {
+		s.Metric = "opens"
+	}
+	return s
+}
+
+func (s SubjectSettings) Valid() bool {
+	s = s.Defaults()
+	return s.Percent >= 1 && s.Percent <= 45 && s.Hours >= 1 && s.Hours <= 168 && (s.Metric == "opens" || s.Metric == "clicks" || s.Metric == "manual")
 }

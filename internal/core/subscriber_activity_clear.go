@@ -19,6 +19,8 @@ type ActivitySelection struct {
 func (c *Core) ClearSubscriberActivity(kind string, sel ActivitySelection, unrestricted bool, allowed []string) (int64, error) {
 	var table string
 	switch kind {
+	case "conversions":
+		table = "campaign_conversions"
 	case "views":
 		table = "campaign_views"
 	case "clicks":

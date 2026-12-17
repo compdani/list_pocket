@@ -213,7 +213,13 @@ func (s *store) PrepareCampaign(c *models.Campaign) error {
 			return err
 		}
 	}
-	return s.db.Get(&c.ToSend, "SELECT to_send FROM campaigns WHERE id=?", id)
+	if err := s.db.Get(&c.ToSend, "SELECT to_send FROM campaigns WHERE id=?", id); err != nil {
+		return err
+	}
+	if c.SubjectB != "" {
+		return s.prepareSubjectTest(c)
+	}
+	return nil
 }
 
 // NextSubscribers claims the next pending recipients in ledger order.
@@ -249,24 +255,42 @@ func (s *store) GetCampaign(campID int) (*models.Campaign, error) {
 
 // UpdateCampaignStatus updates a campaign's status.
 func (s *store) UpdateCampaignStatus(campID int, status string) error {
-	res, err := s.db.Exec(`
-			UPDATE campaigns
-			SET status=(CASE WHEN send_at IS NOT NULL AND send_at != '' AND ? = 'running' THEN 'scheduled' ELSE ? END),
-			    updated=(strftime('%Y-%m-%d %H:%M:%fZ'))
-			WHERE rowid = ? AND status = 'running'`,
-		status, status, campID)
-	if err == nil {
-		if n, e := res.RowsAffected(); e != nil {
-			return e
-		} else if n == 0 {
-			return sql.ErrNoRows
+	if status == models.CampaignStatusFinished {
+		if err := s.core.FinishCampaign(campID); err != nil {
+			return err
 		}
 		s.publishCampaignStatsEvent("status", campID)
 		if campaignStatusChanged != nil {
 			campaignStatusChanged(campID, status)
 		}
+		return nil
 	}
-	return err
+	// This path handles delivery-engine stops. Manual pauses use core.UpdateCampaignStatus.
+	tx, err := s.db.Beginx()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var id string
+	if err := tx.Get(&id, `UPDATE campaigns
+ SET status=(CASE WHEN send_at IS NOT NULL AND send_at != '' AND ? = 'running' THEN 'scheduled' ELSE ? END),
+ updated=strftime('%Y-%m-%d %H:%M:%fZ','now')
+ WHERE rowid=? AND status='running' RETURNING id`, status, status, campID); err != nil {
+		return err
+	}
+	if status == models.CampaignStatusPaused || status == models.CampaignStatusCancelled {
+		if _, err := tx.Exec("INSERT OR REPLACE INTO campaign_delivery_alerts(campaign_id) VALUES(?)", id); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.publishCampaignStatsEvent("status", campID)
+	if campaignStatusChanged != nil {
+		campaignStatusChanged(campID, status)
+	}
+	return nil
 }
 
 func (s *store) ScheduleCampaignBatch(campID int, sendAt time.Time) error {
@@ -274,9 +298,10 @@ func (s *store) ScheduleCampaignBatch(campID int, sendAt time.Time) error {
 			UPDATE campaigns
 			SET status = 'scheduled',
 			    send_at = ?,
-			    updated=(strftime('%Y-%m-%d %H:%M:%fZ'))
+      subject_test=CASE WHEN json_extract(subject_test,'$.winner')='' THEN json_set(subject_test,'$.decide_at',?) ELSE subject_test END,
+      updated=(strftime('%Y-%m-%d %H:%M:%fZ'))
 			WHERE rowid = ? AND status = 'running'`,
-		sendAt.UTC().Format("2006-01-02 15:04:05.000Z"), campID)
+		sendAt.UTC().Format("2006-01-02 15:04:05.000Z"), sendAt.UTC().Format(time.RFC3339), campID)
 	if err == nil {
 		if n, e := res.RowsAffected(); e != nil {
 			return e
@@ -519,7 +544,7 @@ func (s *store) nextCampaignsSQLite(currentIDs []int64, sentCounts []int64) ([]*
 		res, err := s.db.Exec(`
 				UPDATE campaigns
 				SET status = 'running',
-				    started_at = (CASE WHEN started_at IS NULL THEN (strftime('%Y-%m-%d %H:%M:%fZ')) ELSE started_at END),
+				    started_at = (CASE WHEN started_at IS NULL OR started_at='' THEN (strftime('%Y-%m-%d %H:%M:%fZ')) ELSE started_at END),
 				    updated=(strftime('%Y-%m-%d %H:%M:%fZ'))
 				WHERE rowid = ? AND (status='running' OR (status='scheduled' AND datetime(send_at)<=datetime('now')))`,
 			c.ID)
@@ -642,7 +667,7 @@ func sqliteLedgerRowsToModels(rows []campaignledger.SubscriberRow) []models.Subs
 			_ = json.Unmarshal(row.Attribs, &attribs)
 		}
 		sub := models.Subscriber{
-			LedgerMessageID: row.MessageID,
+			SubjectVariant: row.SubjectVariant, LedgerMessageID: row.MessageID,
 			Base: models.Base{
 				ID:        row.ID,
 				RecordID:  row.RecordID,

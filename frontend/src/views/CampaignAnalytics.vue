@@ -87,6 +87,55 @@
         {{ $t('ui.analyticsSelectHelp') }}
       </v-alert>
       <template v-else>
+      <campaign-insights v-if="form.campaigns.length === 1 && serverConfig.privacy.individual_tracking && !serverConfig.privacy.disable_tracking
+        && form.campaigns[0].messenger === 'email' && form.campaigns[0].type === 'regular'"
+        :key="form.campaigns[0].id" :campaign="form.campaigns[0]" />
+      <subject-results v-if="form.campaigns.length === 1 && form.campaigns[0].subjectTest"
+        :key="form.campaigns[0].id" :campaign="form.campaigns[0]" />
+
+      <v-card v-if="linkedReport?.rows?.length && form.campaigns.length === 1 && form.campaigns[0].id === linkedReport.selected"
+        variant="outlined" class="mb-6">
+        <v-card-text>
+          <h2 class="text-h6">Original and follow-ups</h2>
+          <p class="text-body-2 text-medium-emphasis mb-4">Lifetime results across these emails. Each person counts once per metric. New readers and clickers are credited to the first email in sequence order where they engaged.</p>
+          <div class="d-flex flex-wrap ga-4 mb-4">
+            <div>
+              <strong class="text-h5">{{ $utils.formatNumber(linkedReport.readers) }}</strong>
+              <div>Unique confirmed openers</div>
+            </div>
+            <div>
+              <strong class="text-h5 text-primary">+{{ $utils.formatNumber(linkedReport.readers - linkedReport.rows[0].opens) }}</strong>
+              <div>Additional openers from follow-ups</div>
+            </div>
+            <div>
+              <strong class="text-h5">{{ $utils.formatNumber(linkedReport.clickers) }}</strong>
+              <div>Unique clickers</div>
+            </div>
+            <div>
+              <strong class="text-h5 text-primary">+{{ $utils.formatNumber(linkedReport.clickers - linkedReport.rows[0].clicks) }}</strong>
+              <div>Additional clickers from follow-ups</div>
+            </div>
+          </div>
+          <v-table density="comfortable">
+            <thead><tr><th>Campaign</th><th>Status</th><th>Sent</th><th>Unique opens</th><th>Unique clicks</th><th>New readers</th><th>New clickers</th></tr></thead>
+            <tbody>
+              <tr v-for="(row, index) in linkedReport.rows" :key="row.id">
+                <td>
+                  <div class="text-caption text-medium-emphasis">{{ index ? 'Follow-up' : 'Original' }}</div>
+                  <router-link :to="{ name: 'campaign', params: { id: row.id } }">{{ row.name }}</router-link>
+                </td>
+                <td>{{ $t(`campaigns.status.${row.status}`) }}</td>
+                <td>{{ $utils.formatNumber(row.sent) }}</td>
+                <td>{{ $utils.formatNumber(row.opens) }}</td>
+                <td>{{ $utils.formatNumber(row.clicks) }}</td>
+                <td>{{ index ? '+' : '' }}{{ $utils.formatNumber(row.newOpens) }}</td>
+                <td>{{ index ? '+' : '' }}{{ $utils.formatNumber(row.newClicks) }}</td>
+              </tr>
+            </tbody>
+          </v-table>
+        </v-card-text>
+      </v-card>
+
       <!-- Open tracking breakdown panel -->
       <v-row v-if="openTrackingVisible" class="mb-6">
         <v-col cols="12">
@@ -213,6 +262,8 @@
 <script>
 import { defineAsyncComponent } from 'vue';
 import dayjs from 'dayjs';
+import CampaignInsights from '../components/CampaignInsights.vue';
+import SubjectResults from '../components/SubjectResults.vue';
 import { mapState } from 'vuex';
 import { colors } from '../constants';
 import { debounce } from '../utils/visiblePoll.mjs';
@@ -233,6 +284,8 @@ const chartColors = [
 
 export default {
   components: {
+    CampaignInsights,
+    SubjectResults,
     Chart,
   },
 
@@ -247,6 +300,8 @@ export default {
 
   data() {
     return {
+      linkedReport: null,
+      reportSeq: 0,
       isSearchLoading: false,
       queriedCampaigns: [],
 
@@ -402,6 +457,8 @@ export default {
 
   methods: {
     resetChartState() {
+      this.linkedReport = null;
+      this.reportSeq += 1;
       Object.keys(this.counts).forEach((k) => {
         this.counts[k] = 0;
       });
@@ -414,6 +471,13 @@ export default {
     },
 
     fetchAnalyticsForSelection() {
+      if (this.form.campaigns.length === 1 && this.serverConfig.privacy.individual_tracking && !this.serverConfig.privacy.disable_tracking) {
+        const selected = this.form.campaigns[0].id;
+        const seq = ++this.reportSeq;
+        this.$api.getCampaignFollowUps(selected).then((report) => {
+          if (seq === this.reportSeq) this.linkedReport = { ...report, selected };
+        });
+      }
       const confirmedChartKey = this.serverConfig.privacy.individual_tracking ? 'viewsUnique' : 'views';
       const allKeys = [...new Set([
         ...this.analyticsChartKeys(),

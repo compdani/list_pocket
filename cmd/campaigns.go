@@ -12,12 +12,15 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/compdani/list_pocket/internal/auth"
+	"github.com/compdani/list_pocket/internal/campaignledger"
+	"github.com/compdani/list_pocket/internal/core"
 	"github.com/compdani/list_pocket/internal/manager"
 	"github.com/compdani/list_pocket/internal/notifs"
 	"github.com/compdani/list_pocket/internal/phoneutil"
@@ -266,7 +269,7 @@ func (a *App) GetCampaigns(re *pbcore.RequestEvent) error {
 	)
 
 	// Query and retrieve campaigns from the DB.
-	res, total, err := a.core.QueryCampaigns(query, status, tags, orderBy, order, hasAllPerm, permittedLists, pg.Offset, pg.Limit)
+	res, total, err := a.core.QueryCampaigns(query, status, tags, orderBy, order, hasAllPerm, permittedLists, pg.Offset, pg.Limit, core.CampaignLibraryFilter{Owner: user.RecordID, Folder: queryParam(re, "folder"), Favorites: queryParam(re, "favorites") == "true"})
 	if err != nil {
 		return err
 	}
@@ -452,6 +455,112 @@ func (a *App) CampaignContent(re *pbcore.RequestEvent) error {
 	return okJSON(re, out)
 }
 
+func (a *App) validateNonOpenerSource(re *pbcore.RequestEvent, id string, campaign models.Campaign) error {
+	if !campaign.SubjectSettings.Valid() {
+		return apperr.BadRequest("Choose 1–45% per subject, 1–168 hours and a valid winner selection method.")
+	}
+	if campaign.SubjectB != "" {
+		if campaign.Type != "regular" || campaign.Messenger != "email" || campaign.Batching().Enabled || a.cfg.Privacy.DisableTracking || !a.cfg.Privacy.IndividualTracking {
+			return apperr.BadRequest("Subject tests require a regular email with individual tracking and batching turned off.")
+		}
+		b := strings.TrimSpace(campaign.SubjectB)
+		if !strHasLen(b, 1, 5000) || strings.ContainsAny(campaign.SubjectB, "\r\n") || b == strings.TrimSpace(campaign.Subject) {
+			return apperr.BadRequest("Enter two different, valid subjects.")
+		}
+		alt := models.Campaign{Subject: b}
+		if err := alt.CompileSubjectTemplate(a.manager.TemplateFuncs(&alt)); err != nil {
+			return apperr.BadRequest(err.Error())
+		}
+	}
+	delivery := campaign.DeliveryRules
+	if delivery.Gap < 0 || delivery.Gap > 168 || (delivery.Gap > 0 && (campaign.Type != "regular" || campaign.Messenger != "email")) {
+		return apperr.BadRequest("Choose a frequency limit of up to 168 hours for regular email.")
+	}
+	if len(delivery.Stop) > 500 {
+		return apperr.BadRequest("Choose a shorter completion tag.")
+	}
+	if delivery.Mode != "" && delivery.Mode != "opened_no_click" {
+		return apperr.BadRequest("Unknown follow-up audience.")
+	}
+	if len(delivery.Prior) > 0 && (campaign.NonOpenerSource != delivery.Prior[0] || campaign.Engagement != delivery.Mode || len(campaign.ActivityRules.Extra) > 0 || campaign.ActivityRules.Days != 0) {
+		return apperr.BadRequest("The audience of a generated follow-up cannot be replaced.")
+	}
+	if campaign.ResendDays == 0 && len(delivery.Steps) > 0 {
+		return apperr.BadRequest("Enable the first follow-up before adding another.")
+	}
+	if campaign.ResendDays != 0 {
+		if campaign.Type != "regular" || campaign.Messenger != "email" || (campaign.NonOpenerSource != "" && len(delivery.Prior) == 0) || len(delivery.Prior)+len(delivery.Steps) >= 3 {
+			return apperr.BadRequest("Choose an original email and up to three follow-ups.")
+		}
+		if a.cfg.Privacy.DisableTracking || !a.cfg.Privacy.IndividualTracking {
+			return apperr.BadRequest("Automatic follow-ups require individual tracking.")
+		}
+		for _, step := range append([]models.FollowUpStep{{Days: campaign.ResendDays, Subject: campaign.ResendSubject}}, delivery.Steps...) {
+			if step.Days < 1 || step.Days > 30 || step.Days*24 < delivery.Gap {
+				return apperr.BadRequest("Each delay must be 1–30 days and at least as long as the frequency limit.")
+			}
+			if !strHasLen(strings.TrimSpace(step.Subject), 1, 5000) || strings.ContainsAny(step.Subject, "\r\n") {
+				return apperr.BadRequest("Enter a valid subject for every follow-up.")
+			}
+			follow := models.Campaign{Subject: step.Subject}
+			if err := follow.CompileSubjectTemplate(a.manager.TemplateFuncs(&follow)); err != nil {
+				return apperr.BadRequest(err.Error())
+			}
+		}
+	}
+	rules := campaign.ActivityRules
+	if campaign.NonOpenerSource == "" && (len(rules.Extra) > 0 || rules.Days != 0 || campaign.Engagement != "") {
+		return apperr.BadRequest("Select the first campaign before adding activity filters.")
+	}
+	if campaign.NonOpenerSource == "" {
+		return nil
+	}
+	conditions := append([]models.ActivityCondition{{Source: campaign.NonOpenerSource, Activity: campaign.Engagement, Days: rules.Days}}, rules.Extra...)
+	for _, rule := range conditions {
+		if rule.Source == "" || rule.Days < 0 || rule.Days > 365 {
+			return apperr.BadRequest("Choose a campaign and a valid time range of up to 365 days.")
+		}
+		if err := a.validateActivityCondition(re, id, campaign, rule); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (a *App) validateActivityCondition(re *pbcore.RequestEvent, id string, campaign models.Campaign, rule models.ActivityCondition) error {
+	source := rule.Source
+	switch rule.Activity {
+	case "", "opened", "clicked", "not_clicked", "opened_no_click", "sent":
+	default:
+		return apperr.BadRequest("Unknown campaign activity filter.")
+	}
+	if rule.Activity != "sent" && (a.cfg.Privacy.DisableTracking || !a.cfg.Privacy.IndividualTracking) {
+		return apperr.BadRequest("Individual email tracking is required for this activity filter.")
+	}
+	if id == source || campaign.Type != models.CampaignTypeRegular || campaign.Messenger != "email" {
+		return apperr.BadRequest("Choose a different completed email campaign.")
+	}
+	if err := a.checkCampaignPerm(auth.PermTypeGet, source, re); err != nil {
+		return err
+	}
+	available, err := a.core.HasNonOpenerSource(source)
+	if err != nil {
+		return err
+	}
+	if !available {
+		return apperr.BadRequest("Choose a completed email campaign with retained send history.")
+	}
+	return nil
+}
+
+func (a *App) checkFollowUpDelivery(re *pbcore.RequestEvent, id string) error {
+	campaign, err := a.core.GetCampaign(id, "", "")
+	if err != nil {
+		return err
+	}
+	return a.validateNonOpenerSource(re, id, campaign)
+}
+
 // CreateCampaign handles campaign creation.
 // Newly created campaigns are always drafts.
 func (a *App) CreateCampaign(re *pbcore.RequestEvent) error {
@@ -507,6 +616,12 @@ func (a *App) CreateCampaign(re *pbcore.RequestEvent) error {
 		o.ArchiveTemplateID = o.TemplateID
 	}
 
+	if len(o.DeliveryRules.Prior) > 0 {
+		return apperr.BadRequest("Only the sender can assign a sequence history.")
+	}
+	if err := a.validateNonOpenerSource(re, "", o.Campaign); err != nil {
+		return err
+	}
 	o.Status = models.CampaignStatusDraft
 	out, err := a.core.CreateCampaign(o.Campaign, o.ListIDs, mediaRecordIDs)
 	if err != nil {
@@ -557,7 +672,26 @@ func (a *App) UpdateCampaign(re *pbcore.RequestEvent) error {
 	// This allows updating of values that have been sent whereas fields
 	// that are not in the request retain the old values.
 	o := campReq{Campaign: cm}
+	o.DeliveryRules.Prior = slices.Clone(cm.DeliveryRules.Prior)
+	o.DeliveryRules.Steps = slices.Clone(cm.DeliveryRules.Steps)
 	if err := bindCampaignReq(re, &o); err != nil {
+		return err
+	}
+	if cm.SubjectTest != nil || (cm.Status != models.CampaignStatusDraft && (cm.SubjectB != o.SubjectB || cm.SubjectSettings.Defaults() != o.SubjectSettings.Defaults())) {
+		return apperr.BadRequest("Subject tests can only be edited before delivery begins in a draft.")
+	}
+	if !slices.Equal(cm.DeliveryRules.Prior, o.DeliveryRules.Prior) {
+		return apperr.BadRequest("The sequence history cannot be changed.")
+	}
+	if cm.Status != models.CampaignStatusDraft && (cm.ResendDays != o.ResendDays || cm.ResendSubject != o.ResendSubject || cm.DeliveryRules.Gap != o.DeliveryRules.Gap || cm.DeliveryRules.Mode != o.DeliveryRules.Mode || cm.DeliveryRules.Stop != o.DeliveryRules.Stop || !slices.Equal(cm.DeliveryRules.Steps, o.DeliveryRules.Steps)) {
+		if err := a.checkCampaignSend(user, recordID); err != nil {
+			return err
+		}
+	}
+	if cm.Status != models.CampaignStatusDraft && (cm.NonOpenerSource != o.NonOpenerSource || cm.Engagement != o.Engagement || cm.ActivityRules.Any != o.ActivityRules.Any || cm.ActivityRules.Days != o.ActivityRules.Days || !slices.Equal(cm.ActivityRules.Extra, o.ActivityRules.Extra)) {
+		return apperr.BadRequest("Only drafts can change the source campaign.")
+	}
+	if err := a.validateNonOpenerSource(re, recordID, o.Campaign); err != nil {
 		return err
 	}
 	a.log.Printf("update campaign: received record_id=%q name=%q status=%q content_type=%q list_ids=%v media_ids=%v media_record_ids=%v archive=%v",
@@ -604,6 +738,7 @@ func (a *App) UpdateCampaignStatus(re *pbcore.RequestEvent) error {
 
 	req := struct {
 		Status string `json:"status"`
+		Winner string `json:"winner"`
 	}{}
 	if err := bindJSON(re, &req); err != nil {
 		return err
@@ -613,6 +748,19 @@ func (a *App) UpdateCampaignStatus(re *pbcore.RequestEvent) error {
 		if err := a.checkCampaignSend(auth.GetUserRE(re), recordID); err != nil {
 			return err
 		}
+		if err := a.checkFollowUpDelivery(re, recordID); err != nil {
+			return err
+		}
+	}
+	if req.Winner != "" {
+		if req.Status != models.CampaignStatusRunning {
+			return apperr.BadRequest("Winner selection requires a delivery request.")
+		}
+		out, err := a.core.ChooseSubjectWinner(recordID, req.Winner)
+		if err != nil {
+			return err
+		}
+		return okJSON(re, out)
 	}
 	// Update the campaign status in the DB.
 	a.log.Printf("change campaign status: request record_id=%q target_status=%q", recordID, req.Status)
@@ -701,6 +849,9 @@ func (a *App) RecoverCampaign(re *pbcore.RequestEvent) error {
 		return err
 	}
 
+	if err := a.checkFollowUpDelivery(re, recordID); err != nil {
+		return err
+	}
 	a.log.Printf("recover campaign: request record_id=%q", recordID)
 	out, err := a.core.RecoverCampaign(recordID)
 	if err != nil {
@@ -1206,6 +1357,9 @@ func (a *App) validateCampaignFields(c campReq) (campReq, error) {
 	}
 
 	batching := c.Batching.toModel()
+	if batching.Enabled && c.SubjectB != "" {
+		return c, errors.New("Turn off batching to test subjects.")
+	}
 	if batching.Enabled {
 		if batching.BatchSize < 1 {
 			return c, errors.New("batch size must be greater than 0")
@@ -1396,4 +1550,111 @@ func canEditCampaign(status string) bool {
 	return status == models.CampaignStatusDraft ||
 		status == models.CampaignStatusPaused ||
 		status == models.CampaignStatusScheduled
+}
+
+func (a *App) EstimateCampaignAudience(re *pbcore.RequestEvent) error {
+	var o struct {
+		campReq
+		Review  *campaignReviewRequest `json:"review"`
+		Preview *struct {
+			Fatigue bool   `json:"fatigue"`
+			Search  string `json:"search"`
+			Page    int    `json:"page"`
+		} `json:"preview"`
+	}
+	if err := bindJSON(re, &o); err != nil {
+		return err
+	}
+	if o.RecordID != "" {
+		if err := a.checkCampaignPerm(auth.PermTypeManage, o.RecordID, re); err != nil {
+			return err
+		}
+	}
+	if len(o.DeliveryRules.Prior) > 0 {
+		saved, err := a.core.GetCampaign(o.RecordID, "", "")
+		if err != nil {
+			return err
+		}
+		if !slices.Equal(saved.DeliveryRules.Prior, o.DeliveryRules.Prior) {
+			return apperr.BadRequest("Invalid sequence history.")
+		}
+	}
+	if err := a.validateNonOpenerSource(re, o.RecordID, o.Campaign); err != nil {
+		return err
+	}
+	user := auth.GetUserRE(re)
+	lists := user.FilterListsByPerm(auth.PermTypeGet|auth.PermTypeManage, o.ListRecordIDs)
+	if preview := o.Preview; preview != nil {
+		if !user.HasPerm(auth.PermSubscribersGetAll) && !user.HasPerm(auth.PermSubscribersGet) {
+			return apperr.Forbidden("Subscriber access is required to preview recipients.")
+		}
+		if o.Messenger != "email" && !strings.HasPrefix(o.Messenger, "email-") && o.Messenger != models.CampaignMessengerQuo {
+			return apperr.BadRequest("Recipient preview is available for email and SMS.")
+		}
+		if preview.Page < 1 || preview.Page > 1000000 || len(preview.Search) > 500 {
+			return apperr.BadRequest("Invalid recipient search or page.")
+		}
+		var scope []campaignledger.FatigueScope
+		if preview.Fatigue && o.Messenger != models.CampaignMessengerQuo {
+			scope = append(scope, fatigueScope(re))
+		}
+		rows, err := a.core.PreviewCampaignAudience(re.Request.Context(), o.Campaign, lists, preview.Search, preview.Page, scope...)
+		if err != nil {
+			return err
+		}
+		more := len(rows) > campaignledger.AudiencePageSize
+		if more {
+			rows = rows[:campaignledger.AudiencePageSize]
+		}
+		re.Response.Header().Set("Cache-Control", "no-store")
+		return okJSON(re, map[string]any{"results": rows, "has_more": more})
+	}
+	if o.Review != nil {
+		if o.RecordID == "" || (o.Messenger != "email" && !strings.HasPrefix(o.Messenger, "email-")) {
+			return apperr.BadRequest("Choose a saved email campaign for review.")
+		}
+		checks, err := a.reviewCampaign(re, o.Campaign, lists, *o.Review, user.HasPerm(auth.PermSubscribersGetAll) || user.HasPerm(auth.PermSubscribersGet))
+		if err != nil {
+			return err
+		}
+		re.Response.Header().Set("Cache-Control", "no-store")
+		return okJSON(re, map[string]any{"count": checks.Count, "checks": checks})
+	}
+	n, err := a.core.EstimateCampaignAudience(re.Request.Context(), o.Campaign, lists)
+	if err != nil {
+		return err
+	}
+	return okJSON(re, map[string]int{"count": n})
+}
+
+func (a *App) CampaignFollowUps(re *pbcore.RequestEvent) error {
+	id, err := a.resolveCampaignRouteID(re)
+	if err != nil {
+		return err
+	}
+	if err := a.checkCampaignPerm(auth.PermTypeGet, id, re); err != nil {
+		return err
+	}
+	ids, err := a.core.FollowUpIDs(id)
+	if err != nil {
+		return err
+	}
+	allowed := make([]string, 0, len(ids))
+	for _, candidate := range ids {
+		if err := a.checkCampaignPerm(auth.PermTypeGet, candidate, re); err != nil {
+			if len(allowed) == 0 {
+				break
+			}
+			continue
+		}
+		allowed = append(allowed, candidate)
+	}
+	if len(allowed) < 2 {
+		return okJSON(re, map[string]any{"rows": []string{}})
+	}
+	report, err := a.core.FollowUpReport(allowed)
+	if err != nil {
+		return err
+	}
+	return okJSON(re, report)
 }

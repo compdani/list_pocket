@@ -767,7 +767,15 @@ func applyLedgerSchema(t *testing.T, db *sqlx.DB) {
 	t.Helper()
 	ddl := `
 CREATE TABLE campaign_ledger_backfills(campaign_id TEXT PRIMARY KEY NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE);
+CREATE TABLE campaign_views(campaign_id TEXT, subscriber_id TEXT, is_suspected_privacy_open INTEGER DEFAULT 0,created TEXT);
+CREATE TABLE link_clicks(campaign_id TEXT, subscriber_id TEXT,created TEXT);
+CREATE TABLE bounces(campaign_id TEXT, subscriber_id TEXT);
 CREATE TABLE campaigns (
+  subject_test TEXT,
+  delivery_rules TEXT,
+  activity_rules TEXT,
+  engagement TEXT DEFAULT '',
+  non_opener_source TEXT DEFAULT '',
   id TEXT NOT NULL PRIMARY KEY,
   type TEXT,
   status TEXT,
@@ -804,6 +812,7 @@ CREATE TABLE subscriber_lists (
   sms_status TEXT
 );
 CREATE TABLE campaign_send_ledger (
+ subject_variant TEXT DEFAULT '',
   id TEXT NOT NULL UNIQUE,
   campaign_id TEXT NOT NULL,
   subscriber_id TEXT NOT NULL,
@@ -1012,6 +1021,203 @@ func TestMarkSentBatchOnlyInflight(t *testing.T) {
 		mustGet(t, db, &st, `SELECT status FROM campaign_send_ledger WHERE subscriber_id = ?`, sub)
 		if st != w {
 			t.Fatalf("%s status = %q, want %q", sub, st, w)
+		}
+	}
+}
+
+func TestNonOpenerAudienceAndLateChanges(t *testing.T) {
+	db := newTestLedgerPBDB(t)
+	mustExec(t, db, `INSERT INTO campaigns (id,type,status,non_opener_source) VALUES
+ ('original','regular','finished',''),('follow','regular','scheduled','original'),('prior','regular','finished','original')`)
+	mustExec(t, db, `INSERT INTO lists(id,optin) VALUES ('list','single')`)
+	mustExec(t, db, `INSERT INTO campaign_lists VALUES ('follow','list')`)
+	for _, id := range []string{"open", "click", "bounce", "prior", "new", "skipped", "late", "unsub", "eligible"} {
+		mustExec(t, db, `INSERT INTO subscribers(id,uuid,email,first_name,last_name,name,attribs,status,created,updated) VALUES (?,?,?,'','','','{}','enabled','2026-01-01','2026-01-01')`, id, id, id+"@example.org")
+		mustExec(t, db, `INSERT INTO subscriber_lists(subscriber_id,list_id,status) VALUES (?,'list','confirmed')`, id)
+		if id != "new" {
+			status := "sent"
+			if id == "skipped" {
+				status = "skipped"
+			}
+			mustExec(t, db, `INSERT INTO campaign_send_ledger(id,campaign_id,subscriber_id,status) VALUES (?,'original',?,?)`, id, id, status)
+		}
+	}
+	mustExec(t, db, `INSERT INTO campaign_views(campaign_id,subscriber_id) VALUES ('original','open')`)
+	mustExec(t, db, `INSERT INTO link_clicks(campaign_id,subscriber_id) VALUES ('original','click')`)
+	mustExec(t, db, `INSERT INTO bounces VALUES ('original','bounce')`)
+	mustExec(t, db, `INSERT INTO campaign_send_ledger(id,campaign_id,subscriber_id,status) VALUES ('prior-send','prior','prior','sent')`)
+	if err := InsertPendingIfEligible(db, "list", "new"); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := InsertEligiblePending(db, "follow"); err != nil || n != 3 {
+		t.Fatalf("queued %d, %v", n, err)
+	}
+	mustExec(t, db, `INSERT INTO campaign_views(campaign_id,subscriber_id) VALUES ('original','late')`)
+	mustExec(t, db, `UPDATE subscriber_lists SET status='unsubscribed' WHERE subscriber_id='unsub'`)
+	draft := models.Campaign{Type: "regular", Messenger: "email", NonOpenerSource: "original"}
+	draft.RecordID = "follow"
+	preview, err := PreviewAudience(t.Context(), db, draft, []string{"list", "list"}, "", 1)
+	if err != nil || len(preview) != 1 || preview[0].Address != "eligible@example.org" {
+		t.Fatalf("follow-up preview %+v, err=%v", preview, err)
+	}
+	rows, more, err := NextPending(db, "follow", 5)
+	if err != nil || more || len(rows) != 1 || rows[0].RecordID != "eligible" {
+		t.Fatalf("claimed %+v, more=%v, err=%v", rows, more, err)
+	}
+	mustExec(t, db, `DELETE FROM campaign_send_ledger WHERE campaign_id='original'`)
+	if n, err := countEligibleSubscribers(db, "follow", false); err != nil || n != 0 {
+		t.Fatalf("missing history matched %d, %v", n, err)
+	}
+}
+
+func TestCleanupKeepsActiveFollowUpHistory(t *testing.T) {
+	db := newTestLedgerPBDB(t)
+	mustExec(t, db, `INSERT INTO campaigns (id,status,non_opener_source) VALUES
+ ('origin','finished',''),('first','finished','origin'),('second','scheduled','origin')`)
+	mustExec(t, db, `INSERT INTO campaign_send_ledger(id,campaign_id,subscriber_id,status,updated) VALUES
+ ('one','origin','sub','sent','2025-01-01'),('two','first','sub','sent','2025-01-02')`)
+	for _, status := range []string{"scheduled", "running", "paused", "cancelled"} {
+		mustExec(t, db, "UPDATE campaigns SET status=? WHERE id='second'", status)
+		want := 0
+		if status == "cancelled" {
+			want = 2
+		}
+		n, _, err := CleanupSentOlderThan(db, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+		if err != nil || n != want {
+			t.Fatalf("%s deleted=%d, want %d, err=%v", status, n, want, err)
+		}
+	}
+}
+
+func TestAudiencePreviewPages(t *testing.T) {
+	db := newTestLedgerPBDB(t)
+	mustExec(t, db, `INSERT INTO lists(id,optin) VALUES ('list','single')`)
+	for i := 0; i < 27; i++ {
+		id := fmt.Sprintf("user%02d", i)
+		mustExec(t, db, `INSERT INTO subscribers(id,name,email,phone,attribs,status) VALUES (?,?,?,?, '{"tags":["vip"]}','enabled')`, id, id, id+"@example.org", "+123"+id)
+		mustExec(t, db, `INSERT INTO subscriber_lists(subscriber_id,list_id,status,sms_status) VALUES (?,'list','confirmed','confirmed')`, id)
+	}
+	draft := models.Campaign{Type: "regular", Messenger: "email", IncludeTags: []string{"VIP"}}
+	for _, tc := range []struct {
+		page  int
+		query string
+		want  int
+		first string
+	}{
+		{1, "", 26, "user00@example.org"}, {2, "", 2, "user25@example.org"}, {1, "UsEr20", 1, "user20@example.org"}, {1, "%", 0, ""},
+	} {
+		rows, err := PreviewAudience(t.Context(), db, draft, []string{"list"}, tc.query, tc.page)
+		if err != nil || len(rows) != tc.want || (tc.want > 0 && rows[0].Address != tc.first) {
+			t.Fatalf("%+v: %+v, err=%v", tc, rows, err)
+		}
+	}
+	draft.Messenger = models.CampaignMessengerQuo
+	rows, err := PreviewAudience(t.Context(), db, draft, []string{"list"}, "+123user26", 1)
+	if err != nil || len(rows) != 1 || rows[0].Address != "+123user26" {
+		t.Fatalf("SMS preview %+v %v", rows, err)
+	}
+}
+
+func TestActivityAudience(t *testing.T) {
+	db := newTestLedgerPBDB(t)
+	mustExec(t, db, `INSERT INTO campaigns(id,status,type) VALUES ('src','finished','regular')`)
+	mustExec(t, db, `INSERT INTO lists(id,optin) VALUES ('news','single')`)
+	for _, id := range []string{"opened", "private", "clicked", "none", "bounce", "new"} {
+		mustExec(t, db, `INSERT INTO subscribers(id,email,status) VALUES (?,?,'enabled')`, id, id+"@example.org")
+		mustExec(t, db, `INSERT INTO subscriber_lists(subscriber_id,list_id,status) VALUES (?,'news','confirmed')`, id)
+		if id != "new" {
+			mustExec(t, db, `INSERT INTO campaign_send_ledger(id,campaign_id,subscriber_id,status) VALUES (?,'src',?,'sent')`, id, id)
+		}
+	}
+	mustExec(t, db, `INSERT INTO campaign_views(campaign_id,subscriber_id,is_suspected_privacy_open) VALUES ('src','opened',0),('src','private',1)`)
+	mustExec(t, db, `INSERT INTO link_clicks(campaign_id,subscriber_id) VALUES ('src','clicked')`)
+	mustExec(t, db, `INSERT INTO bounces VALUES ('src','bounce')`)
+	for key, want := range map[string]int{"opened_no_click": 1, "opened": 1, "clicked": 1, "not_clicked": 3, "sent": 4, "": 1, "unsupported": 0} {
+		o := models.Campaign{Type: "regular", Messenger: "email", NonOpenerSource: "src", Engagement: key}
+		o.RecordID = "test"
+		n, err := EstimateAudience(t.Context(), db, o, []string{"news"})
+		if err != nil || n != want {
+			t.Fatalf("%s count=%d err=%v", key, n, err)
+		}
+		mustExec(t, db, `INSERT INTO campaigns(id,status,type,non_opener_source,engagement) VALUES ('test','scheduled','regular','src',?)`, key)
+		mustExec(t, db, `INSERT INTO campaign_lists VALUES ('test','news')`)
+		if n, err := InsertEligiblePending(db, "test"); err != nil || int(n) != want {
+			t.Fatalf("%s queued=%d err=%v", key, n, err)
+		}
+		mustExec(t, db, "DELETE FROM campaign_send_ledger WHERE campaign_id='test'")
+		mustExec(t, db, "DELETE FROM campaigns WHERE id='test'")
+		mustExec(t, db, "DELETE FROM campaign_lists WHERE campaign_id='test'")
+	}
+}
+
+func TestCompoundActivity(t *testing.T) {
+	db := newTestLedgerPBDB(t)
+	mustExec(t, db, `INSERT INTO campaigns(id,type,status) VALUES ('a','regular','finished'),('b','regular','finished')`)
+	mustExec(t, db, `INSERT INTO lists(id,optin) VALUES ('news','single')`)
+	for _, id := range []string{"both", "only-open", "old", "only-click", "neither"} {
+		mustExec(t, db, `INSERT INTO subscribers(id,email,status) VALUES (?,?,'enabled')`, id, id+"@example.org")
+		mustExec(t, db, `INSERT INTO subscriber_lists(subscriber_id,list_id,status) VALUES (?,'news','confirmed')`, id)
+		for _, source := range []string{"a", "b"} {
+			mustExec(t, db, `INSERT INTO campaign_send_ledger(id,campaign_id,subscriber_id,status,updated) VALUES (?,?,?,'sent',datetime('now','-10 days'))`, source+id, source, id)
+		}
+	}
+	mustExec(t, db, `INSERT INTO campaign_views VALUES ('a','both',0,datetime('now')),('a','only-open',0,datetime('now')),('a','old',0,datetime('now','-9 days'))`)
+	mustExec(t, db, `INSERT INTO link_clicks VALUES ('b','both',datetime('now')),('b','only-click',datetime('now'))`)
+	o := models.Campaign{Type: "regular", Messenger: "email", NonOpenerSource: "a", Engagement: "opened", ActivityRules: models.ActivityRules{Days: 7, Extra: []models.ActivityCondition{{Source: "b", Activity: "clicked", Days: 7}}}}
+	check := func(want int) {
+		t.Helper()
+		n, err := EstimateAudience(t.Context(), db, o, []string{"news"})
+		if err != nil || n != want {
+			t.Fatalf("audience %d want %d %v", n, want, err)
+		}
+	}
+	check(1)
+	o.ActivityRules.Any = true
+	check(3)
+	o.ActivityRules.Days = 0
+	check(4)
+	o.ActivityRules.Any = false
+	o.ActivityRules.Extra[0].Activity = "not_clicked"
+	check(0)
+	o.ActivityRules.Extra[0].Days = 14
+	check(2)
+	mustExec(t, db, `INSERT INTO campaigns(id,type,status,non_opener_source,engagement,activity_rules) VALUES ('follow','regular','scheduled','a','opened','{"days":7,"any":true,"extra":[{"source":"b","activity":"clicked","days":7}]}')`)
+	mustExec(t, db, `INSERT INTO campaign_lists VALUES ('follow','news')`)
+	if n, err := InsertEligiblePending(db, "follow"); err != nil || n != 3 {
+		t.Fatalf("queued %d %v", n, err)
+	}
+	if n, _, err := CleanupSentOlderThan(db, time.Now()); err != nil || n != 0 {
+		t.Fatalf("deleted %d %v", n, err)
+	}
+}
+
+func TestFrequencyLimitAtClaim(t *testing.T) {
+	db := newTestLedgerPBDB(t)
+	mustExec(t, db, `INSERT INTO campaigns(id,status,type,delivery_rules) VALUES ('src','finished','regular',null),('next','running','regular','{"gap":24}')`)
+	mustExec(t, db, `INSERT INTO lists(id,optin) VALUES ('news','single')`)
+	mustExec(t, db, `INSERT INTO campaign_lists VALUES ('next','news')`)
+	for _, id := range []string{"old", "new", "late", "active", "recent"} {
+		mustExec(t, db, `INSERT INTO subscribers(id,email,status,created,updated,uuid,first_name,last_name,name,attribs) VALUES (?,?,'enabled','','','','','','','{}')`, id, id+"@example.org")
+		mustExec(t, db, `INSERT INTO subscriber_lists(subscriber_id,list_id,status) VALUES (?,'news','confirmed')`, id)
+	}
+	mustExec(t, db, `INSERT INTO campaign_send_ledger(id,campaign_id,subscriber_id,status,updated) VALUES
+ ('a','src','old','sent',datetime('now','-25 hours')), ('b','src','recent','sent',datetime('now','-23 hours')),('c','src','active','inflight',datetime('now'))`)
+	draft := models.Campaign{Type: "regular", Messenger: "email", DeliveryRules: models.DeliveryRules{Gap: 24}}
+	n, err := EstimateAudience(t.Context(), db, draft, []string{"news"})
+	if err != nil || n != 3 {
+		t.Fatalf("estimate %d %v", n, err)
+	}
+	if count, err := InsertEligiblePending(db, "next"); err != nil || count != 3 {
+		t.Fatalf("queue %d %v", count, err)
+	}
+	mustExec(t, db, `INSERT INTO campaign_send_ledger(id,campaign_id,subscriber_id,status,updated) VALUES ('d','src','late','sent',datetime('now'))`)
+	rows, more, err := NextPending(db, "next", 10)
+	if err != nil || more || len(rows) != 2 {
+		t.Fatalf("claim %d %v", len(rows), err)
+	}
+	for _, row := range rows {
+		if row.RecordID != "old" && row.RecordID != "new" {
+			t.Fatal(row.RecordID)
 		}
 	}
 }

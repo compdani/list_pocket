@@ -686,6 +686,20 @@ export const getBounces = async (params) => http.get(
 );
 
 // Campaigns.
+export const getAudienceSegments = () => http.get('/api/audience-segments');
+export const saveAudienceSegment = (data) => http.post('/api/audience-segments', data);
+export const updateAudienceSegment = (id, data) => http.put(`/api/audience-segments/${id}`, data);
+export const deleteAudienceSegment = (id) => http.delete(`/api/audience-segments/${id}`);
+
+export const estimateCampaignAudience = (data) => http.post('/api/campaigns/audience', data);
+export const getCampaignFollowUps = (id) => http.get(`/api/campaigns/${id}/follow-ups`);
+
+// Audience lookups must not replace the campaign table in Vuex.
+export const searchSourceCampaigns = (query) => http.get('/api/campaigns', {
+  params: { query, status: 'finished', no_body: true, per_page: 50, order_by: 'created_at', order: 'DESC' },
+  camelCase: camelCampaignKey,
+});
+
 export const getCampaigns = async (params) => http.get('/api/campaigns', {
   params,
   loading: models.campaigns,
@@ -803,9 +817,9 @@ export const updateCampaign = async (idOrRecordId, data) => http.put(
   { loading: models.campaigns, camelCase: camelCampaignKey },
 );
 
-export const changeCampaignStatus = async (idOrRecordId, status) => http.put(
+export const changeCampaignStatus = async (idOrRecordId, status, winner) => http.put(
   `/api/campaigns/${idOrRecordId}/status`,
-  { status },
+  { status, winner },
 
   { loading: models.campaigns },
 );
@@ -1436,3 +1450,22 @@ export const markConversationRead = async (key) => http.post('/api/conversations
 export const setConversationClosed = async (key, closed) => http.put('/api/conversations/closed', { key, closed }, crmOptions);
 
 export const sendConversationReply = async (data) => http.post('/api/conversations/reply', data, crmOptions);
+
+export const campaignCalendar = params => http.get('/api/campaign-calendar', { params });
+export const moveCampaign = (id, at, revision) => http.put(`/api/campaign-calendar/${id}`, { at, revision });
+export const campaignInsights = (id, heatmap = false) => http.get(`/api/campaigns/${id}/insights`, { params: { heatmap } });
+
+export const getCampaignLibrary = () => http.get('/api/campaign-library');
+export const getCampaignOrganization = (id, version) => http.get(`/api/campaign-library/${id}`, { params: { version } });
+export const organizeCampaign = (id, edit) => http.put(`/api/campaign-library/${id}`, edit);
+export const saveCampaignPreset = (data) => http.post('/api/campaign-presets', data);
+export const getCampaignPreset = (id) => http.get(`/api/campaign-presets/${id}`);
+export const deleteCampaignPreset = (id) => http.delete(`/api/campaign-presets/${id}`);
+
+export const getCampaignReview = id => http.get(`/api/campaign-reviews/${id}`);
+export const postCampaignReview = (id, data) => http.post(`/api/campaign-reviews/${id}`, data);
+
+export const campaignInbox = (count = false) => http.get('/api/campaign-inbox', { params: { count }, disableToast: true });
+export const markCampaignInbox = (id, token, seen) => http.put('/api/campaign-inbox', { id, token, seen });
+
+export const campaignConversions = id => http.get(`/api/campaigns/${id}/conversions`);

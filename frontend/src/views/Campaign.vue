@@ -22,23 +22,30 @@
           <h1 class="text-h5 font-weight-semibold mb-0">
             {{ isEditing ? data.name : $t('campaigns.newCampaign') }}
           </h1>
+          <campaign-messages v-if="canManage && form.messenger === 'email' && data.type !== 'optin' && (isNew || data.id)"
+            :key="data.id || 'new'" :campaign-id="isNew ? undefined : data.id" :templates="templates"
+            :editable="canEdit && (isNew || data.status === 'draft') && !saving" :dirty="saving || isUnsaved()"
+            @apply="applyMessage" />
         </v-col>
 
         <v-col cols="12" md="6">
-          <div v-if="canManage && isNew" class="campaign-actions d-flex justify-md-end">
-            <v-btn color="primary" variant="flat" :loading="loading.campaigns" @click="onSubmit('create')">{{ $t('globals.buttons.continue') }}</v-btn>
-          </div>
           <div
-            v-if="canManage && isEditing && (canEdit || canRecover || canUnSchedule)"
+            v-if="isEditing && canManage"
             class="campaign-actions d-flex flex-wrap justify-md-end ga-2"
           >
+            <span v-if="data.status === 'draft' && canEdit" class="text-caption text-medium-emphasis align-self-center" role="status">
+              {{ saving ? 'Saving…' : isUnsaved() ? 'Unsaved changes' : 'Draft saved' }}
+            </span>
+            <v-btn v-if="canSend && data.id" variant="outlined" data-cy="open-test" @click="testDialog = true">
+              {{ $t('campaigns.sendTest') }}
+            </v-btn>
             <v-btn
               v-if="canEdit"
               type="button"
               variant="flat"
               color="primary"
               class="action-btn"
-              :disabled="loading.campaigns"
+              :disabled="loading.campaigns || saving || (!!data.reviewState && !isUnsaved())"
               :loading="loading.campaigns"
               data-cy="btn-save"
               aria-keyshortcuts="ctrl+s"
@@ -52,7 +59,7 @@
               type="button"
               color="warning"
               class="action-btn"
-              :disabled="loading.campaigns"
+              :disabled="loading.campaigns || saving"
               :loading="loading.campaigns"
               data-cy="btn-recover"
               @click="recoverCampaign"
@@ -61,39 +68,11 @@
               <span>{{ $t('campaigns.recover') }}</span>
             </v-btn>
             <v-btn
-              v-if="canStart"
-              variant="tonal"
-              type="button"
-              color="primary"
-              class="action-btn"
-              :disabled="loading.campaigns"
-              :loading="loading.campaigns"
-              data-cy="btn-start"
-              @click="startCampaign"
-            >
-              <v-icon start icon="mdi-rocket-launch-outline" />
-              <span>{{ $t('campaigns.start') }}</span>
-            </v-btn>
-            <v-btn
-              v-if="canSchedule"
-              variant="tonal"
-              type="button"
-              color="primary"
-              class="action-btn"
-              :disabled="loading.campaigns"
-              :loading="loading.campaigns"
-              data-cy="btn-schedule"
-              @click="startCampaign"
-            >
-              <v-icon start icon="mdi-clock-start" />
-              <span>{{ $t('campaigns.schedule') }}</span>
-            </v-btn>
-            <v-btn
               v-if="canUnSchedule"
               type="button"
               color="primary"
               class="action-btn"
-              :disabled="loading.campaigns"
+              :disabled="loading.campaigns || saving"
               :loading="loading.campaigns"
               data-cy="btn-unschedule"
               @click="$utils.confirm(null, unscheduleCampaign)"
@@ -114,19 +93,18 @@
     />
 
     <v-tabs
-      v-model="activeTab"
+      :model-value="activeTab"
       class="campaign-tabs mb-6"
       color="primary"
       align-tabs="start"
       show-arrows
       @update:model-value="onTab"
     >
-      <v-tab value="campaign" prepend-icon="mdi-rocket-launch-outline">
-        {{ $tc('globals.terms.campaign') }}
+      <v-tab v-for="(step, index) in steps" :key="step.id" :value="step.id"
+        :data-cy="'step-' + step.id" :disabled="isNew && index > 1">
+        <span class="step-number">{{ index + 1 }}</span>{{ step.label }}
       </v-tab>
-      <v-tab v-if="!hidesContentTab" value="content" prepend-icon="mdi-text" :disabled="isNew">
-        {{ $t('campaigns.content') }}
-      </v-tab>
+      <v-spacer />
       <v-tab value="attribs" prepend-icon="mdi-code-tags" :disabled="isNew">
         {{ $t('globals.terms.attribs') }}
       </v-tab>
@@ -135,437 +113,585 @@
       </v-tab>
     </v-tabs>
 
-    <section v-show="activeTab === 'campaign'">
-      <v-row>
-        <v-col cols="12" :lg="canSend && !isNew ? 8 : 12">
-          <v-form class="campaign-form-panel" :class="{ 'campaign-form-panel--new': isNew }" @submit.prevent="() => onSubmit(isNew ? 'create' : 'update')">
-            <h2 class="text-subtitle-1 font-weight-semibold mb-4">{{ $t('globals.terms.campaign') }}</h2>
-            <v-text-field hide-details="auto"
-              ref="focus"
-              v-model="form.name"
-              :label="$t('globals.fields.name')"
-              maxlength="200"
-              name="name"
-              :disabled="!canEdit"
-              :placeholder="$t('globals.fields.name')"
+    <v-form v-show="['campaign', 'audience', 'review'].includes(activeTab)" class="campaign-form-panel"
+      @submit.prevent="activeTab === 'review' ? onSubmit('update') : advanceStep()">
+      <section v-show="activeTab === 'campaign'">
+        <h2 class="text-subtitle-1 font-weight-semibold mb-4">Campaign details</h2>
+        <v-text-field hide-details="auto"
+          ref="focus"
+          v-model="form.name"
+          :label="$t('globals.fields.name')"
+          maxlength="200"
+          name="name"
+          :disabled="!canEdit"
+          :placeholder="$t('globals.fields.name')"
+          required
+          type="text"
+          variant="outlined"
+          density="comfortable"
+          class="mb-4"
+        />
+
+        <v-text-field hide-details="auto"
+          v-if="!isSmsChannel"
+          v-model="form.subject"
+          :label="form.testEnabled ? 'Subject A' : $t('campaigns.subject')"
+          maxlength="5000"
+          name="subject"
+          :disabled="!canEdit"
+          :placeholder="$t('campaigns.subject')"
+          required
+          type="text"
+          variant="outlined"
+          density="comfortable"
+          class="mb-4"
+        />
+
+        <div v-if="form.testEnabled || (canEdit && canTrackOpens && form.messenger === 'email' && data.type !== 'optin')" class="mb-5">
+          <v-switch v-model="form.testEnabled" color="primary" inset hide-details data-cy="subject-test"
+            :disabled="!canEdit || (!isNew && data.status !== 'draft') || (!form.testEnabled && form.batching.enabled)"
+            label="A/B test the subject line" />
+          <p v-if="form.batching.enabled" class="form-help">Turn off batching in Review to test subjects.</p>
+          <template v-if="form.testEnabled">
+            <v-text-field v-model="form.subjectB" label="Subject B" name="subject_b" maxlength="5000"
+              :disabled="!canEdit || (!isNew && data.status !== 'draft')" variant="outlined" density="comfortable"
+              class="mt-3" hide-details="auto" required />
+            <v-row dense class="mt-3">
+              <v-col cols="12" sm="4">
+                <v-select v-model="form.subjectSettings.percent" label="Audience per subject" :items="testShares"
+                  :disabled="testLocked" data-cy="test-share" density="comfortable" variant="outlined" hide-details />
+              </v-col>
+              <v-col cols="12" sm="4">
+                <v-select v-model="form.subjectSettings.hours" label="Measure for" :items="testDurations"
+                  :disabled="testLocked" data-cy="test-duration" density="comfortable" variant="outlined" hide-details />
+              </v-col>
+              <v-col cols="12" sm="4">
+                <v-select v-model="form.subjectSettings.metric" label="Choose winner by" :items="testMetrics"
+                  :disabled="testLocked" data-cy="test-metric" density="comfortable" variant="outlined" hide-details />
+              </v-col>
+            </v-row>
+            <p class="form-help mt-2">{{ testPlan }}</p>
+            <p v-if="form.subjectSettings.metric === 'clicks'" class="form-help">Include a tracked link in your message so clicks can count.</p>
+            <p v-else-if="form.subjectSettings.metric === 'opens'" class="form-help">Suspected privacy opens are excluded.</p>
+          </template>
+        </div>
+
+        <div v-if="showChannelPicker" class="mb-4">
+          <div class="text-subtitle-2 mb-2">
+            {{ $t('campaigns.channel') }}
+          </div>
+          <v-btn-toggle
+            v-model="campaignChannel"
+            mandatory
+            divided
+            variant="outlined"
+            density="comfortable"
+            :disabled="!canEdit"
+          >
+            <v-btn value="email">
+              {{ $t('campaigns.channelEmail') }}
+            </v-btn>
+            <v-btn
+              value="sms"
+              :disabled="!smsChannelSelectable"
+              :title="smsChannelDisabledHint"
+            >
+              {{ $t('campaigns.channelSms') }}
+            </v-btn>
+            <v-btn
+              v-for="channel in pluginChannelOptions"
+              :key="channel.id"
+              :value="channel.id"
+            >
+              {{ channel.label }}
+            </v-btn>
+          </v-btn-toggle>
+          <p v-if="!smsChannelSelectable && !isPluginChannel" class="form-help mt-2 text-medium-emphasis">
+            {{ $t('campaigns.channelSmsConfigureHint') }}
+          </p>
+          <p v-else-if="campaignChannel === 'sms'" class="form-help mt-2">
+            {{ $t('campaigns.channelSmsHelp') }}
+          </p>
+        </div>
+
+        <whatsapp-template-picker
+          v-if="usesWhatsAppTemplates"
+          v-model="form.channelFields"
+          :disabled="!canEdit"
+        />
+        <whatsapp-campaign-stats v-if="isWhatsApp && !isNew" :campaign-id="data.id" />
+
+        <schema-form
+          v-if="channelFieldDefs.length > 0"
+          v-model="form.channelFields"
+          :fields="channelFieldDefs"
+          :disabled="!canEdit"
+          data-cy="channel-fields"
+        />
+
+        <v-text-field hide-details="auto"
+          v-if="!isSmsChannel"
+          v-model="form.preheader"
+          label="Preheader"
+          maxlength="200"
+          name="preheader"
+          :disabled="!canEdit"
+          placeholder="Optional inbox preview text"
+          type="text"
+          variant="outlined"
+          density="comfortable"
+          class="mb-4"
+        />
+
+        <v-combobox hide-details="auto"
+          v-if="!isSmsChannel"
+          v-model="form.fromEmail"
+          :items="availableFromAddresses"
+          :label="$t('campaigns.fromAddress')"
+          maxlength="200"
+          name="from_email"
+          :disabled="!canEdit"
+          :placeholder="$t('campaigns.fromAddressPlaceholder')"
+          required
+          menu-icon="mdi-chevron-down"
+          :hide-no-data="false"
+          :menu-props="{ maxHeight: 280 }"
+          variant="outlined"
+          density="comfortable"
+          class="mb-4"
+        />
+
+        <v-alert v-if="senderWarning" type="warning" variant="tonal" density="compact" class="mb-4">
+          {{ $t(senderWarning) }}
+        </v-alert>
+
+        <v-text-field hide-details="auto"
+          v-if="isSmsChannel && !isPluginChannel"
+          v-model="form.fromEmail"
+          :label="$t('campaigns.fromPhone')"
+          :hint="$t('campaigns.fromPhoneHelp')"
+          persistent-hint
+          maxlength="32"
+          name="from_phone"
+          :disabled="!canEdit"
+          :placeholder="$t('campaigns.fromPhonePlaceholder')"
+          type="tel"
+          variant="outlined"
+          density="comfortable"
+          class="mb-4"
+        />
+
+        <v-row>
+          <v-col cols="12" md="6">
+            <v-select hide-details="auto"
+              v-model="form.messenger"
+              :items="displayedMessengers.map(value => ({ value, title: value === 'email' ? $t('campaigns.channelEmail') : value === 'sms' ? $t('campaigns.channelSms') : value }))"
+              item-title="title"
+              item-value="value"
+              :label="$tc('globals.terms.messenger')"
+              name="messenger"
+              :disabled="!canEdit || isMessengerFieldLocked"
               required
-              type="text"
               variant="outlined"
-              density="comfortable"
               class="mb-4"
             />
-
-            <v-text-field hide-details="auto"
-              v-if="!isSmsChannel"
-              v-model="form.subject"
-              :label="$t('campaigns.subject')"
-              maxlength="5000"
-              name="subject"
-              :disabled="!canEdit"
-              :placeholder="$t('campaigns.subject')"
-              required
-              type="text"
+          </v-col>
+          <v-col cols="12" md="6">
+            <v-select hide-details="auto"
+              v-model="form.content.contentType"
+              :items="contentTypeOptions"
+              :label="$t('campaigns.format')"
+              item-title="title"
+              item-value="value"
+              :disabled="!canEdit || isEditing || isSmsChannel"
+              name="format"
               variant="outlined"
-              density="comfortable"
               class="mb-4"
             />
+          </v-col>
+        </v-row>
 
-            <div v-if="showChannelPicker" class="mb-4">
-              <div class="text-subtitle-2 mb-2">
-                {{ $t('campaigns.channel') }}
-              </div>
-              <v-btn-toggle
-                v-model="campaignChannel"
-                mandatory
-                divided
+        <v-combobox hide-details="auto"
+          v-model="form.tags"
+          :items="campaignTagOptions"
+          :aria-label="$t('globals.terms.tags')"
+          :label="$t('globals.terms.tags')"
+          :disabled="!canEdit"
+          :placeholder="$t('globals.terms.tags')"
+          multiple
+          chips
+          closable-chips
+          variant="outlined"
+          density="comfortable"
+          class="mb-2"
+        />
+        <p class="form-help mb-4">
+          Campaign labels for organization and reporting. These labels won’t change who receives this campaign.
+        </p>
+
+        <div v-if="!isSmsChannel" class="d-flex justify-end">
+          <v-btn
+            variant="text"
+            prepend-icon="mdi-plus"
+            data-cy="btn-headers"
+            @click="onShowHeaders"
+          >
+            {{ $t('settings.smtp.setCustomHeaders') }}
+          </v-btn>
+        </div>
+
+        <div v-if="!isSmsChannel && (form.headersStr !== '[]' || isHeadersVisible)">
+          <v-textarea hide-details="auto"
+            v-model="form.headersStr"
+            name="headers"
+            variant="outlined"
+            auto-grow
+            rows="4"
+            placeholder="[{&quot;X-Custom&quot;: &quot;value&quot;}, {&quot;X-Custom2&quot;: &quot;value&quot;}]"
+            :disabled="!canEdit"
+          />
+          <p class="form-help">{{ $t('campaigns.customHeadersHelp') }}</p>
+        </div>
+
+        <plugin-slot name="campaign.form.after" :context="{ campaign: form, messenger: form.messenger }" />
+      </section>
+      <section v-show="activeTab === 'audience'">
+        <div class="d-flex flex-wrap align-center justify-space-between mb-4 ga-2">
+          <h2 class="text-subtitle-1 font-weight-semibold">Choose your audience</h2>
+          <audience-segments v-if="canEdit && !sequenceDepth && (isNew || data.status === 'draft') && data.type !== 'optin'"
+            :audience="audienceRequest" :lists="availableLists" :activities="activities" :email="form.messenger === 'email'"
+            @apply="applySegment" />
+        </div>
+        <v-select hide-details="auto"
+          :model-value="selectedListIds"
+          :items="availableLists"
+          :label="$t('globals.terms.lists')"
+          :disabled="!canEdit"
+          multiple
+          chips
+          closable-chips
+          item-title="name"
+          item-value="listValue"
+          variant="outlined"
+          class="mb-4 list-selector"
+          @update:model-value="onListsChange"
+        />
+        <activity-filters v-if="form.nonOpenerSource || (form.messenger === 'email' && data.type !== 'optin')"
+          :form="form" :activities="activities" :campaign-id="data.id" :disabled="!canEdit || !!sequenceDepth || (isEditing && data.status !== 'draft')"
+          @change="Object.assign(form, $event)" @sources="sourceOptions = $event" />
+        <v-combobox hide-details="auto"
+          v-model="form.includeTags"
+          :items="subscriberTagOptions"
+          aria-label="Include subscriber tags"
+          label="Include subscriber tags"
+          :disabled="!canEdit"
+          placeholder="vip, early-access"
+          multiple
+          chips
+          closable-chips
+          variant="outlined"
+          density="comfortable"
+          class="mb-2"
+        />
+        <p class="form-help mb-4">Only subscribers with at least one of these tags will receive the campaign.</p>
+
+        <v-combobox hide-details="auto"
+          v-model="form.excludeTags"
+          :items="subscriberTagOptions"
+          aria-label="Exclude subscriber tags"
+          label="Exclude subscriber tags"
+          :disabled="!canEdit"
+          placeholder="internal, do-not-contact"
+          multiple
+          chips
+          closable-chips
+          variant="outlined"
+          density="comfortable"
+          class="mb-2"
+        />
+        <p class="form-help mb-4">Subscribers with any of these tags will be skipped.</p>
+
+        <div v-if="form.deliveryRules.gap || (form.messenger === 'email' && data.type !== 'optin')" class="mb-4">
+          <v-select v-model="form.deliveryRules.gap" :items="frequencyOptions" label="Minimum time between emails"
+            :disabled="deliveryLocked" data-cy="frequency-limit" variant="outlined" density="comfortable" hide-details />
+          <p class="form-help mt-2">Applies to this campaign and its follow-ups. Skip anyone sent another campaign email
+            within this window or currently being emailed. Skipped recipients won’t be queued for later.</p>
+        </div>
+
+        <v-sheet v-if="canEdit" rounded="lg" color="surface-light" class="pa-3 mb-4" aria-live="polite">
+          <div class="d-flex align-center justify-space-between">
+            <span class="text-body-2">Estimated recipients</span>
+            <v-progress-circular v-if="estimating" indeterminate size="18" width="2" />
+            <strong v-else>{{ audienceCount === null ? 'Unavailable' : $utils.formatNumber(audienceCount) }}</strong>
+          </div>
+          <div class="text-caption text-medium-emphasis">
+            {{ selectedListIds.length ? 'Includes list, tag and activity filters. Rechecked at delivery.' : 'Select a list to see your audience.' }}
+          </div>
+          <v-btn v-if="canPreviewRecipients" class="mt-2" variant="text" color="primary" data-cy="view-recipients"
+            @click="recipientsOpen = true">View recipients</v-btn>
+        </v-sheet>
+
+      </section>
+      <section v-show="activeTab === 'review'">
+        <h2 class="text-h6 mb-4">Review your campaign</h2>
+        <campaign-approval v-if="canManage && data.id" :key="data.id" :campaign="data" :active="activeTab === 'review'"
+          :dirty="saving || isUnsaved()" @status="data.reviewState = $event.state; data.approvalRequired = $event.required" />
+        <subject-results v-if="data.subjectTest" :key="data.id" :campaign="data" />
+        <div v-for="row in reviewRows" :key="row.id" class="review-row">
+          <div>
+            <div class="text-caption text-medium-emphasis">{{ row.label }}</div>
+            <strong>{{ row.title }}</strong>
+            <v-btn v-if="row.id === 'audience' && canPreviewRecipients" size="small" variant="text" color="primary"
+              data-cy="review-recipients" @click="recipientsOpen = true">View recipients</v-btn>
+            <p v-for="line in row.lines" :key="line" class="text-body-2 text-medium-emphasis">{{ line }}</p>
+          </div>
+          <v-btn size="small" variant="text" color="primary" :data-cy="'review-' + row.id" @click="onTab(row.id)">
+            {{ canEdit ? $t('globals.buttons.edit') : 'View' }}
+          </v-btn>
+        </div>
+        <v-btn v-if="!hidesContentTab && !isSmsChannel" class="mt-4" variant="outlined" data-cy="review-preview"
+          @click="$refs.contentEditor?.onTogglePreview()">{{ $t('campaigns.preview') }}</v-btn>
+        <v-sheet v-if="estimateRequest?.review" border rounded="lg" class="mt-5 pa-4" data-cy="campaign-checks">
+          <div class="d-flex align-center flex-wrap ga-2" aria-live="polite">
+            <h3 class="text-subtitle-1 font-weight-semibold">Pre-send checks</h3>
+            <v-progress-circular v-if="estimating" indeterminate size="18" width="2" aria-label="Checking email" />
+            <v-chip v-else-if="!checks" size="small" color="warning">Checks incomplete</v-chip>
+            <v-chip v-else size="small" :color="warnings.length ? 'warning' : 'success'">
+              {{ warnings.length ? warnings.length + ' to review' : 'No issues found' }}
+            </v-chip>
+            <v-spacer />
+            <v-btn size="small" variant="text" color="primary" :disabled="estimating" @click="refreshAudience()">Recheck</v-btn>
+          </div>
+          <p v-if="!checks && !estimating" class="text-body-2">Email and audience checks unavailable. Retry before sending.</p>
+          <div v-for="warning in warnings" :key="warning.message" class="d-flex align-center ga-3 mt-3">
+            <v-icon color="warning" size="18" icon="mdi-alert-circle-outline" />
+            <span class="text-body-2 flex-grow-1">{{ warning.message }}</span>
+            <v-btn variant="text" color="primary" size="small" :data-cy="'fix-' + warning.step"
+              @click="fixWarning(warning.step, warning.index)">{{ steps.find(s => s.id === warning.step)?.label }}</v-btn>
+          </div>
+          <v-btn v-if="checks?.fatigue && canPreviewRecipients" size="small" color="primary" variant="tonal"
+            class="mt-3" data-cy="view-fatigue" @click="fatigueOnly = true; recipientsOpen = true">View frequently emailed recipients</v-btn>
+          <p class="text-caption text-medium-emphasis mt-3">
+            Checks use a sample email and recent sends from selected lists. External URLs are not opened.
+            <template v-if="checks && !checks.fieldsChecked">Subscriber access is required to check personalization data.</template>
+          </p>
+        </v-sheet>
+        <v-alert v-if="senderWarning" class="mt-4" type="warning" variant="tonal">{{ $t(senderWarning) }}</v-alert>
+        <v-divider class="my-6" />
+        <h2 class="text-subtitle-1 font-weight-semibold">Delivery</h2>
+        <p class="form-help">{{ deliverySummary }}</p>
+        <smart-schedule v-if="activeTab === 'review' && data.id && data.status === 'draft' && canEdit && canTrackOpens
+          && form.messenger === 'email' && data.type !== 'optin' && !form.batching.enabled && $can('campaigns:get_analytics')
+          && $can('campaigns:get', 'campaigns:get_all')" :id="data.id" :key="data.updatedAt || data.id"
+          @apply="form.sendLater = true; form.sendAtDate = $event" />
+        <v-row class="align-start">
+          <v-col cols="12" md="4">
+            <div data-cy="btn-send-later">
+              <v-checkbox
+                v-model="form.sendLater"
+                :disabled="!canEdit"
+                :label="$t('campaigns.sendLater')"
+                hide-details
+                density="comfortable"
+              />
+            </div>
+          </v-col>
+          <v-col cols="12" md="8">
+            <div v-if="form.sendLater" data-cy="send_at" class="send-at-field">
+              <v-text-field hide-details="auto"
+                :model-value="toDateTimeLocal(form.sendAtDate)"
+                :disabled="!canEdit"
+                required
+                type="datetime-local"
+                :label="$t('campaigns.dateAndTime')"
                 variant="outlined"
                 density="comfortable"
-                :disabled="!canEdit"
-              >
-                <v-btn value="email">
-                  {{ $t('campaigns.channelEmail') }}
-                </v-btn>
-                <v-btn
-                  value="sms"
-                  :disabled="!smsChannelSelectable"
-                  :title="smsChannelDisabledHint"
-                >
-                  {{ $t('campaigns.channelSms') }}
-                </v-btn>
-                <v-btn
-                  v-for="channel in pluginChannelOptions"
-                  :key="channel.id"
-                  :value="channel.id"
-                >
-                  {{ channel.label }}
-                </v-btn>
-              </v-btn-toggle>
-              <p v-if="!smsChannelSelectable && !isPluginChannel" class="form-help mt-2 text-medium-emphasis">
-                {{ $t('campaigns.channelSmsConfigureHint') }}
-              </p>
-              <p v-else-if="campaignChannel === 'sms'" class="form-help mt-2">
-                {{ $t('campaigns.channelSmsHelp') }}
+                @update:model-value="onSendAtInput"
+              />
+              <p v-if="form.sendAtDate" class="form-help send-at-help">
+                {{ $utils.duration(Date(), form.sendAtDate) }}
               </p>
             </div>
+          </v-col>
+        </v-row>
 
-            <whatsapp-template-picker
-              v-if="usesWhatsAppTemplates"
-              v-model="form.channelFields"
-              :disabled="!canEdit"
+        <v-card v-if="form.resendDays || (canEdit && canTrackOpens && form.messenger === 'email'
+          && data.type !== 'optin' && (!form.nonOpenerSource || (sequenceDepth && sequenceDepth < 3)))" variant="outlined" class="mb-4">
+          <v-card-text>
+            <v-switch data-cy="auto-resend" :model-value="!!form.resendDays" :disabled="deliveryLocked"
+              label="Send automatic follow-ups" color="primary" inset hide-details
+              @update:model-value="form.resendDays = $event ? Math.max(3, Math.ceil(form.deliveryRules.gap / 24)) : 0" />
+            <template v-if="form.resendDays">
+              <v-radio-group v-model="form.deliveryRules.mode" :disabled="deliveryLocked || !!sequenceDepth"
+                label="Who should receive follow-ups?" hide-details class="mt-2" data-cy="follow-up-mode">
+                <v-radio label="Did not open" value="" />
+                <v-radio label="Opened the original but did not click" value="opened_no_click" />
+              </v-radio-group>
+              <p class="form-help my-3">
+                {{ form.deliveryRules.mode ? 'A click on any email stops follow-ups.' : 'An open or click on any email stops follow-ups.' }}
+                Each email reuses the previous message with a new subject. Only recipients of every earlier step remain eligible.
+              </p>
+              <v-combobox v-model="form.deliveryRules.stop" :items="subscriberTagOptions" clearable
+                :disabled="deliveryLocked" label="Stop follow-ups when this tag is added (optional)"
+                placeholder="Purchased or registered" variant="outlined" density="comfortable" hide-details class="mb-4"
+                data-cy="stop-tag" />
+              <div v-for="(step, i) in followUps" :key="i" class="mb-4">
+                <div class="d-flex align-center mb-2">
+                  <strong>Follow-up {{ sequenceDepth + i + 1 }}</strong>
+                  <v-spacer />
+                  <v-btn v-if="i && !deliveryLocked" variant="text" size="small"
+                    @click="form.deliveryRules.steps.splice(i - 1, 1)">Remove</v-btn>
+                </div>
+                <v-select :model-value="step.days" :items="resendDelays" :disabled="deliveryLocked"
+                  label="Wait after previous delivery finishes" variant="outlined" density="comfortable"
+                  @update:model-value="setFollowUp(i, 'days', $event)" />
+                <v-text-field :model-value="step.subject" :name="i ? 'follow_up_' + i : 'resend_subject'"
+                  label="Follow-up subject" :disabled="deliveryLocked" maxlength="5000"
+                  placeholder="Give readers a fresh reason to open" variant="outlined" hide-details="auto" required
+                  @update:model-value="setFollowUp(i, 'subject', $event)" />
+              </div>
+              <v-btn v-if="!deliveryLocked && sequenceDepth + followUps.length < 3" variant="outlined" prepend-icon="mdi-plus"
+                data-cy="add-follow-up" @click="form.deliveryRules.steps.push({ days: Math.max(3, Math.ceil(form.deliveryRules.gap / 24)), subject: '' })">
+                Add follow-up
+              </v-btn>
+              <v-sheet rounded="lg" color="surface-light" class="mt-4 pa-3" data-cy="sequence-preview">
+                <strong>Delivery sequence</strong>
+                <p v-if="form.deliveryRules.stop" class="mt-1">Skip follow-ups for anyone tagged {{ form.deliveryRules.stop }}.</p>
+                <p class="mt-1">{{ form.subject }}</p>
+                <p v-for="(step, i) in followUps" :key="i" class="mt-1">
+                  +{{ step.days }} {{ step.days === 1 ? 'day' : 'days' }} · {{ step.subject || 'Subject needed' }}
+                </p>
+              </v-sheet>
+              <p class="form-help mt-2">The next follow-up appears in Campaigns when delivery finishes. Unschedule it there to stop the sequence.</p>
+            </template>
+          </v-card-text>
+        </v-card>
+
+        <v-card variant="outlined" class="mb-4">
+          <v-card-text>
+            <v-switch
+              v-model="form.batching.enabled"
+              :disabled="!canEdit || form.testEnabled"
+              color="primary"
+              hide-details
+              inset
+              :label="$t('campaigns.batchingEnable')"
             />
-            <whatsapp-campaign-stats v-if="isWhatsApp && !isNew" :campaign-id="data.id" />
-
-            <schema-form
-              v-if="channelFieldDefs.length > 0"
-              v-model="form.channelFields"
-              :fields="channelFieldDefs"
-              :disabled="!canEdit"
-              data-cy="channel-fields"
-            />
-
-            <v-text-field hide-details="auto"
-              v-if="!isSmsChannel"
-              v-model="form.preheader"
-              label="Preheader"
-              maxlength="200"
-              name="preheader"
-              :disabled="!canEdit"
-              placeholder="Optional inbox preview text"
-              type="text"
-              variant="outlined"
-              density="comfortable"
-              class="mb-4"
-            />
-
-            <v-combobox hide-details="auto"
-              v-if="!isSmsChannel"
-              v-model="form.fromEmail"
-              :items="availableFromAddresses"
-              :label="$t('campaigns.fromAddress')"
-              maxlength="200"
-              name="from_email"
-              :disabled="!canEdit"
-              :placeholder="$t('campaigns.fromAddressPlaceholder')"
-              required
-              menu-icon="mdi-chevron-down"
-              :hide-no-data="false"
-              :menu-props="{ maxHeight: 280 }"
-              variant="outlined"
-              density="comfortable"
-              class="mb-4"
-            />
-
-            <v-alert v-if="senderWarning" type="warning" variant="tonal" density="compact" class="mb-4">
-              {{ $t(senderWarning) }}
-            </v-alert>
-
-            <v-text-field hide-details="auto"
-              v-if="isSmsChannel && !isPluginChannel"
-              v-model="form.fromEmail"
-              :label="$t('campaigns.fromPhone')"
-              :hint="$t('campaigns.fromPhoneHelp')"
-              persistent-hint
-              maxlength="32"
-              name="from_phone"
-              :disabled="!canEdit"
-              :placeholder="$t('campaigns.fromPhonePlaceholder')"
-              type="tel"
-              variant="outlined"
-              density="comfortable"
-              class="mb-4"
-            />
-
-            <v-divider class="my-6" />
-            <h2 class="text-subtitle-1 font-weight-semibold mb-4">{{ $t('globals.terms.subscribers') }}</h2>
-            <v-select hide-details="auto"
-              :model-value="selectedListIds"
-              :items="availableLists"
-              :label="$t('globals.terms.lists')"
-              :disabled="!canEdit"
-              multiple
-              chips
-              closable-chips
-              item-title="name"
-              item-value="listValue"
-              variant="outlined"
-              class="mb-4"
-              @update:model-value="onListsChange"
-            />
-            <p v-if="isEditing" class="form-help mb-4">
-              Estimated sends: <strong>{{ estimatedSends }}</strong>
-              <span class="text-caption">(updates when you save)</span>
-            </p>
-
-            <v-row>
-              <v-col cols="12" md="6">
-                <v-select hide-details="auto"
-                  v-model="form.messenger"
-                  :items="displayedMessengers.map(value => ({ value, title: value === 'email' ? $t('campaigns.channelEmail') : value === 'sms' ? $t('campaigns.channelSms') : value }))"
-                  item-title="title"
-                  item-value="value"
-                  :label="$tc('globals.terms.messenger')"
-                  name="messenger"
-                  :disabled="!canEdit || isMessengerFieldLocked"
-                  required
-                  variant="outlined"
-                  class="mb-4"
-                />
-              </v-col>
-              <v-col cols="12" md="6">
-                <v-select hide-details="auto"
-                  v-model="form.content.contentType"
-                  :items="contentTypeOptions"
-                  :label="$t('campaigns.format')"
-                  item-title="title"
-                  item-value="value"
-                  :disabled="!canEdit || isEditing || isSmsChannel"
-                  name="format"
-                  variant="outlined"
-                  class="mb-4"
-                />
-              </v-col>
-            </v-row>
-
-            <v-combobox hide-details="auto"
-              v-model="form.tags"
-              :items="campaignTagOptions"
-              :aria-label="$t('globals.terms.tags')"
-              :label="$t('globals.terms.tags')"
-              :disabled="!canEdit"
-              :placeholder="$t('globals.terms.tags')"
-              multiple
-              chips
-              closable-chips
-              variant="outlined"
-              density="comfortable"
-              class="mb-2"
-            />
-            <p class="form-help mb-4">
-              Campaign labels for organization and reporting. These are stored separately from subscriber tags (include/exclude below).
-            </p>
-
-            <v-combobox hide-details="auto"
-              v-model="form.includeTags"
-              :items="subscriberTagOptions"
-              aria-label="Include subscriber tags"
-              label="Include subscriber tags"
-              :disabled="!canEdit"
-              placeholder="vip, early-access"
-              multiple
-              chips
-              closable-chips
-              variant="outlined"
-              density="comfortable"
-              class="mb-2"
-            />
-            <p class="form-help mb-4">Only subscribers with at least one of these tags will receive the campaign.</p>
-
-            <v-combobox hide-details="auto"
-              v-model="form.excludeTags"
-              :items="subscriberTagOptions"
-              aria-label="Exclude subscriber tags"
-              label="Exclude subscriber tags"
-              :disabled="!canEdit"
-              placeholder="internal, do-not-contact"
-              multiple
-              chips
-              closable-chips
-              variant="outlined"
-              density="comfortable"
-              class="mb-2"
-            />
-            <p class="form-help mb-4">Subscribers with any of these tags will be skipped.</p>
-
-            <v-divider class="my-6" />
-
-            <v-row class="align-start">
+            <p class="form-help mb-3">{{ $t('campaigns.batchingHelp') }}</p>
+            <v-row v-if="form.batching.enabled">
               <v-col cols="12" md="4">
-                <div data-cy="btn-send-later">
-                  <v-checkbox
-                    v-model="form.sendLater"
-                    :disabled="!canEdit"
-                    :label="$t('campaigns.sendLater')"
-                    hide-details
-                    density="comfortable"
-                  />
-                </div>
+                <v-text-field hide-details="auto"
+                  v-model.number="form.batching.batchSize"
+                  :disabled="!canEdit"
+                  type="number"
+                  min="1"
+                  :label="$t('campaigns.batchSize')"
+                  variant="outlined"
+                />
               </v-col>
-              <v-col cols="12" md="8">
-                <div v-if="form.sendLater" data-cy="send_at" class="send-at-field">
-                  <v-text-field hide-details="auto"
-                    :model-value="toDateTimeLocal(form.sendAtDate)"
-                    :disabled="!canEdit"
-                    required
-                    type="datetime-local"
-                    :label="$t('campaigns.dateAndTime')"
-                    variant="outlined"
-                    density="comfortable"
-                    @update:model-value="onSendAtInput"
-                  />
-                  <p v-if="form.sendAtDate" class="form-help send-at-help">
-                    {{ $utils.duration(Date(), form.sendAtDate) }}
-                  </p>
+              <v-col cols="12" md="4">
+                <v-text-field hide-details="auto"
+                  v-model.number="form.batching.repeatValue"
+                  :disabled="!canEdit"
+                  type="number"
+                  min="1"
+                  :label="$t('campaigns.batchRepeatValue')"
+                  variant="outlined"
+                />
+              </v-col>
+              <v-col cols="12" md="4">
+                <v-select hide-details="auto"
+                  v-model="form.batching.repeatUnit"
+                  :disabled="!canEdit"
+                  :items="batchRepeatUnits"
+                  :label="$t('campaigns.batchRepeatUnit')"
+                  variant="outlined"
+                />
+              </v-col>
+            </v-row>
+            <v-row v-if="form.batching.enabled">
+              <v-col cols="12">
+                <div class="text-body-2 mb-2">{{ $t('campaigns.batchDays') }}</div>
+                <div class="d-flex flex-wrap ga-2">
+                  <v-btn
+                    v-for="day in batchDayOptions"
+                    :key="day.value"
+                    :variant="form.batching.days.includes(day.value) ? 'flat' : 'outlined'"
+                    :color="form.batching.days.includes(day.value) ? 'primary' : undefined"
+                    size="small"
+                    @click="toggleBatchDay(day.value)"
+                  >
+                    {{ day.label }}
+                  </v-btn>
                 </div>
               </v-col>
             </v-row>
-
-            <v-card variant="outlined" class="mb-4">
-              <v-card-text>
-                <v-switch
-                  v-model="form.batching.enabled"
+            <v-row v-if="form.batching.enabled" class="mt-2">
+              <v-col cols="12" md="6">
+                <v-text-field hide-details="auto"
+                  v-model="form.batching.startTime"
                   :disabled="!canEdit"
-                  color="primary"
-                  hide-details
-                  inset
-                  :label="$t('campaigns.batchingEnable')"
+                  type="time"
+                  :label="$t('campaigns.batchStartTime')"
+                  variant="outlined"
                 />
-                <p class="form-help mb-3">{{ $t('campaigns.batchingHelp') }}</p>
-                <v-row v-if="form.batching.enabled">
-                  <v-col cols="12" md="4">
-                    <v-text-field hide-details="auto"
-                      v-model.number="form.batching.batchSize"
-                      :disabled="!canEdit"
-                      type="number"
-                      min="1"
-                      :label="$t('campaigns.batchSize')"
-                      variant="outlined"
-                    />
-                  </v-col>
-                  <v-col cols="12" md="4">
-                    <v-text-field hide-details="auto"
-                      v-model.number="form.batching.repeatValue"
-                      :disabled="!canEdit"
-                      type="number"
-                      min="1"
-                      :label="$t('campaigns.batchRepeatValue')"
-                      variant="outlined"
-                    />
-                  </v-col>
-                  <v-col cols="12" md="4">
-                    <v-select hide-details="auto"
-                      v-model="form.batching.repeatUnit"
-                      :disabled="!canEdit"
-                      :items="batchRepeatUnits"
-                      :label="$t('campaigns.batchRepeatUnit')"
-                      variant="outlined"
-                    />
-                  </v-col>
-                </v-row>
-                <v-row v-if="form.batching.enabled">
-                  <v-col cols="12">
-                    <div class="text-body-2 mb-2">{{ $t('campaigns.batchDays') }}</div>
-                    <div class="d-flex flex-wrap ga-2">
-                      <v-btn
-                        v-for="day in batchDayOptions"
-                        :key="day.value"
-                        :variant="form.batching.days.includes(day.value) ? 'flat' : 'outlined'"
-                        :color="form.batching.days.includes(day.value) ? 'primary' : undefined"
-                        size="small"
-                        @click="toggleBatchDay(day.value)"
-                      >
-                        {{ day.label }}
-                      </v-btn>
-                    </div>
-                  </v-col>
-                </v-row>
-                <v-row v-if="form.batching.enabled" class="mt-2">
-                  <v-col cols="12" md="6">
-                    <v-text-field hide-details="auto"
-                      v-model="form.batching.startTime"
-                      :disabled="!canEdit"
-                      type="time"
-                      :label="$t('campaigns.batchStartTime')"
-                      variant="outlined"
-                    />
-                  </v-col>
-                  <v-col cols="12" md="6">
-                    <v-text-field hide-details="auto"
-                      v-model="form.batching.endTime"
-                      :disabled="!canEdit"
-                      type="time"
-                      :label="$t('campaigns.batchEndTime')"
-                      variant="outlined"
-                    />
-                  </v-col>
-                </v-row>
-              </v-card-text>
-            </v-card>
+              </v-col>
+              <v-col cols="12" md="6">
+                <v-text-field hide-details="auto"
+                  v-model="form.batching.endTime"
+                  :disabled="!canEdit"
+                  type="time"
+                  :label="$t('campaigns.batchEndTime')"
+                  variant="outlined"
+                />
+              </v-col>
+            </v-row>
+          </v-card-text>
+        </v-card>
 
-            <div v-if="!isSmsChannel" class="d-flex justify-end">
-              <v-btn
-                variant="text"
-                prepend-icon="mdi-plus"
-                data-cy="btn-headers"
-                @click="onShowHeaders"
-              >
-                {{ $t('settings.smtp.setCustomHeaders') }}
-              </v-btn>
-            </div>
+        <v-alert v-if="canEdit && reviewIssue" variant="tonal" type="warning" data-cy="review-warning">{{ reviewIssue }}</v-alert>
+      </section>
+    </v-form>
 
-            <div v-if="!isSmsChannel && (form.headersStr !== '[]' || isHeadersVisible)">
-              <v-textarea hide-details="auto"
-                v-model="form.headersStr"
-                name="headers"
-                variant="outlined"
-                auto-grow
-                rows="4"
-                placeholder="[{&quot;X-Custom&quot;: &quot;value&quot;}, {&quot;X-Custom2&quot;: &quot;value&quot;}]"
-                :disabled="!canEdit"
-              />
-              <p class="form-help">{{ $t('campaigns.customHeadersHelp') }}</p>
-            </div>
-
-            <v-divider class="my-6" />
-
-            <div v-if="isNew">
-              <v-btn
-                type="submit"
-                color="primary"
-                :disabled="loading.campaigns"
-                :loading="loading.campaigns"
-                data-cy="btn-continue"
-              >
-                {{ $t('campaigns.continue') }}
-              </v-btn>
-            </div>
-
-            <plugin-slot name="campaign.form.after" :context="{ campaign: form, messenger: form.messenger }" />
-          </v-form>
-        </v-col>
-
-        <v-col v-if="canSend && !isNew" cols="12" lg="4">
-          <v-card variant="outlined">
-            <v-card-title class="text-subtitle-1">
-              {{ $t('campaigns.sendTest') }}
-            </v-card-title>
-            <v-card-text>
-              <v-textarea hide-details="auto"
-                v-model="testEmailsInput"
-                :aria-label="$t('campaigns.testEmails')"
-                :placeholder="testRecipientHelp"
-                rows="3"
-                auto-grow
-                variant="outlined"
-              />
-              <p class="form-help">
-                {{ isSmsChannel ? testRecipientHelp : $t('campaigns.sendTestHelp') }}
-              </p>
-              <v-btn
-                type="button"
-                color="primary"
-                :disabled="loading.campaigns"
-                :loading="loading.campaigns"
-                class="mt-4"
-                @click="onSubmit('test')"
-              >
-                <v-icon start :icon="isSmsChannel ? 'mdi-message-text-outline' : 'mdi-email-outline'" />
-                <span>{{ $t('campaigns.send') }}</span>
-              </v-btn>
-            </v-card-text>
-          </v-card>
-        </v-col>
-      </v-row>
-    </section>
+    <campaign-recipients v-if="recipientsOpen && canPreviewRecipients" :audience="audienceRequest" :fatigue="fatigueOnly"
+      @close="recipientsOpen = false; fatigueOnly = false; refreshAudience()" />
+    <v-dialog v-model="testDialog" max-width="520">
+      <v-card>
+        <v-card-title class="text-subtitle-1 d-flex align-center">
+          {{ $t('campaigns.sendTest') }}
+          <v-spacer />
+          <v-btn variant="text" icon="mdi-close" aria-label="Close" @click="testDialog = false" />
+        </v-card-title>
+        <v-card-text>
+          <v-radio-group v-if="form.testEnabled" v-model="testVariant" label="Subject to preview">
+            <v-radio :label="'A · ' + form.subject" value="A" />
+            <v-radio :label="'B · ' + form.subjectB" value="B" />
+          </v-radio-group>
+          <v-textarea hide-details="auto"
+            v-model="testEmailsInput"
+            :aria-label="$t('campaigns.testEmails')"
+            :placeholder="testRecipientHelp"
+            rows="3"
+            auto-grow
+            variant="outlined"
+          />
+          <p class="form-help">
+            {{ isSmsChannel ? testRecipientHelp : $t('campaigns.sendTestHelp') }}
+          </p>
+          <v-btn
+            type="button"
+            color="primary"
+            :disabled="loading.campaigns || saving || !form.testEmails.length"
+            :loading="loading.campaigns"
+            class="mt-4"
+            @click="onSubmit('test')"
+          >
+            <v-icon start :icon="isSmsChannel ? 'mdi-message-text-outline' : 'mdi-email-outline'" />
+            <span>{{ $t('campaigns.sendTest') }}</span>
+          </v-btn>
+        </v-card-text>
+      </v-card>
+    </v-dialog>
 
     <section v-show="activeTab === 'content'">
       <editor
@@ -679,6 +805,45 @@
       </div>
     </section>
 
+    <div v-if="stepIndex >= 0" class="campaign-navigation d-flex flex-wrap align-center ga-3">
+      <v-btn v-if="stepIndex > 0" variant="text" @click="onTab(steps[stepIndex - 1].id)">{{ $t('globals.buttons.back') }}</v-btn>
+      <v-spacer />
+      <v-btn v-if="nextStep" color="primary" variant="flat" data-cy="btn-continue"
+        :loading="saving" :disabled="loading.campaigns" @click="advanceStep">{{ nextStep }}</v-btn>
+      <template v-else-if="activeTab === 'review'">
+        <v-btn v-if="canEdit && !canStart && !canSchedule" color="primary" :disabled="saving || loading.campaigns"
+          @click="onSubmit('update')">{{ $t('globals.buttons.saveChanges') }}</v-btn>
+        <v-btn
+          v-if="canStart"
+          variant="flat"
+          type="button"
+          color="primary"
+          class="action-btn"
+          :disabled="loading.campaigns || !!reviewIssue || estimating || saving"
+          :loading="loading.campaigns"
+          data-cy="btn-start"
+          @click="startCampaign"
+        >
+          <v-icon start icon="mdi-rocket-launch-outline" />
+          <span>{{ $t('campaigns.start') }}</span>
+        </v-btn>
+        <v-btn
+          v-if="canSchedule"
+          variant="flat"
+          type="button"
+          color="primary"
+          class="action-btn"
+          :disabled="loading.campaigns || !!reviewIssue || estimating || saving"
+          :loading="loading.campaigns"
+          data-cy="btn-schedule"
+          @click="startCampaign"
+        >
+          <v-icon start icon="mdi-clock-start" />
+          <span>{{ $t('campaigns.schedule') }}</span>
+        </v-btn>
+      </template>
+    </div>
+
     <section v-show="activeTab === 'attribs'">
       <v-textarea hide-details="auto"
         v-model="form.attribsStr"
@@ -725,7 +890,7 @@
             v-if="!canEdit && canArchive"
             type="button"
             color="primary"
-            :disabled="loading.campaigns"
+            :disabled="loading.campaigns || saving"
             :loading="loading.campaigns"
             data-cy="btn-save"
             @click="onUpdateCampaignArchive"
@@ -836,6 +1001,15 @@ import htmlToPlainText from 'textversionjs';
 import { defineAsyncComponent } from 'vue';
 import { mapState } from 'vuex';
 
+import { campaignWarnings } from '../api/campaignChecks.mjs';
+import SubjectResults from '../components/SubjectResults.vue';
+import ActivityFilters from '../components/ActivityFilters.vue';
+import { activitiesFor, conditions, describeActivity, normalizeActivityRules } from '../api/activityRules.mjs';
+import SmartSchedule from '../components/SmartSchedule.vue';
+import CampaignApproval from '../components/CampaignApproval.vue';
+import CampaignMessages from '../components/CampaignMessages.vue';
+import AudienceSegments from '../components/AudienceSegments.vue';
+import CampaignRecipients from '../components/CampaignRecipients.vue';
 import CampaignPreview from '../components/CampaignPreview.vue';
 import CopyText from '../components/CopyText.vue';
 import Editor from '../components/Editor.vue';
@@ -865,6 +1039,13 @@ export default {
     Media,
     CopyText,
     CampaignPreview,
+    SubjectResults,
+    ActivityFilters,
+    SmartSchedule,
+    CampaignApproval,
+    CampaignMessages,
+    AudienceSegments,
+    CampaignRecipients,
   },
 
   data() {
@@ -878,6 +1059,7 @@ export default {
         grapes_mjml: 'GrapesJS (MJML)',
       }),
 
+      messageRevision: 0,
       isNew: false,
       isEditing: false,
       isHeadersVisible: false,
@@ -885,11 +1067,25 @@ export default {
       isAttachModalOpen: false,
       isPreviewingArchive: false,
       activeTab: 'campaign',
+      testDialog: false,
+      testVariant: 'A',
+      fatigueOnly: false,
+      recipientsOpen: false,
+      saving: false,
+      savedState: null,
+      createdDraft: false,
 
       data: {},
 
       // IDs from ?list_id query param.
       selListIDs: [],
+      sourceOptions: [],
+      estimating: false,
+      audienceCount: 0,
+      checks: null,
+      estimateTimer: null,
+      estimateSeq: 0,
+      resendDelays: Array.from({ length: 30 }, (_, i) => ({ value: i + 1, title: i ? `${i + 1} days` : '1 day' })),
 
       // Binds form input values.
       form: {
@@ -906,6 +1102,15 @@ export default {
         messenger: 'email',
         lists: [],
         tags: [],
+        deliveryRules: { gap: 0, stop: '', mode: '', steps: [], prior: [] },
+        resendDays: 0,
+        testEnabled: false,
+        subjectSettings: { percent: 10, hours: 24, metric: 'opens' },
+        subjectB: '',
+        resendSubject: '',
+        nonOpenerSource: '',
+        engagement: '',
+        activityRules: normalizeActivityRules(),
         includeTags: [],
         excludeTags: [],
         sendAt: null,
@@ -976,6 +1181,7 @@ export default {
       const subscriberTags = this.normalizeTagsArray([
         ...(this.form.includeTags || []),
         ...(this.form.excludeTags || []),
+        this.deliveryPayload.stop,
       ]);
       const campaignTags = this.normalizeTagsArray(this.form.tags || []);
 
@@ -1155,14 +1361,79 @@ export default {
 
     isUnsaved() {
       if (this.isNew) {
-        return Boolean(this.form.name?.trim() || this.form.subject?.trim() || this.form.content.body?.trim());
+        return !this.createdDraft && Boolean(this.form.name?.trim() || this.form.subject?.trim() || this.selectedListIds.length);
       }
-      return this.data.body !== this.form.content.body
-        || this.data.contentType !== this.form.content.contentType;
+      return this.canEdit && this.savedState !== null && this.savedState !== this.editState;
+    },
+
+    async advanceStep() {
+      if (!this.nextStep || this.saving) return;
+      const target = this.steps[this.stepIndex + 1].id;
+      if (this.isNew && this.activeTab === 'audience') {
+        if (this.detailsIssue) {
+          this.onTab('campaign');
+          this.$utils.toast(this.detailsIssue, 'is-danger');
+          return;
+        }
+        if (!this.selectedListIds.length) {
+          this.$utils.toast('Choose at least one list.', 'is-danger');
+          return;
+        }
+        await this.onSubmit('create');
+        return;
+      }
+      if (this.isNew && this.detailsIssue) {
+        this.$utils.toast(this.detailsIssue, 'is-danger');
+        return;
+      }
+      if (this.activeTab === 'content') {
+        this.syncEditorBeforeSubmit();
+        await this.$nextTick();
+      }
+      if (this.data.status === 'draft' && this.isUnsaved() && !this.detailsIssue && this.selectedListIds.length) {
+        if (!await this.onSubmit('autosave')) return;
+      }
+      this.onTab(target);
+    },
+
+    refreshAudience(request = this.estimateRequest) {
+      this.checks = null;
+      clearTimeout(this.estimateTimer);
+      const seq = ++this.estimateSeq;
+      this.estimating = !!request;
+      this.audienceCount = request ? null : 0;
+      if (!request) return;
+      this.estimateTimer = setTimeout(async () => {
+        try {
+          const result = await this.$api.estimateCampaignAudience(request);
+          if (seq === this.estimateSeq) {
+            this.audienceCount = result.count;
+            this.checks = result.checks || null;
+          }
+        } catch {
+          // The API interceptor displays the error. Never reuse an old count.
+        } finally {
+          if (seq === this.estimateSeq) this.estimating = false;
+        }
+      }, 300);
+    },
+
+    setFollowUp(i, key, value) {
+      if (i) this.form.deliveryRules.steps[i - 1][key] = value;
+      else if (key === 'days') this.form.resendDays = value;
+      else this.form.resendSubject = value;
+    },
+
+    fixWarning(step, index) {
+      if (step === 'review') {
+        this.$el.querySelector(index ? `input[name=follow_up_${index}]` : 'input[name=resend_subject]')?.focus();
+      } else this.onTab(step);
     },
 
     onTab(tab) {
+      if (this.activeTab === 'content') this.syncEditorBeforeSubmit();
       this.activeTab = tab;
+      this.$el.querySelector('.campaign-header')?.scrollIntoView({ block: 'start' });
 
       if (tab === 'content') {
         this.$nextTick(() => {
@@ -1170,13 +1441,12 @@ export default {
         });
       }
 
-      // this.$router.replace({ hash: `#${tab}` });
-      window.history.replaceState({}, '', `#${tab}`);
+      window.history.replaceState(window.history.state, '', `#${tab}`);
     },
 
     syncActiveTabWithRouteHash() {
       const requestedTab = String(this.$route.hash || '').replace('#', '');
-      const validTabs = ['campaign', 'content', 'attribs', 'archive'];
+      const validTabs = ['campaign', 'audience', 'content', 'review', 'attribs', 'archive'];
 
       if (!validTabs.includes(requestedTab)) {
         return;
@@ -1195,6 +1465,30 @@ export default {
     },
 
     async onSubmit(typ) {
+      if (this.saving) return false;
+      const delivery = typ === 'running' || typ === 'scheduled';
+      const resume = delivery && this.data.approvalRequired && this.data.status === 'paused';
+      if (typ !== 'test' && !this.canEdit && !resume) return false;
+      if (typ === 'update' && this.data.reviewState && !this.isUnsaved()) return true;
+      if (this.form.testEnabled && this.detailsIssue) {
+        this.$utils.toast(this.detailsIssue, 'is-danger');
+        return false;
+      }
+      this.saving = true;
+      try {
+        // Send the saved, reviewed version without creating a new revision.
+        if (delivery && this.data.reviewState && !this.isUnsaved()) {
+          if (this.reviewIssue || this.estimating || (typ === 'running' ? !this.canStart : !this.canSchedule)) return false;
+          await this.$api.changeCampaignStatus(this.data.id, typ);
+          return this.$router.push({ name: 'campaigns' });
+        }
+        return await this.submitForm(typ);
+      } finally {
+        this.saving = false;
+      }
+    },
+
+    async submitForm(typ) {
       this.syncEditorBeforeSubmit();
       this.form.tags = this.normalizeTagsArray(this.form.tags);
       this.form.includeTags = this.normalizeTagsArray(this.form.includeTags);
@@ -1258,16 +1552,31 @@ export default {
       this.form.attribs = attribs;
 
       switch (typ) {
+        case 'scheduled':
+        case 'running':
+          if (typ === 'scheduled' ? !this.canSchedule : !this.canStart) return;
+          if (this.reviewIssue || this.estimating || !await this.updateCampaign()) return;
+          await this.$api.changeCampaignStatus(this.data.id, typ);
+          this.$router.push({ name: 'campaigns' });
+          break;
         case 'create':
-          this.createCampaign();
-          break;
+          return this.createCampaign();
         case 'test':
-          if (this.canSend) this.sendTest();
-          break;
+          if (this.canSend) return this.sendTest();
+          return false;
         default:
-          this.updateCampaign();
-          break;
+          return this.updateCampaign(typ === 'autosave');
       }
+    },
+
+    applySegment(rules, sources) {
+      this.onListsChange(rules.listRecordIds);
+      this.form.includeTags = [...(rules.includeTags || [])];
+      this.form.excludeTags = [...(rules.excludeTags || [])];
+      this.form.nonOpenerSource = rules.nonOpenerSource || '';
+      this.form.activityRules = normalizeActivityRules(rules.activityRules);
+      this.form.engagement = rules.engagement || '';
+      this.sourceOptions = sources || [];
     },
 
     getCampaign(id) {
@@ -1279,6 +1588,12 @@ export default {
         const nextForm = {
           ...this.form,
           ...data,
+          deliveryRules: { gap: data.deliveryRules?.gap || 0, stop: data.deliveryRules?.stop || '', mode: data.deliveryRules?.mode || '',
+            steps: (data.deliveryRules?.steps || []).map(step => ({ ...step })), prior: data.deliveryRules?.prior || [] },
+          testEnabled: !!data.subjectB,
+          subjectSettings: { percent: data.subjectSettings?.percent || 10, hours: data.subjectSettings?.hours || 24,
+            metric: data.subjectSettings?.metric || 'opens' },
+          activityRules: normalizeActivityRules(data.activityRules),
           fromEmail: data.fromEmail || this.form.fromEmail || this.serverConfig.from_email,
           archiveSlug: data.archiveSlug || '',
           headersStr: JSON.stringify(data.headers, null, 4),
@@ -1297,7 +1612,7 @@ export default {
             templateId: data.templateId,
           },
         };
-        nextForm.media = nextForm.media.map((f) => {
+        nextForm.media = (nextForm.media || []).map((f) => {
           if (!f.id) {
             return { ...f, filename: `❌ ${f.filename}` };
           }
@@ -1310,6 +1625,7 @@ export default {
         this.data = data;
         this.syncCampaignChannelFromMessenger();
         this.$nextTick(() => {
+          this.savedState = this.editState;
           this.isHydratingCampaignForm = false;
         });
       });
@@ -1324,12 +1640,18 @@ export default {
         id: this.data.id,
         record_id: this.data.id,
         name: this.form.name,
-        subject: this.form.subject,
+        subject: this.form.testEnabled && this.testVariant === 'B' ? this.form.subjectB : this.form.subject,
         from_email: this.form.fromEmail,
         messenger: this.form.messenger,
         type: 'regular',
         headers: this.form.headers,
         tags: this.form.tags,
+        delivery_rules: this.deliveryPayload,
+        resend_days: this.form.resendDays || 0,
+        resend_subject: this.form.resendDays ? this.form.resendSubject : '',
+        activity_rules: this.form.activityRules,
+        engagement: this.form.engagement || '',
+        non_opener_source: this.form.nonOpenerSource || '',
         include_tags: this.form.includeTags,
         exclude_tags: this.form.excludeTags,
         template_id: this.form.content.templateId,
@@ -1341,17 +1663,35 @@ export default {
         media_record_ids: this.form.media.map((m) => m.id).filter((id) => typeof id === 'string' && id.length > 0),
       };
 
-      this.$api.testCampaign(data).then(() => {
+      return this.$api.testCampaign(data).then(() => {
+        this.testDialog = false;
         this.$utils.toast(this.$t('campaigns.testSent'));
       });
-      return false;
+    },
+
+    applyMessage(message) {
+      this.form.subject = message.subject;
+      this.form.preheader = message.preheader;
+      this.form.altbody = message.altbody || null;
+      this.form.content = {
+        body: message.body, contentType: message.contentType,
+        templateId: message.templateId || null, bodySource: message.bodySource || null,
+      };
+      this.messageRevision += 1;
+      this.checks = null;
+      this.$utils.toast('Message loaded. Review your changes before saving.');
     },
 
     createCampaign() {
       const data = {
         archiveSlug: this.form.subject,
+        body: this.form.content.body,
+        body_source: this.form.content.bodySource,
+        altbody: this.form.content.contentType !== 'plain' ? this.form.altbody : null,
         name: this.form.name,
         subject: this.form.subject,
+        subject_b: this.form.testEnabled ? this.form.subjectB.trim() : '',
+        subject_settings: this.form.testEnabled ? this.form.subjectSettings : undefined,
         list_record_ids: this.form.lists
           .map((l) => l.id)
           .filter((id) => typeof id === 'string' && id.length > 0),
@@ -1361,6 +1701,12 @@ export default {
         messenger: this.form.messenger,
         type: 'regular',
         tags: this.form.tags,
+        delivery_rules: this.deliveryPayload,
+        resend_days: this.form.resendDays || 0,
+        resend_subject: this.form.resendDays ? this.form.resendSubject : '',
+        activity_rules: this.form.activityRules,
+        engagement: this.form.engagement || '',
+        non_opener_source: this.form.nonOpenerSource || '',
         include_tags: this.form.includeTags,
         exclude_tags: this.form.excludeTags,
         send_at: this.form.sendLater ? this.form.sendAtDate : null,
@@ -1379,17 +1725,20 @@ export default {
         media_record_ids: this.form.media.map((m) => m.id).filter((id) => typeof id === 'string' && id.length > 0),
       };
 
-      this.$api.createCampaign(data).then((d) => {
-        this.$router.push({ name: 'campaign', hash: '#content', params: { id: d.id } });
+      return this.$api.createCampaign(data).then((d) => {
+        this.createdDraft = true;
+        return this.$router.push({ name: 'campaign', hash: this.hidesContentTab ? '#review' : '#content', params: { id: d.id } });
       });
-      return false;
     },
 
-    async updateCampaign(typ) {
+    async updateCampaign(automatic = false) {
+      const submitted = this.editState;
       const data = {
         archive_slug: this.form.archiveSlug,
         name: this.form.name,
         subject: this.form.subject,
+        subject_b: this.form.testEnabled ? this.form.subjectB.trim() : '',
+        subject_settings: this.form.testEnabled ? this.form.subjectSettings : undefined,
         list_record_ids: this.form.lists
           .map((l) => l.id)
           .filter((id) => typeof id === 'string' && id.length > 0),
@@ -1397,6 +1746,12 @@ export default {
         messenger: this.form.messenger,
         type: 'regular',
         tags: this.form.tags,
+        delivery_rules: this.deliveryPayload,
+        resend_days: this.form.resendDays || 0,
+        resend_subject: this.form.resendDays ? this.form.resendSubject : '',
+        activity_rules: this.form.activityRules,
+        engagement: this.form.engagement || '',
+        non_opener_source: this.form.nonOpenerSource || '',
         include_tags: this.form.includeTags,
         exclude_tags: this.form.excludeTags,
         send_at: this.form.sendLater ? this.form.sendAtDate : null,
@@ -1423,30 +1778,23 @@ export default {
         media_record_ids: this.form.media.map((m) => m.id).filter((id) => typeof id === 'string' && id.length > 0),
       };
 
-      let typMsg = 'globals.messages.updated';
-      if (typ === 'start') {
-        typMsg = 'campaigns.started';
+      const d = await this.$api.updateCampaign(this.data.id, data);
+      // Keep edits made while the network request was in flight.
+      if (this.editState !== submitted) {
+        this.savedState = submitted;
+        this.$utils.toast('New edits are still unsaved. Review them before continuing.', 'is-warning');
+        return false;
       }
-
-      if (!this.form.sendAtDate) {
-        this.form.sendLater = false;
-      }
-
-      // This promise is used by startCampaign to first save before starting.
-      return new Promise((resolve) => {
-        this.$api.updateCampaign(this.data.id, data).then((d) => {
-          const batching = this.getBatching(d.attribs);
-          const userAttribs = this.stripSystemAttribs(d.attribs);
-          this.data = d;
-          this.form.embedImages = d.attribs?.embed_images === true;
-          this.form.archiveSlug = d.archiveSlug;
-          this.form.attribsStr = JSON.stringify(userAttribs, null, 4);
-          this.form.batching = batching;
-
-          this.$utils.toast(this.$t(typMsg, { name: d.name }));
-          resolve();
-        });
-      });
+      const userAttribs = this.stripSystemAttribs(d.attribs);
+      this.data = d;
+      this.form.embedImages = d.attribs?.embed_images === true;
+      this.form.archiveSlug = d.archiveSlug;
+      this.form.attribsStr = JSON.stringify(userAttribs, null, 4);
+      this.form.batching = this.getBatching(d.attribs);
+      await this.$nextTick();
+      this.savedState = this.editState;
+      if (!automatic) this.$utils.toast(this.$t('globals.messages.updated', { name: d.name }));
+      return true;
     },
 
     onUpdateCampaignArchive() {
@@ -1466,33 +1814,25 @@ export default {
       });
     },
 
-    // Starts or schedule a campaign.
+    // Save the reviewed settings before starting or scheduling delivery.
     startCampaign() {
       if (!this.canStart && !this.canSchedule) {
         return;
       }
 
+      const status = this.canSchedule ? 'scheduled' : 'running';
       this.$utils.confirm(
-        null,
-        () => {
-          this.syncEditorBeforeSubmit();
-          // First save the campaign.
-          this.updateCampaign().then(() => {
-            // Then start/schedule it.
-            let status = '';
-            if (this.canStart) {
-              status = 'running';
-            } else if (this.canSchedule) {
-              status = 'scheduled';
-            } else {
-              return;
-            }
-
-            this.$api.changeCampaignStatus(this.data.id, status).then(() => {
-              this.$router.push({ name: 'campaigns' });
-            });
-          });
-        },
+        [
+          this.canSchedule ? 'Schedule this campaign?' : 'Start sending this campaign?',
+          this.audienceCount !== null ? `Estimated recipients: ${this.$utils.formatNumber(this.audienceCount)}.` : '',
+          ...describeActivity(this.form, this.sourceOptions),
+          this.testSummary,
+          this.estimateRequest?.review && !this.checks ? 'Pre-send checks are incomplete.' : '',
+          this.warnings.length ? `Pre-send warnings still open (${this.warnings.length}).` : '',
+          this.followUps.length ? `Up to ${this.followUps.length} follow-up${this.followUps.length === 1 ? '' : 's'} for ${this.form.deliveryRules.mode ? 'readers who opened without clicking' : 'non-openers'}.` : '',
+          this.form.deliveryRules.gap ? `Minimum time between emails is ${this.form.deliveryRules.gap} hours.` : '',
+        ].filter(Boolean).join(' '),
+        () => this.onSubmit(status),
       );
     },
 
@@ -1527,6 +1867,152 @@ export default {
   computed: {
     ...mapState(['serverConfig', 'loading', 'lists', 'templates']),
 
+    steps() {
+      const steps = [{ id: 'campaign', label: 'Details' }, { id: 'audience', label: 'Audience' }];
+      if (!this.hidesContentTab) steps.push({ id: 'content', label: this.$t('campaigns.content') });
+      steps.push({ id: 'review', label: this.canSend && this.canEdit ? 'Review & send' : 'Review' });
+      return steps;
+    },
+
+    stepIndex() {
+      return this.steps.findIndex((step) => step.id === this.activeTab);
+    },
+
+    nextStep() {
+      const next = this.steps[this.stepIndex + 1];
+      if (!next || this.stepIndex < 0) return '';
+      if (this.isNew && this.activeTab === 'audience') return 'Create draft & continue';
+      if (this.data.status === 'draft' && this.isUnsaved()) return 'Save & continue';
+      return `Continue to ${next.label.toLowerCase()}`;
+    },
+
+    editState() {
+      const f = this.form;
+      return JSON.stringify([
+        f.name, f.subject, f.preheader, f.fromEmail, f.messenger, f.channelFields, f.tags, f.headersStr,
+        f.attribsStr, this.selectedListIds, f.includeTags, f.excludeTags, f.nonOpenerSource || '', f.engagement, f.activityRules,
+        f.content, f.embedImages, f.altbody, f.media.map((m) => m.id), f.sendLater, f.sendAtDate,
+        this.deliveryPayload, f.testEnabled && f.subjectSettings, f.testEnabled, f.testEnabled ? f.subjectB : '', f.resendDays, f.resendDays ? f.resendSubject : '', f.batching, f.archive, f.archiveSlug,
+        f.archiveTemplateId, f.archiveMetaStr,
+      ]);
+    },
+
+    detailsIssue() {
+      if (this.form.testEnabled) {
+        if (!this.form.subjectB?.trim() || this.form.subjectB.trim() === this.form.subject?.trim()) return 'Enter a different subject B in Details.';
+        if (!this.canTrackOpens || this.form.messenger !== 'email' || this.form.batching.enabled) return 'Subject tests need email, individual tracking and batching turned off.';
+      }
+      if (!this.form.name?.trim()) return 'Enter a campaign name in Details.';
+      if (!this.isSmsChannel && !this.form.subject?.trim()) return 'Enter a subject in Details.';
+      return '';
+    },
+
+    sequenceDepth() {
+      return this.form.deliveryRules.prior.length;
+    },
+
+    deliveryLocked() {
+      return !this.canEdit || (!this.isNew && this.data.status !== 'draft' && !this.canSend);
+    },
+
+    frequencyOptions() {
+      return [0, 24, 48, 72, 168].map(value => ({ value, title: value ? (value === 168 ? '7 days' : value + ' hours') : 'No limit' }));
+    },
+
+    deliveryPayload() {
+      const { gap, mode, prior, steps, stop } = this.form.deliveryRules;
+      return { gap, stop: this.form.resendDays ? (stop || '').trim() : '', mode: this.form.resendDays || this.sequenceDepth ? mode : '', prior, steps: this.form.resendDays ? steps : [] };
+    },
+
+    followUps() {
+      const f = this.form;
+      return f.resendDays ? [{ days: f.resendDays, subject: f.resendSubject }, ...f.deliveryRules.steps] : [];
+    },
+
+    reviewIssue() {
+      if (this.data.approvalRequired && (this.data.reviewState !== 'approved' || this.isUnsaved())) {
+        return 'A teammate must approve the saved draft before delivery.';
+      }
+      if (this.detailsIssue) return this.detailsIssue;
+      if (!this.selectedListIds.length) return 'Choose at least one list in Audience.';
+      if (!this.hidesContentTab && !this.form.content.body?.trim()) return 'Add a message in Content.';
+      if (this.form.sendLater && (!this.form.sendAtDate || this.form.sendAtDate <= new Date())) return 'Choose a future delivery time.';
+      if (this.form.deliveryRules.gap && this.form.messenger !== 'email') return 'Remove the frequency limit in Audience or choose email.';
+      if (this.followUps.some(step => step.days * 24 < this.form.deliveryRules.gap)) return 'Choose delays at least as long as the minimum time between emails.';
+      if (this.followUps.some(step => !step.subject?.trim())) return 'Enter a subject for the automatic resend.';
+      if (this.form.resendDays && ((this.form.nonOpenerSource && !this.sequenceDepth) || !this.canTrackOpens || this.form.messenger !== 'email')) {
+        return 'Turn off automatic resend or select an original email with individual tracking.';
+      }
+      if (this.form.nonOpenerSource && this.form.messenger !== 'email') return 'Choose email in Details or remove the activity filter in Audience.';
+      if (conditions(this.form).some((r) => !this.activities.some((a) => a.value === r.activity))) return 'Choose an available activity filter in Audience.';
+      if (this.canStart && !this.estimating && this.audienceCount === 0) return 'No recipients currently match. Check your audience or schedule for later.';
+      return '';
+    },
+
+    testLocked() {
+      return !this.canEdit || (!this.isNew && this.data.status !== 'draft');
+    },
+    testShares() {
+      return Array.from({ length: 45 }, (_, i) => ({ value: i + 1, title: `${i + 1}% each` }));
+    },
+    testDurations() {
+      return Array.from({ length: 168 }, (_, i) => ({ value: i + 1, title: i === 0 ? '1 hour' : `${i + 1} hours` }));
+    },
+    testMetrics() {
+      return [{ title: 'Unique open rate', value: 'opens' }, { title: 'Unique click rate', value: 'clicks' },
+        { title: 'Manual selection', value: 'manual' }];
+    },
+    testPlan() {
+      const { percent, hours, metric } = this.form.subjectSettings;
+      const duration = hours === 1 ? '1 hour' : `${hours} hours`;
+      const allocation = `Randomly test ${percent}% per subject and hold back about ${100 - 2 * percent}%.`;
+      if (metric === 'manual') return `${allocation} After ${duration}, delivery pauses until a sender chooses a winner in Review.`;
+      return `${allocation} After ${duration}, the higher unique ${metric === 'clicks' ? 'click' : 'open'} rate wins. A wins ties.`;
+    },
+    testSummary() {
+      if (!this.form.testEnabled) return '';
+      const result = this.data.subjectTest;
+      if (result?.winner) return `Subject ${result.winner} selected.`;
+      if (this.data.status === 'cancelled') return 'Subject test cancelled.';
+      if (result?.awaiting) return 'Waiting for a sender to choose a winner.';
+      if (result?.decideAt) return `Measurement ends ${new Date(result.decideAt).toLocaleString()}.`;
+      if (this.audienceCount === null || this.estimating || !this.canEdit) return this.testPlan;
+      if (this.audienceCount < 3) return this.form.subjectSettings.metric === 'manual'
+        ? 'Fewer than three recipients. Choose a subject manually before delivery.' : 'Fewer than three recipients. Only subject A will be sent.';
+      const size = Math.max(1, Math.floor(this.audienceCount * this.form.subjectSettings.percent / 100));
+      return `${this.testPlan} Estimated groups of ${size} each, with ${this.audienceCount - 2 * size} recipients remaining.`;
+    },
+
+    reviewRows() {
+      const f = this.form;
+      const reach = this.estimating ? 'Counting recipients…' : this.audienceCount === null
+        ? 'Estimate unavailable' : `${this.$utils.formatNumber(this.audienceCount)} estimated recipients`;
+      const rows = [
+        { id: 'campaign', label: this.isSmsChannel ? 'Campaign' : 'Subject', title: this.isSmsChannel ? f.name : f.subject,
+          lines: [f.testEnabled && `Subject B · ${f.subjectB}`, this.testSummary, f.preheader, [f.messenger, f.fromEmail].filter(Boolean).join(' · ')].filter(Boolean) },
+        { id: 'audience', label: 'Audience', title: this.canEdit ? reach : `${this.$utils.formatNumber(this.data.sent || 0)} sent`,
+          lines: [
+            f.lists.map((list) => list.name).join(', '),
+            ...describeActivity(f, this.sourceOptions),
+            f.deliveryRules.gap && `Skip recipients emailed within ${f.deliveryRules.gap} hours`,
+            f.includeTags?.length && `Include any of: ${f.includeTags.join(', ')}`,
+            f.excludeTags?.length && `Exclude: ${f.excludeTags.join(', ')}`,
+          ].filter(Boolean) },
+      ];
+      if (!this.hidesContentTab) rows.push({
+        id: 'content', label: 'Content', title: this.contentTypes[f.content.contentType] || f.content.contentType,
+        lines: f.media.map((m) => m.filename),
+      });
+      return rows;
+    },
+
+    deliverySummary() {
+      if (!this.canEdit && this.data.status) return this.$t(`campaigns.status.${this.data.status}`);
+      if (!this.form.sendLater) return this.canSend ? 'Send when you confirm.' : 'No delivery time selected.';
+      if (!this.form.sendAtDate) return 'Select a date and time below.';
+      return `${this.form.sendAtDate.toLocaleString()} · ${Intl.DateTimeFormat().resolvedOptions().timeZone}`;
+    },
+
     canManage() {
       return this.$can('campaigns:manage_all', 'campaigns:manage');
     },
@@ -1536,24 +2022,25 @@ export default {
     },
 
     canEdit() {
-      return this.canManage && (this.isNew || this.data.status === 'draft'
+      if (this.data.approvalRequired && this.data.status !== 'draft') return false;
+      return this.canManage && !this.data.subjectTest && (this.isNew || this.data.status === 'draft'
         || this.data.status === 'paused' || (this.canSend && this.data.status === 'scheduled'));
     },
 
     canSchedule() {
-      return this.canSend && (this.data.status === 'draft' || this.data.status === 'paused') && (this.form.sendLater && this.form.sendAtDate);
+      return this.canSend && !this.data.subjectTest && (this.data.status === 'draft' || this.data.status === 'paused') && (this.form.sendLater && this.form.sendAtDate);
     },
 
     canUnSchedule() {
-      return this.data.status === 'scheduled';
+      return !this.data.subjectTest && this.data.status === 'scheduled';
     },
 
     canStart() {
-      return this.canSend && (this.data.status === 'draft' || this.data.status === 'paused') && !this.form.sendLater;
+      return this.canSend && !this.data.subjectTest && (this.data.status === 'draft' || this.data.status === 'paused') && !this.form.sendLater;
     },
 
     canRecover() {
-      return this.canSend && (this.data.status === 'paused' || this.data.status === 'finished');
+      return this.canSend && !this.data.subjectTest?.awaiting && (this.data.status === 'paused' || this.data.status === 'finished');
     },
 
     canArchive() {
@@ -1756,16 +2243,55 @@ export default {
       return this.templates.filter((t) => t.type === 'campaign');
     },
 
-    estimatedSends() {
-      const value = Number(this.data && this.data.toSend);
-      if (!Number.isFinite(value) || value < 0) {
-        return '0';
-      }
-      return value.toLocaleString();
+    activities() {
+      return activitiesFor(this.canTrackOpens);
+    },
+
+    canTrackOpens() {
+      return this.serverConfig.privacy?.individual_tracking && !this.serverConfig.privacy?.disable_tracking;
+    },
+
+    canPreviewRecipients() {
+      const messenger = this.form.messenger || '';
+      return !!this.audienceRequest && this.$can('subscribers:get', 'subscribers:get_all')
+        && (messenger === 'email' || messenger.startsWith('email-') || messenger === 'quo');
+    },
+
+    estimateRequest() {
+      const req = this.audienceRequest;
+      if (!req || !req.id || this.activeTab !== 'review' || this.hidesContentTab
+        || !(req.messenger === 'email' || req.messenger?.startsWith('email-'))) return req;
+      const f = this.form;
+      return { ...req, review: {
+        subject: f.subject, subject_b: f.testEnabled ? f.subjectB : '',
+        resend_subject: f.resendDays ? f.resendSubject : '', steps: f.resendDays ? f.deliveryRules.steps : [],
+        body: f.content.body, content_type: f.content.contentType, template_id: f.content.templateId,
+      } };
+    },
+
+    warnings() {
+      return this.estimateRequest?.review ? campaignWarnings(this.form, this.checks) : [];
+    },
+
+    audienceRequest() {
+      if (!this.canEdit || !this.selectedListIds.length) return null;
+      return {
+        id: this.data.id || '',
+        type: this.data.type || 'regular',
+        messenger: this.form.messenger,
+        list_record_ids: this.selectedListIds,
+        delivery_rules: { gap: this.form.deliveryRules.gap, prior: this.form.deliveryRules.prior,
+          mode: this.sequenceDepth ? this.form.deliveryRules.mode : '' },
+        include_tags: this.form.includeTags,
+        exclude_tags: this.form.excludeTags,
+        activity_rules: this.form.activityRules,
+        engagement: this.form.engagement || '',
+        non_opener_source: this.form.nonOpenerSource || '',
+      };
     },
 
     editorKey() {
-      return `${this.data.id || 'new'}-${this.form.content.contentType}-${this.form.content.templateId || 'none'}`;
+      return `${this.messageRevision}-${this.data.id || 'new'}-${this.form.content.contentType}-${this.form.content.templateId || 'none'}`;
     },
   },
 
@@ -1783,6 +2309,11 @@ export default {
   },
 
   watch: {
+    estimateRequest: {
+      deep: true,
+      immediate: true,
+      handler: 'refreshAudience',
+    },
     selectedLists() {
       this.form.lists = this.selectedLists;
     },
@@ -1929,6 +2460,8 @@ export default {
   },
 
   beforeUnmount() {
+    clearTimeout(this.estimateTimer);
+    this.estimateSeq += 1;
     window.onbeforeunload = null;
     this.$events.$off('campaign.update');
   },
@@ -1944,8 +2477,27 @@ export default {
   padding: 24px;
 }
 
-.campaign-form-panel--new {
-  max-width: 960px;
+.campaign-form-panel, .campaign-navigation { max-width: 900px; margin-inline: auto; }
+.campaign-navigation { margin-top: 20px; padding-bottom: 24px; }
+.step-number {
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  width: 22px;
+  height: 22px;
+  margin-inline-end: 8px;
+  font-size: 12px;
+}
+.v-tab--selected .step-number { background: rgb(var(--v-theme-primary)); color: rgb(var(--v-theme-on-primary)); }
+.review-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 0;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
 }
 
 @media (max-width: 600px) {

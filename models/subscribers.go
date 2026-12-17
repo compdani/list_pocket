@@ -35,6 +35,7 @@ type Subscriber struct {
 	Status    string         `db:"status" json:"status"`
 	Lists     types.JSONText `db:"lists" json:"lists"`
 
+	SubjectVariant string `db:"-" json:"-"`
 	// LedgerMessageID is populated only for a claimed campaign delivery.
 	LedgerMessageID string `db:"-" json:"-"`
 

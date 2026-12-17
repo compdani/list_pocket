@@ -66,7 +66,7 @@ func validateCampaignTemplateType(messenger, tplType string) error {
 
 func sqliteCampaignTimeValue(v null.Time) string {
 	if v.Valid {
-		return v.Time.Format("2006-01-02 15:04:05.000Z")
+		return v.Time.UTC().Format("2006-01-02 15:04:05.000Z")
 	}
 	return ""
 }
@@ -121,6 +121,8 @@ type sqliteCampaignMediaRecordRow struct {
 }
 
 type sqliteCampaignRow struct {
+	ReviewState       string         `db:"review_state"`
+	ApprovalRequired  bool           `db:"approval_required"`
 	ID                int            `db:"id"`
 	RecordID          string         `db:"record_id"`
 	CreatedAt         string         `db:"created_at"`
@@ -137,6 +139,15 @@ type sqliteCampaignRow struct {
 	Status            string         `db:"status"`
 	ContentType       string         `db:"content_type"`
 	Tags              []byte         `db:"tags"`
+	ResendDays        int            `db:"resend_days" json:"resend_days"`
+	ResendSubject     string         `db:"resend_subject" json:"resend_subject"`
+	SubjectB          string         `db:"subject_b"`
+	SubjectSettings   []byte         `db:"subject_settings"`
+	SubjectTest       []byte         `db:"subject_test"`
+	DeliveryRules     []byte         `db:"delivery_rules"`
+	ActivityRules     []byte         `db:"activity_rules"`
+	Engagement        string         `db:"engagement" json:"engagement"`
+	NonOpenerSource   string         `db:"non_opener_source"`
 	IncludeTags       []byte         `db:"include_tags"`
 	ExcludeTags       []byte         `db:"exclude_tags"`
 	Headers           []byte         `db:"headers"`
@@ -172,6 +183,16 @@ type sqliteCampaignStatsRow struct {
 }
 
 func sqliteCampaignRowToModel(row sqliteCampaignRow) models.Campaign {
+	var settings models.SubjectSettings
+	_ = json.Unmarshal(row.SubjectSettings, &settings)
+	var test *models.SubjectTest
+	_ = json.Unmarshal(row.SubjectTest, &test)
+	var delivery models.DeliveryRules
+	_ = json.Unmarshal(row.DeliveryRules, &delivery)
+	var rules models.ActivityRules
+	if len(row.ActivityRules) > 0 {
+		_ = json.Unmarshal(row.ActivityRules, &rules)
+	}
 	tags := []string{}
 	if len(row.Tags) > 0 && string(row.Tags) != "null" {
 		_ = json.Unmarshal(row.Tags, &tags)
@@ -244,18 +265,25 @@ func sqliteCampaignRowToModel(row sqliteCampaignRow) models.Campaign {
 			ToSend:         row.ToSend,
 			Sent:           row.Sent,
 		},
-		UUID:              row.UUID,
-		Type:              row.Type,
-		Name:              row.Name,
-		Subject:           row.Subject,
-		FromEmail:         row.FromEmail,
-		Body:              row.Body,
-		BodySource:        bodySource,
-		AltBody:           altBody,
-		SendAt:            parseNullTime(row.SendAt),
-		Status:            row.Status,
-		ContentType:       row.ContentType,
-		Tags:              tags,
+		ReviewState: row.ReviewState, ApprovalRequired: row.ApprovalRequired,
+		UUID:        row.UUID,
+		Type:        row.Type,
+		Name:        row.Name,
+		Subject:     row.Subject,
+		FromEmail:   row.FromEmail,
+		Body:        row.Body,
+		BodySource:  bodySource,
+		AltBody:     altBody,
+		SendAt:      parseNullTime(row.SendAt),
+		Status:      row.Status,
+		ContentType: row.ContentType,
+		Tags:        tags,
+		ResendDays:  row.ResendDays, ResendSubject: row.ResendSubject,
+		SubjectB: row.SubjectB, SubjectTest: test, SubjectSettings: settings.Defaults(),
+		DeliveryRules:     delivery,
+		ActivityRules:     rules,
+		Engagement:        row.Engagement,
+		NonOpenerSource:   row.NonOpenerSource,
 		IncludeTags:       includeTags,
 		ExcludeTags:       excludeTags,
 		Headers:           headers,
@@ -496,8 +524,8 @@ const (
 
 // QueryCampaigns retrieves paginated campaigns optionally filtering them by the given arbitrary
 // query expression. It also returns the total number of records in the DB.
-func (c *Core) QueryCampaigns(searchStr string, statuses, tags []string, orderBy, order string, getAll bool, permittedLists []int, offset, limit int) (models.Campaigns, int, error) {
-	return c.queryCampaignsSQLite(searchStr, statuses, tags, orderBy, order, getAll, permittedLists, offset, limit)
+func (c *Core) QueryCampaigns(searchStr string, statuses, tags []string, orderBy, order string, getAll bool, permittedLists []int, offset, limit int, library ...CampaignLibraryFilter) (models.Campaigns, int, error) {
+	return c.queryCampaignsSQLite(searchStr, statuses, tags, orderBy, order, getAll, permittedLists, offset, limit, library...)
 }
 
 // GetCampaign retrieves a campaign.
@@ -550,6 +578,8 @@ func (c *Core) UpdateCampaign(recordID string, o models.Campaign, listIDs []int,
 	return c.updateCampaignSQLite(recordID, o, listIDs, mediaRecordIDs)
 }
 
+var errLockedApproval = errors.New("Approved delivery is locked. Return scheduled campaigns to draft before editing.")
+
 // UpdateCampaignStatus updates a campaign's status, eg: draft to running.
 func (c *Core) UpdateCampaignStatus(recordID string, status string) (models.Campaign, error) {
 	cm, err := c.GetCampaign(recordID, "", "")
@@ -557,10 +587,13 @@ func (c *Core) UpdateCampaignStatus(recordID string, status string) (models.Camp
 		return models.Campaign{}, err
 	}
 
+	if cm.SubjectTest != nil && cm.SubjectTest.Awaiting && status != models.CampaignStatusCancelled {
+		return models.Campaign{}, apperr.BadRequest("Choose a subject winner in Review to continue.")
+	}
 	errMsg := ""
 	switch status {
 	case models.CampaignStatusDraft:
-		if cm.Status != models.CampaignStatusScheduled {
+		if cm.Status != models.CampaignStatusScheduled || cm.SubjectTest != nil {
 			errMsg = c.i18n.T("campaigns.onlyScheduledAsDraft")
 		}
 	case models.CampaignStatusScheduled:
@@ -576,7 +609,7 @@ func (c *Core) UpdateCampaignStatus(recordID string, status string) (models.Camp
 			errMsg = c.i18n.T("campaigns.onlyPausedDraft")
 		}
 	case models.CampaignStatusPaused:
-		if cm.Status != models.CampaignStatusRunning {
+		if cm.Status != models.CampaignStatusRunning && !(cm.Status == models.CampaignStatusScheduled && cm.SubjectTest != nil) {
 			errMsg = c.i18n.T("campaigns.onlyActivePause")
 		}
 	case models.CampaignStatusCancelled:
@@ -594,7 +627,9 @@ func (c *Core) UpdateCampaignStatus(recordID string, status string) (models.Camp
 	res, err := c.db.Exec(`UPDATE campaigns SET
 		status=(CASE WHEN send_at IS NOT NULL AND send_at != '' AND ? = 'running' THEN 'scheduled' ELSE ? END),
 		updated=(strftime('%Y-%m-%d %H:%M:%fZ'))
-		WHERE id = ? AND status = ?`, status, status, cm.RecordID, cm.Status)
+		WHERE id = ? AND status = ?
+ AND (? NOT IN ('running','scheduled') OR NOT EXISTS (
+ SELECT 1 FROM campaign_reviews WHERE campaign_id=campaigns.id AND required=1 AND state!='approved'))`, status, status, cm.RecordID, cm.Status, status)
 	if err != nil {
 		c.log.Printf("error updating campaign status: %v", err)
 
@@ -602,10 +637,13 @@ func (c *Core) UpdateCampaignStatus(recordID string, status string) (models.Camp
 	}
 
 	if n, _ := res.RowsAffected(); n == 0 {
-		return models.Campaign{}, apperr.BadRequest(c.i18n.Ts("globals.messages.notFound", "name", "{globals.terms.campaign}", "error", dbErr(err)))
+		return models.Campaign{}, apperr.BadRequest("The campaign changed or still needs approval. Refresh Review before continuing.")
 	}
 
 	cm.Status = status
+	if status == models.CampaignStatusRunning && cm.SendAt.Valid {
+		cm.Status = models.CampaignStatusScheduled
+	}
 	return cm, nil
 }
 
@@ -695,6 +733,9 @@ func (c *Core) campaignRecoverCandidate(recordID string) (models.Campaign, error
 	if err != nil {
 		return models.Campaign{}, err
 	}
+	if cm.SubjectTest != nil && cm.SubjectTest.Awaiting {
+		return models.Campaign{}, apperr.BadRequest("Choose a subject winner in Review to continue.")
+	}
 	if cm.Status != models.CampaignStatusPaused && cm.Status != models.CampaignStatusFinished {
 		return models.Campaign{}, apperr.BadRequest("only paused or finished campaigns can be recovered")
 	}
@@ -765,7 +806,7 @@ func (c *Core) RecoverCampaign(recordID string) (CampaignRecoverResult, error) {
 UPDATE campaigns SET
   status = 'running',
   send_at = '',
-  started_at = (CASE WHEN started_at IS NULL THEN (strftime('%Y-%m-%d %H:%M:%fZ')) ELSE started_at END),
+  started_at = (CASE WHEN started_at IS NULL OR started_at='' THEN (strftime('%Y-%m-%d %H:%M:%fZ')) ELSE started_at END),
   updated = (strftime('%Y-%m-%d %H:%M:%fZ'))
 WHERE id = ?`, recordID); err != nil {
 		c.log.Printf("error starting recovered campaign (%s): %v", recordID, err)
@@ -934,11 +975,13 @@ func (c *Core) CampaignHasLists(recordID string, listIDs []int) (bool, error) {
 	return has, nil
 }
 
-func (c *Core) queryCampaignsSQLite(searchStr string, statuses, tags []string, orderBy, order string, getAll bool, permittedLists []int, offset, limit int) (models.Campaigns, int, error) {
+func (c *Core) queryCampaignsSQLite(searchStr string, statuses, tags []string, orderBy, order string, getAll bool, permittedLists []int, offset, limit int, library ...CampaignLibraryFilter) (models.Campaigns, int, error) {
 	query := `
 	SELECT c.rowid AS id, c.id AS record_id, c.created AS created_at, c.updated AS updated_at, c.uuid, c.type, c.name,
+ COALESCE((SELECT state FROM campaign_reviews WHERE campaign_id=c.id),'') AS review_state,
+ COALESCE((SELECT required FROM campaign_reviews WHERE campaign_id=c.id),0) AS approval_required,
 		c.subject, c.from_email, '' AS body, '' AS body_source, '' AS altbody, c.send_at, c.status, c.content_type,
-		c.tags, c.include_tags, c.exclude_tags, c.headers, c.attribs, tpl.id AS template_id, c.messenger, c.archive, c.archive_slug,
+		c.tags, c.resend_days, c.resend_subject, c.subject_b, c.subject_settings, c.subject_test, c.delivery_rules, c.activity_rules, c.engagement, c.non_opener_source, c.include_tags, c.exclude_tags, c.headers, c.attribs, tpl.id AS template_id, c.messenger, c.archive, c.archive_slug,
 		atpl.id AS archive_template_id, c.archive_meta, c.started_at, c.to_send, c.sent,
 		'' AS template_body,
 		'' AS template_type,
@@ -1005,6 +1048,19 @@ func (c *Core) queryCampaignsSQLite(searchStr string, statuses, tags []string, o
 		}
 	}
 
+	if len(library) > 0 && (library[0].Folder != "" || library[0].Favorites) {
+		f := library[0]
+		query += " AND EXISTS (SELECT 1 FROM campaign_organizers o WHERE o.campaign_id=c.id AND o.owner=?"
+		args = append(args, f.Owner)
+		if f.Favorites {
+			query += " AND o.favorite=1"
+		}
+		if f.Folder != "" {
+			query += " AND o.folder=?"
+			args = append(args, f.Folder)
+		}
+		query += ")"
+	}
 	whereSQL := query[strings.Index(query, "WHERE 1=1"):]
 	countArgs := append([]any{}, args...)
 
@@ -1052,8 +1108,10 @@ func (c *Core) queryCampaignsSQLite(searchStr string, statuses, tags []string, o
 func (c *Core) getCampaignSQLite(recordID, uuid, archiveSlug string, tplType string) (models.Campaign, error) {
 	q := `
 	SELECT c.rowid AS id, c.id AS record_id, c.created AS created_at, c.updated AS updated_at, c.uuid, c.type, c.name,
+ COALESCE((SELECT state FROM campaign_reviews WHERE campaign_id=c.id),'') AS review_state,
+ COALESCE((SELECT required FROM campaign_reviews WHERE campaign_id=c.id),0) AS approval_required,
 		c.subject, c.from_email, c.body, c.body_source, c.altbody, c.send_at, c.status, c.content_type,
-		c.tags, c.include_tags, c.exclude_tags, c.headers, c.attribs, tpl.id AS template_id, c.messenger, c.archive, c.archive_slug,
+		c.tags, c.resend_days, c.resend_subject, c.subject_b, c.subject_settings, c.subject_test, c.delivery_rules, c.activity_rules, c.engagement, c.non_opener_source, c.include_tags, c.exclude_tags, c.headers, c.attribs, tpl.id AS template_id, c.messenger, c.archive, c.archive_slug,
 		atpl.id AS archive_template_id, c.archive_meta, c.started_at, c.to_send, c.sent,
 		COALESCE(
 			t.body,
@@ -1125,7 +1183,7 @@ func (c *Core) getCampaignForPreviewSQLite(recordID string, tplID string) (model
 	if err := c.db.Get(&row, `
 		SELECT c.rowid AS id, c.id AS record_id, c.created AS created_at, c.updated AS updated_at, c.uuid, c.type, c.name,
 			c.subject, c.from_email, c.body, c.body_source, c.altbody, c.send_at, c.status, c.content_type,
-			c.tags, c.include_tags, c.exclude_tags, c.headers, c.attribs, tpl.id AS template_id, c.messenger, c.archive, c.archive_slug,
+			c.tags, c.resend_days, c.resend_subject, c.subject_b, c.subject_settings, c.subject_test, c.delivery_rules, c.activity_rules, c.engagement, c.non_opener_source, c.include_tags, c.exclude_tags, c.headers, c.attribs, tpl.id AS template_id, c.messenger, c.archive, c.archive_slug,
 			atpl.id AS archive_template_id, c.archive_meta, c.started_at, c.to_send, c.sent,
 			COALESCE(t.body, '') AS template_body,
 			COALESCE(t.type, '') AS template_type,
@@ -1184,7 +1242,7 @@ func (c *Core) getArchivedCampaignsSQLite(offset, limit int, full bool) (models.
 	if err := c.db.Select(&rows, `
 		SELECT 0 AS total, c.rowid AS id, c.id AS record_id, c.created AS created_at, c.updated AS updated_at, c.uuid, c.type, c.name,
 			c.subject, c.from_email, `+content+` c.send_at, c.status, c.content_type,
-			c.tags, c.include_tags, c.exclude_tags, c.headers, c.attribs, tpl.id AS template_id, c.messenger, c.archive, c.archive_slug,
+			c.tags, c.resend_days, c.resend_subject, c.subject_b, c.subject_settings, c.subject_test, c.delivery_rules, c.activity_rules, c.engagement, c.non_opener_source, c.include_tags, c.exclude_tags, c.headers, c.attribs, tpl.id AS template_id, c.messenger, c.archive, c.archive_slug,
 			atpl.id AS archive_template_id, c.archive_meta, c.started_at, c.to_send, c.sent,`+templateCols+`
 			'[]' AS lists,
 			'[]' AS media,
@@ -1348,6 +1406,14 @@ func (c *Core) createCampaignSQLite(o models.Campaign, listIDs []int, mediaRecor
 		campaignRec.Set("attribs", o.Attribs)
 		campaignRec.Set("status", status)
 		campaignRec.Set("tags", normalizeTags(o.Tags))
+		campaignRec.Set("resend_days", o.ResendDays)
+		campaignRec.Set("resend_subject", o.ResendSubject)
+		campaignRec.Set("subject_settings", o.SubjectSettings.Defaults())
+		campaignRec.Set("subject_b", o.SubjectB)
+		campaignRec.Set("delivery_rules", o.DeliveryRules)
+		campaignRec.Set("activity_rules", o.ActivityRules)
+		campaignRec.Set("engagement", o.Engagement)
+		campaignRec.Set("non_opener_source", o.NonOpenerSource)
 		campaignRec.Set("include_tags", normalizeTags(o.IncludeTags))
 		campaignRec.Set("exclude_tags", normalizeTags(o.ExcludeTags))
 		campaignRec.Set("messenger", messenger)
@@ -1475,9 +1541,23 @@ func (c *Core) updateCampaignSQLite(recordID string, o models.Campaign, listIDs 
 		}
 
 		// Fail closed if a draft was scheduled or started while the edit was in flight.
-		if rec.GetString("status") != o.Status {
+		if state := rec.GetString("subject_test"); rec.GetString("status") != o.Status || (state != "" && state != "null") {
 			return apperr.BadRequest(c.i18n.T("campaigns.cantUpdate"))
 		}
+		if rec.GetString("status") != "draft" {
+			var locked bool
+			if err := txApp.DB().NewQuery("SELECT EXISTS(SELECT 1 FROM campaign_reviews WHERE campaign_id={:id} AND required=1)").Bind(dbx.Params{"id": campaignRecID}).Row(&locked); err != nil {
+				return err
+			}
+			if locked {
+				return errLockedApproval
+			}
+		}
+		if _, err := txApp.DB().NewQuery("UPDATE campaign_reviews SET state='revised',revision=revision+1 WHERE campaign_id={:id} AND state IN ('approved','pending')").Bind(dbx.Params{"id": campaignRecID}).Execute(); err != nil {
+			return err
+		}
+		before := SavedMessage(rec)
+		track := rec.GetString("messenger") == "email" && rec.GetString("type") == "regular"
 		rec.Set("name", o.Name)
 		rec.Set("subject", o.Subject)
 		rec.Set("from_email", o.FromEmail)
@@ -1488,6 +1568,14 @@ func (c *Core) updateCampaignSQLite(recordID string, o models.Campaign, listIDs 
 		rec.Set("headers", o.Headers)
 		rec.Set("attribs", o.Attribs)
 		rec.Set("tags", normalizeTags(o.Tags))
+		rec.Set("resend_days", o.ResendDays)
+		rec.Set("resend_subject", o.ResendSubject)
+		rec.Set("subject_settings", o.SubjectSettings.Defaults())
+		rec.Set("subject_b", o.SubjectB)
+		rec.Set("delivery_rules", o.DeliveryRules)
+		rec.Set("activity_rules", o.ActivityRules)
+		rec.Set("engagement", o.Engagement)
+		rec.Set("non_opener_source", o.NonOpenerSource)
 		rec.Set("include_tags", normalizeTags(o.IncludeTags))
 		rec.Set("exclude_tags", normalizeTags(o.ExcludeTags))
 		rec.Set("messenger", msgr)
@@ -1501,6 +1589,11 @@ func (c *Core) updateCampaignSQLite(recordID string, o models.Campaign, listIDs 
 			return err
 		}
 
+		if track && before != SavedMessage(rec) {
+			if err := archiveMessage(txApp, campaignRecID, before); err != nil {
+				return err
+			}
+		}
 		if err := c.sqliteCampaignDeleteRelationRecords(txApp, "campaign_lists", campaignRecID); err != nil {
 			return err
 		}
@@ -1540,6 +1633,9 @@ func (c *Core) updateCampaignSQLite(recordID string, o models.Campaign, listIDs 
 		return nil
 	}); err != nil {
 		c.log.Printf("error updating campaign: %v", err)
+		if errors.Is(err, errLockedApproval) {
+			return models.Campaign{}, apperr.BadRequest(err.Error())
+		}
 		return models.Campaign{}, apperr.Internal(c.i18n.Ts("globals.messages.errorUpdating", "name", "{globals.terms.campaign}", "error", dbErr(err)))
 	}
 	if err := c.sqliteUpdateCampaignToSendEstimate(recordID, o.Type); err != nil {
@@ -2048,7 +2144,12 @@ func (c *Core) DeleteCampaignViews(before time.Time) error {
 	return nil
 }
 
-// DeleteCampaignLinkClicks deletes campaign views older than a given date.
+func (c *Core) DeleteCampaignConversions(before time.Time) error {
+	_, err := c.deleteInChunks("campaign_conversions", "created < ?", before.UTC().Format("2006-01-02T15:04:05.000Z"))
+	return err
+}
+
+// DeleteCampaignLinkClicks deletes campaign clicks older than a given date.
 func (c *Core) DeleteCampaignLinkClicks(before time.Time) error {
 	if _, err := c.deleteInChunks("link_clicks", `created < ?`, before.UTC().Format("2006-01-02 15:04:05")); err != nil {
 		c.log.Printf("error deleting campaign link clicks: %s", err)
@@ -2056,4 +2157,40 @@ func (c *Core) DeleteCampaignLinkClicks(before time.Time) error {
 	}
 
 	return nil
+}
+
+// HasNonOpenerSource checks for a completed email with retained recipient history.
+func (c *Core) HasNonOpenerSource(source string) (bool, error) {
+	var available bool
+	if err := c.db.Get(&available, `SELECT EXISTS(SELECT 1 FROM campaigns c
+  JOIN campaign_send_ledger l ON l.campaign_id=c.id
+  WHERE c.id=? AND c.type='regular' AND c.messenger='email' AND c.status='finished'
+  AND l.status='sent')`, source); err != nil {
+		return false, err
+	}
+	return available, nil
+}
+
+// ChooseSubjectWinner releases the remaining audience once. A cancelled,
+// already decided or still sampling campaign cannot be resumed by a stale vote.
+func (c *Core) ChooseSubjectWinner(id, winner string) (models.Campaign, error) {
+	if winner != "A" && winner != "B" {
+		return models.Campaign{}, apperr.BadRequest("Choose subject A or B.")
+	}
+	result, err := c.db.Exec(`UPDATE campaigns SET status='running',send_at='',
+ subject_test=json_set(subject_test,'$.winner',?,'$.awaiting',json('false')),
+ updated=strftime('%Y-%m-%d %H:%M:%fZ','now')
+ WHERE id=? AND status='paused' AND json_extract(subject_settings,'$.metric')='manual'
+ AND json_extract(subject_test,'$.awaiting')=1 AND json_extract(subject_test,'$.winner')=''`, winner, id)
+	if err != nil {
+		return models.Campaign{}, err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return models.Campaign{}, err
+	}
+	if n != 1 {
+		return models.Campaign{}, apperr.BadRequest("This campaign is no longer waiting for a winner. Refresh to see its current status.")
+	}
+	return c.GetCampaign(id, "", "")
 }

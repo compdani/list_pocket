@@ -2,6 +2,13 @@
   <section class="campaigns">
     <page-header :title="$t('globals.terms.campaigns')" :count="campaigns.total">
       <template #actions>
+        <v-btn v-if="canOrganize" :to="{ name: 'campaignInbox' }" variant="outlined">
+          Inbox <v-chip v-if="inboxUnread" color="primary" size="x-small" class="ml-2" :aria-label="inboxUnread + ' unread'">{{ inboxUnread }}</v-chip>
+        </v-btn>
+        <v-btn :to="{ name: 'campaignCalendar' }" variant="outlined" prepend-icon="mdi-calendar-clock-outline">Calendar</v-btn>
+        <v-btn v-if="$can('campaigns:manage', 'campaigns:manage_all')" :to="{ name: 'audienceSegments' }" variant="outlined">
+          My segments
+        </v-btn>
         <v-btn
           v-if="$can('campaigns:manage', 'campaigns:manage_all')"
           :to="{ name: 'campaign', params: { id: 'new' } }"
@@ -37,6 +44,13 @@
       </template>
     </page-header>
 
+    <v-tabs :model-value="queryParams.status || 'all'" color="primary" show-arrows class="mb-4"
+      aria-label="Campaign status" @update:model-value="filterStatus">
+      <v-tab value="all">All campaigns</v-tab>
+      <v-tab v-for="status in ['draft', 'scheduled', 'running', 'paused', 'finished', 'cancelled']"
+        :key="status" :value="status">{{ $t(`campaigns.status.${status}`) }}</v-tab>
+    </v-tabs>
+
     <query-bar
       v-model="queryParams.query"
       :placeholder="$t('campaigns.queryPlaceholder')"
@@ -46,6 +60,13 @@
       @submit="onSearchSubmit"
     >
       <template #filters>
+        <template v-if="canOrganize">
+          <v-select :model-value="queryParams.folder || null" :items="folders" label="My folders" class="query-tags"
+            variant="outlined" density="compact" clearable hide-details
+            @update:model-value="queryParams.folder = $event || ''; onSearchSubmit()" />
+          <v-btn :variant="queryParams.favorites ? 'tonal' : 'outlined'" :aria-pressed="!!queryParams.favorites"
+            @click="queryParams.favorites = queryParams.favorites ? '' : 'true'; onSearchSubmit()">★ Favorites</v-btn>
+        </template>
         <v-combobox
           v-model="queryParams.tags"
           :items="campaignTagOptions"
@@ -65,13 +86,10 @@
       </template>
     </query-bar>
 
-    <v-chip v-if="queryParams.status" closable class="mb-3" @click:close="queryParams.status = ''; onSearchSubmit()">
-      {{ $t(`campaigns.status.${queryParams.status}`) }}
-    </v-chip>
     <bulk-action-bar
       :selected-count="bulk.checked.length"
       :total="campaigns.total"
-      :show-select-all="!bulk.all && !queryParams.status && !queryParams.tags.length && campaigns.total > campaigns.perPage"
+      :show-select-all="!bulk.all && !queryParams.folder && !queryParams.favorites && !queryParams.status && !queryParams.tags.length && campaigns.total > campaigns.perPage"
       select-all-cy="select-all-campaigns"
       @select-all="onSelectAll"
     >
@@ -119,6 +137,11 @@
               />
             </router-link>
           </div>
+          <v-chip v-if="item.reviewState && item.status === 'draft'" class="mt-1" size="small"
+            :color="item.reviewState === 'approved' ? 'success' : 'primary'"
+            :to="{ name: 'campaign', params: { id: item.id }, hash: '#review' }">
+            {{ { pending: 'Awaiting review', changes: 'Changes requested', approved: 'Approved', revised: 'Edited since review' }[item.reviewState] }}
+          </v-chip>
           <div v-if="isSheduled(item) && !isDone(item) && item.status !== 'draft'" class="text-caption text-medium-emphasis mt-2">
             <v-icon size="small">mdi-alarm</v-icon>
             <span v-if="!isDone(item) && !isRunning(item)">
@@ -142,9 +165,29 @@
                 {{ item.name }}
               </router-link>
               <copy-text :text="item.name" hide-text />
+              <template v-if="canOrganize">
+                <v-btn size="small" variant="text" icon :aria-label="'Favorite ' + item.name"
+                  :aria-pressed="!!organized[item.id]?.favorite" :disabled="busyLibrary"
+                  @click="saveOrganization(item.id, { favorite: !organized[item.id]?.favorite })">
+                  <span class="text-h6" :class="{ 'text-primary': organized[item.id]?.favorite }">{{ organized[item.id]?.favorite ? '★' : '☆' }}</span>
+                </v-btn>
+                <v-btn size="small" variant="tonal" :disabled="busyLibrary" title="Folder and internal notes"
+                  @click="openOrganization(item)">{{ organized[item.id]?.folder || 'Organize' }}</v-btn>
+              </template>
+              <v-chip v-if="item.nonOpenerSource" size="small" color="primary" class="ml-2"
+                :to="{ name: 'campaign', params: { id: item.nonOpenerSource } }">Follow-up ↗</v-chip>
+              <v-chip v-else-if="item.resendDays" size="small" color="primary" class="ml-2">
+                {{ item.deliveryRules?.steps?.length ? (1 + item.deliveryRules.steps.length) + ' follow-ups' : 'Follow-up' }} · +{{ item.resendDays }}d
+              </v-chip>
             </div>
             <div class="text-caption text-medium-emphasis mt-1">
-              <copy-text :text="item.subject" />
+              <copy-text :text="item.subjectTest?.winner === 'B' ? item.subjectB : item.subject" />
+              <div v-if="item.subjectB" class="text-primary">
+                <template v-if="item.subjectTest?.winner">A/B · Subject {{ item.subjectTest.winner }} selected</template>
+                <template v-else-if="item.subjectTest?.awaiting && item.status === 'paused'">A/B · Waiting for a winner</template>
+                <template v-else-if="item.subjectTest?.decideAt && item.status !== 'cancelled'">A/B · Measurement ends {{ formatListTimestamp(item.subjectTest.decideAt) }}</template>
+                <template v-else>A/B subject test</template>
+              </div>
             </div>
             <div class="mt-1">
               <v-chip
@@ -195,7 +238,11 @@
       </template>
 
       <template #[`item.stats`]="{ item }">
-        <details class="campaign-metric-details">
+        <div v-if="['draft', 'scheduled'].includes(item.status) && !item.startedAt" class="text-body-2">
+          <span v-if="item.nonOpenerSource && !item.toSend">Audience checked at delivery</span>
+          <span v-else>{{ $utils.formatNumber(item.toSend || 0) }} estimated recipients</span>
+        </div>
+        <details v-else class="campaign-metric-details">
           <summary class="campaign-metric-summary">
             <span>{{ $t('campaigns.sent') }} <strong>{{ $utils.formatNumber(getCampaignStats(item).sent) }}</strong></span>
             <span>{{ $t('campaigns.clicks') }} <strong>{{ $utils.formatNumber(item.clicks) }}</strong></span>
@@ -264,19 +311,23 @@
       </template>
 
       <template #[`item.actions`]="{ item }">
+        <div class="d-flex align-center justify-end ga-1">
+          <v-btn v-if="item.status === 'finished' && $can('campaigns:get_analytics')" variant="tonal" size="small" color="primary"
+            :to="{ name: 'campaignAnalytics', query: { id: item.id } }">View report</v-btn>
+          <v-btn v-else-if="item.status === 'running' && $can('campaigns:manage', 'campaigns:manage_all')" variant="tonal" size="small"
+            @click="$utils.confirm(null, () => changeCampaignStatus(item, 'paused'))">{{ $t('campaigns.pause') }}</v-btn>
+          <v-btn v-else variant="tonal" size="small" color="primary"
+            :to="{ name: 'campaign', params: { id: item.id }, hash: item.reviewState || ['scheduled', 'paused'].includes(item.status) ? '#review' : '' }">
+            {{ primaryLabel(item) }}
+          </v-btn>
         <row-actions :label="item.name">
           <template v-if="$can('campaigns:manage', 'campaigns:manage_all')">
-            <v-tooltip v-if="canStart(item)" :text="$t('campaigns.start')" location="top">
-              <template #activator="{ props }">
-                <v-list-item
-                  :aria-label="$t('campaigns.start')" :title="$t('campaigns.start')"
-                  v-bind="props"
-                  prepend-icon="mdi-rocket-launch-outline"
-                  @click="$utils.confirm(null, () => changeCampaignStatus(item, 'running'))"
-                  data-cy="btn-start"
-                />
-              </template>
-            </v-tooltip>
+            <v-list-item v-if="canStart(item) || canSchedule(item)"
+              :title="canSchedule(item) ? 'Review & schedule' : 'Review & send'"
+              :prepend-icon="canSchedule(item) ? 'mdi-clock-start' : 'mdi-rocket-launch-outline'"
+              :to="{ name: 'campaign', params: { id: item.id }, hash: '#review' }"
+              :data-cy="canSchedule(item) ? 'btn-schedule' : 'btn-start'"
+            />
 
             <v-tooltip v-if="canPause(item)" :text="$t('campaigns.pause')" location="top">
               <template #activator="{ props }">
@@ -296,30 +347,11 @@
                   :aria-label="$t('campaigns.send')" :title="$t('campaigns.send')"
                   v-bind="props"
                   prepend-icon="mdi-rocket-launch-outline"
-                  @click="$utils.confirm(null, () => changeCampaignStatus(item, 'running'))"
+                  @click="$utils.confirm(deliveryPrompt(item), () => changeCampaignStatus(item, 'running'))"
                   data-cy="btn-resume"
                 />
               </template>
             </v-tooltip>
-
-            <v-tooltip v-if="canSchedule(item)" :text="$t('campaigns.schedule')" location="top">
-              <template #activator="{ props }">
-                <v-list-item
-                  :aria-label="$t('campaigns.schedule')" :title="$t('campaigns.schedule')"
-                  v-bind="props"
-                  prepend-icon="mdi-clock-start"
-                  @click="$utils.confirm($t('campaigns.confirmSchedule'), () => changeCampaignStatus(item, 'scheduled'))"
-                  data-cy="btn-schedule"
-                />
-              </template>
-            </v-tooltip>
-
-            <v-list-item
-              :aria-label="$t('campaigns.start')" :title="$t('campaigns.start')"
-              v-if="$can('campaigns:send') && !canCancel(item) && !canSchedule(item) && !canStart(item)"
-              prepend-icon="mdi-rocket-launch-outline"
-              disabled
-            />
 
             <v-tooltip v-if="canCancel(item)" :text="$t('globals.buttons.cancel')" location="top">
               <template #activator="{ props }">
@@ -332,7 +364,6 @@
                 />
               </template>
             </v-tooltip>
-            <v-list-item :aria-label="$t('globals.buttons.cancel')" :title="$t('globals.buttons.cancel')" v-else prepend-icon="mdi-cancel" disabled />
           </template>
 
           <v-tooltip :text="$t('campaigns.preview')" location="top">
@@ -347,6 +378,15 @@
             </template>
           </v-tooltip>
 
+          <v-list-item
+            v-if="item.status === 'finished' && item.type === 'regular' && item.messenger === 'email'
+              && serverConfig.privacy?.individual_tracking && !serverConfig.privacy?.disable_tracking
+              && $can('campaigns:manage', 'campaigns:manage_all')"
+            prepend-icon="mdi-email-edit-outline"
+            title="Resend to non-openers"
+            subtitle="Create a draft for review"
+            @click="cloneCampaign('Resend – ' + item.name, item, true)"
+          />
           <v-tooltip v-if="$can('campaigns:manage', 'campaigns:manage_all')" :text="$t('globals.buttons.clone')" location="top">
             <template #activator="{ props }">
               <v-list-item
@@ -380,6 +420,7 @@
             </template>
           </v-tooltip>
         </row-actions>
+        </div>
       </template>
 
       <template #no-data>
@@ -404,6 +445,22 @@
       is-post
       @close="closePreview"
     />
+    <v-dialog :model-value="!!organizing" max-width="520" :persistent="busyLibrary" @update:model-value="organizing = null">
+      <v-card v-if="organizing" :title="organizing.name">
+        <v-card-text>
+          <v-combobox v-model="folder" label="My folder" :items="folders" clearable maxlength="80"
+            hint="Choose a folder or type a new name. Clear to remove." persistent-hint variant="outlined" />
+          <v-textarea v-model="note" label="Internal notes" class="mt-5" variant="outlined" maxlength="4000"
+            hint="Shared with campaign managers. Never included in messages." persistent-hint />
+        </v-card-text>
+        <v-card-actions>
+          <v-btn :disabled="busyLibrary" @click="organizing = null">Cancel</v-btn>
+          <v-btn color="primary" :loading="busyLibrary" @click="saveOrganization(organizing.id, {
+            folder: folder || '', ...(note !== previous ? { note, previous } : {}),
+          })">Save</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
   </section>
 </template>
 
@@ -429,7 +486,7 @@ export default {
     return {
       routeQuery: useRouteQuery({
         ...tableQuery(['created_at', 'name', 'status', 'updated_at', 'subject'], 'desc'),
-        query: '', tags: [], status: ['', 'draft', 'scheduled', 'running', 'paused', 'finished', 'cancelled'],
+        query: '', tags: [], folder: '', favorites: ['', 'true'], status: ['', 'draft', 'scheduled', 'running', 'paused', 'finished', 'cancelled'],
       }),
     };
   },
@@ -450,16 +507,79 @@ export default {
 
   data() {
     return {
+      inboxUnread: 0, inboxTimer: null,
       previewItem: null,
       queryParams: this.routeQuery.read(),
       campaignTagOptions: [],
       campaignStatsData: {},
       campaignStatsRefreshTimer: null,
+      organized: {}, busyLibrary: false, organizing: null, note: '', previous: '', folder: '',
       bulk: { checked: [], all: false },
     };
   },
 
   methods: {
+    async refreshInbox() {
+      if (document.hidden) return;
+      try {
+        this.inboxUnread = (await this.$api.campaignInbox(true)).unread;
+      } catch {
+        this.inboxUnread = 0;
+      }
+    },
+    async loadLibrary() {
+      const { items } = await this.$api.getCampaignLibrary();
+      this.organized = Object.fromEntries(items.map(item => [item.id, item]));
+    },
+    async openOrganization(item) {
+      this.busyLibrary = true;
+      try {
+        const { note } = await this.$api.getCampaignOrganization(item.id);
+        this.previous = note;
+        this.note = note;
+        this.folder = this.organized[item.id]?.folder || '';
+        this.organizing = item;
+      } finally {
+        this.busyLibrary = false;
+      }
+    },
+    async saveOrganization(id, edit) {
+      this.busyLibrary = true;
+      try {
+        await this.$api.organizeCampaign(id, edit);
+        this.organizing = null;
+        await this.loadLibrary();
+        if (this.queryParams.folder || this.queryParams.favorites) this.onSearchSubmit();
+      } finally {
+        this.busyLibrary = false;
+      }
+    },
+    filterStatus(status) {
+      this.queryParams.status = status === 'all' ? '' : status;
+      this.onSearchSubmit();
+    },
+
+    primaryLabel(item) {
+      if (!this.$can('campaigns:manage', 'campaigns:manage_all')) return 'View';
+      if (item.subjectTest?.awaiting && item.status === 'paused' && this.$can('campaigns:send')) return 'Choose winner';
+      if (item.subjectTest || item.reviewState) return 'Review';
+      if (item.status === 'draft') return 'Continue editing';
+      if (item.status === 'scheduled' && this.$can('campaigns:send')) return 'Edit schedule';
+      if (item.status === 'paused') return 'Review';
+      return 'View';
+    },
+
+    deliveryPrompt(item) {
+      const action = 'Resume sending this campaign?';
+      if (item.resendDays) {
+        const count = 1 + (item.deliveryRules?.steps?.length || 0);
+        const target = item.deliveryRules?.mode === 'opened_no_click' ? 'readers who opened without clicking' : 'non-openers';
+        return `${action} Up to ${count} follow-up${count === 1 ? '' : 's'} will go to ${target}.`;
+      }
+      if (item.nonOpenerSource) return `${action} The saved campaign activity filter will apply.`;
+      return action;
+    },
+
     restoreQuery(state) {
       this.queryParams = state;
       this.bulk.checked = [];
@@ -502,13 +622,13 @@ export default {
       return this.$can('campaigns:send') && c.status === 'draft' && c.sendAt;
     },
     canPause(c) {
-      return c.status === 'running';
+      return c.status === 'running' || (c.status === 'scheduled' && !!c.subjectTest);
     },
     canCancel(c) {
       return c.status === 'running' || c.status === 'paused';
     },
     canResume(c) {
-      return this.$can('campaigns:send') && c.status === 'paused';
+      return this.$can('campaigns:send') && c.status === 'paused' && !c.subjectTest?.awaiting;
     },
     isSheduled(c) {
       return c.status === 'scheduled' || c.sendAt !== null;
@@ -546,6 +666,7 @@ export default {
     },
 
     onSearchSubmit() {
+      this.bulk = { checked: [], all: false };
       this.queryParams.page = 1;
       this.getCampaigns();
     },
@@ -611,6 +732,8 @@ export default {
         page: this.queryParams.page,
         per_page: this.queryParams.perPage,
         query: this.queryParams.query.replace(/[^\p{L}\p{N}\s]/gu, ' '),
+        folder: this.queryParams.folder || undefined,
+        favorites: this.queryParams.favorites || undefined,
         tag: tags,
         status: this.queryParams.status || undefined,
         order_by: this.queryParams.orderBy,
@@ -686,7 +809,7 @@ export default {
       });
     },
 
-    async cloneCampaign(name, c) {
+    async cloneCampaign(name, c, resend = false) {
       // Fetch the body and attribs (preheader, batching, user attribs) from the
       // server. Raw keys, since attribs are sent back to the API as-is.
       const src = await this.$api.getCampaignRaw(c.id);
@@ -695,6 +818,10 @@ export default {
 
       const data = {
         name,
+        activity_rules: resend ? {} : (src.activity_rules || {}),
+        delivery_rules: { gap: src.delivery_rules?.gap || 0 },
+        engagement: resend ? '' : (src.engagement || ''),
+        non_opener_source: resend ? c.id : (src.non_opener_source || ''),
         subject: c.subject,
         list_record_ids: c.lists
           .map((l) => l.id)
@@ -710,18 +837,18 @@ export default {
         body: src.body,
         body_source: src.body_source ?? null,
         attribs,
-        altbody: c.altbody,
+        altbody: src.altbody,
         headers: c.headers,
         // A clone is a new draft: never carry over the original's schedule.
         send_later: false,
         send_at: null,
-        archive: c.archive,
+        archive: !resend && c.archive,
         archive_template_id: c.archiveTemplateId,
         archive_meta: c.archiveMeta,
-        media: c.media.map((m) => m.id),
+        media_record_ids: c.media.map((m) => m.id).filter(Boolean),
       };
 
-      if (c.archive) {
+      if (data.archive) {
         data.archive_slug = `${name.toLowerCase().replace(/[^a-z0-9]/g, '-')}-${Date.now().toString().slice(-4)}`;
       }
 
@@ -785,6 +912,12 @@ export default {
   },
 
   computed: {
+    canOrganize() {
+      return this.$can('campaigns:manage', 'campaigns:manage_all');
+    },
+    folders() {
+      return [...new Set(Object.values(this.organized).map(item => item.folder).filter(Boolean))].sort();
+    },
     ...mapState(['campaigns', 'loading', 'serverConfig']),
 
     pluginChannelList() {
@@ -809,7 +942,7 @@ export default {
         {
           title: '',
           key: 'actions',
-          width: '52px',
+          width: '155px',
           sortable: false,
           align: 'end',
         },
@@ -844,6 +977,12 @@ export default {
   },
 
   mounted() {
+    if (this.canOrganize) {
+      this.loadLibrary();
+      this.refreshInbox();
+      this.inboxTimer = setInterval(this.refreshInbox, 60000);
+      document.addEventListener('visibilitychange', this.refreshInbox);
+    }
     this.loadCampaignTagsCatalog();
     this.getCampaigns();
     this.refreshCampaignStats();
@@ -851,6 +990,8 @@ export default {
   },
 
   beforeUnmount() {
+    clearInterval(this.inboxTimer);
+    document.removeEventListener('visibilitychange', this.refreshInbox);
     events.$off('page.refresh', this.getCampaigns);
     this.unsubscribeCampaignStats();
   },

@@ -70,6 +70,8 @@ type campaignProbe struct {
 	mu                            sync.Mutex
 	prepares, resets              int
 	mixed, emptyRetry, resetError bool
+	sampleVariant                 string
+	scheduledAt                   time.Time
 	fetches                       []time.Time
 	fetchErr                      error
 	more                          bool
@@ -94,7 +96,7 @@ func (s *campaignProbe) NextSubscribers(id, limit int) ([]models.Subscriber, boo
 			{Base: models.Base{RecordID: "subrid000000001"}, Email: "a@example.com"},
 		}, false, nil
 	}
-	return []models.Subscriber{{Base: models.Base{RecordID: "subrid000000001"}, Email: "a@example.com"}}, s.more, nil
+	return []models.Subscriber{{Base: models.Base{RecordID: "subrid000000001"}, Email: "a@example.com", SubjectVariant: s.sampleVariant}}, s.more, nil
 }
 
 func (s *campaignProbe) RollbackCampaignLedgerInflight(int, string) error {
@@ -131,16 +133,18 @@ type probeMessenger struct {
 	fail      bool
 	succeedOn int
 	calls     int
+	subjects  []string
 }
 
 func (*probeMessenger) Name() string { return "email" }
 func (*probeMessenger) Close() error { return nil }
 func (*probeMessenger) Flush() error { return nil }
 
-func (m *probeMessenger) Push(models.Message) error {
+func (m *probeMessenger) Push(msg models.Message) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.calls++
+	m.subjects = append(m.subjects, msg.Subject)
 	if m.calls == m.failOn || (m.fail && m.calls != m.succeedOn) {
 		return errors.New("delivery failed")
 	}
@@ -297,7 +301,8 @@ func (s *campaignProbe) ResetCampaignLedgerInflight(int) (int64, error) {
 	return 0, nil
 }
 
-func (s *campaignProbe) ScheduleCampaignBatch(id int, _ time.Time) error {
+func (s *campaignProbe) ScheduleCampaignBatch(id int, at time.Time) error {
+	s.scheduledAt = at
 	return s.UpdateCampaignStatus(id, models.CampaignStatusScheduled)
 }
 
@@ -474,6 +479,43 @@ func TestSupersededCampaignDoesNotNotify(t *testing.T) {
 			p.cleanup()
 			if scenario == "rescheduled" && store.writes != 0 {
 				t.Fatal("tried to finish a scheduled campaign")
+			}
+		})
+	}
+}
+
+func TestSubjectWinnerDelivery(t *testing.T) {
+	for _, winner := range []string{"", "A", "B"} {
+		synctest.Test(t, func(t *testing.T) {
+			store := &campaignProbe{}
+			messenger := &probeMessenger{}
+			m, p := probeCampaign(t, store, messenger)
+			defer m.Close()
+			m.cfg.IndividualTracking = true
+			p.camp.Subject = "First"
+			p.camp.SubjectB = "Second {{ .Subscriber.Email }}"
+			p.camp.SubjectTest = &models.SubjectTest{Winner: winner}
+			p.camp.SubjectSettings.Hours = 6
+			deadline := time.Now().Add(6 * time.Hour)
+			if winner == "" {
+				store.sampleVariant = "B"
+			}
+			go m.Run()
+			time.Sleep(2 * time.Minute)
+			synctest.Wait()
+			status, want := models.CampaignStatusFinished, "First"
+			if winner == "" {
+				want = "Second a@example.com"
+				status = models.CampaignStatusScheduled
+				if !store.scheduledAt.Equal(deadline) {
+					t.Fatalf("scheduled at %v want %v", store.scheduledAt, deadline)
+				}
+			}
+			if winner == "B" {
+				want = "Second a@example.com"
+			}
+			if store.status != status || len(messenger.subjects) != 1 || messenger.subjects[0] != want {
+				t.Fatalf("winner %q, status %q, subjects %v", winner, store.status, messenger.subjects)
 			}
 		})
 	}

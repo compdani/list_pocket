@@ -68,7 +68,12 @@ func (a *App) GCCampaignAnalytics(re *pbcore.RequestEvent) error {
 		if err := a.core.DeleteCampaignViews(t); err != nil {
 			return err
 		}
-		err = a.core.DeleteCampaignLinkClicks(t)
+		if err := a.core.DeleteCampaignLinkClicks(t); err != nil {
+			return err
+		}
+		err = a.core.DeleteCampaignConversions(t)
+	case "conversions":
+		err = a.core.DeleteCampaignConversions(t)
 	case "views":
 		err = a.core.DeleteCampaignViews(t)
 	case "clicks":

@@ -102,6 +102,24 @@ const routes = [
     component: () => import('../views/Campaigns.vue'),
   },
   {
+    path: '/campaigns/inbox',
+    name: 'campaignInbox',
+    meta: { nav: 'campaigns', title: 'campaigns.inbox', group: 'campaigns' },
+    component: () => import('../views/CampaignInbox.vue'),
+  },
+  {
+    path: '/campaigns/calendar',
+    name: 'campaignCalendar',
+    meta: { nav: 'campaigns', title: 'campaigns.calendar', group: 'campaigns' },
+    component: () => import('../views/CampaignCalendar.vue'),
+  },
+  {
+    path: '/campaigns/segments',
+    name: 'audienceSegments',
+    meta: { nav: 'campaigns', title: 'campaigns.mySegments', group: 'campaigns' },
+    component: () => import('../views/Segments.vue'),
+  },
+  {
     path: '/campaigns/media',
     name: 'media',
     meta: { title: 'globals.terms.media', group: 'campaigns' },
@@ -265,7 +283,7 @@ const router = createRouter({
     // Settings handles lazy field anchors and keeps the scroll position while typing.
     if (to.name === 'settings') return from.name === 'settings' || to.hash ? false : { top: 0 };
     if (to.hash) {
-      const campaignTabHashes = new Set(['#campaign', '#content', '#attribs', '#archive']);
+      const campaignTabHashes = new Set(['#campaign', '#audience', '#content', '#review', '#attribs', '#archive']);
 
       if (to.name === 'campaign' && campaignTabHashes.has(to.hash)) {
         return false;
