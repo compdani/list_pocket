@@ -104,6 +104,9 @@ func (a *App) mcpToolSpec(tool assistantTool) pbmcp.ToolSpec {
 	}
 	spec.Handler = a.mcpToolHandler(tool)
 	if tool.mutation {
+		if tool.name == "create_campaign_draft" {
+			spec.Prepare = a.prepareCampaignProposal
+		}
 		if tool.name == "propose_plugin" {
 			spec.Prepare = a.mcpPreparePluginProposal
 		}
@@ -375,7 +378,11 @@ func mcpSummarize(name string) func(map[string]any) string {
 		case "create_campaign_draft":
 			if draft := summaryObject(args, "draft"); draft != nil {
 				if campaign := summaryText(draft, "name"); campaign != "" {
-					return fmt.Sprintf("campaign %q", campaign)
+					summary := fmt.Sprintf("campaign %q", campaign)
+					if template := summaryText(draft, "template_name"); template != "" {
+						summary += fmt.Sprintf(" with template %q", template)
+					}
+					return summary
 				}
 			}
 		}

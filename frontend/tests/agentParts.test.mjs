@@ -77,3 +77,11 @@ test('a line diff keeps what is unchanged', () => {
   assert.deepEqual(lineDiff('', 'a').filter((l) => l.kind === 'added').map((l) => l.text), ['a']);
   assert.equal(lineDiff('x\n'.repeat(3000), 'y\n'.repeat(3000)), null);
 });
+
+test('campaign proposals identify the template and tag-only scope', () => {
+  const draft = { name: 'Invite', template_name: 'Base DREIA', include_tags: ['VIP'], exclude_tags: ['Staff'] };
+  const proposal = { tool: 'create_campaign_draft', arguments: { draft } };
+  assert.equal(proposalTitle(proposal), 'Invite · Base DREIA · All accessible active lists · Include any of VIP · Exclude Staff');
+  draft.list_record_ids = ['news'];
+  assert.doesNotMatch(proposalTitle(proposal), /All accessible/);
+});

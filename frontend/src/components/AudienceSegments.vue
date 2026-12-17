@@ -14,7 +14,7 @@
           <v-btn class="my-3" color="primary" type="submit" :disabled="!name.trim() || !audience || busy" data-cy="save-segment">
             Save current filters
           </v-btn>
-          <p v-if="!audience" class="text-caption">Select a list before saving.</p>
+          <p v-if="!audience" class="text-caption">Select a list or include a subscriber tag before saving.</p>
         </v-form>
         <v-divider class="my-4" />
         <v-progress-linear v-if="busy" indeterminate />

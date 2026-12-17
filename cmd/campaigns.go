@@ -144,8 +144,13 @@ func normalizeCampaignReqBody(body []byte) ([]byte, error) {
 				if id, err := strconv.Atoi(strings.TrimSpace(n)); err == nil {
 					listIDs = append(listIDs, id)
 				} else {
+					if strings.TrimSpace(n) == "" {
+						return nil, errors.New("empty list ID")
+					}
 					addRecordID(n)
 				}
+			default:
+				return nil, errors.New("invalid list ID")
 			}
 		}
 		encoded, err := json.Marshal(listIDs)
@@ -561,8 +566,37 @@ func (a *App) checkFollowUpDelivery(re *pbcore.RequestEvent, id string) error {
 	return a.validateNonOpenerSource(re, id, campaign)
 }
 
-// CreateCampaign handles campaign creation.
-// Newly created campaigns are always drafts.
+// Resolve tag-only drafts to a fixed set of authorized lists. This keeps
+// consent, unsubscribe, send permissions and delivery rechecks list-based.
+// Never expand an explicit selection after filtering inaccessible IDs.
+func (a *App) campaignAudienceLists(user auth.User, o *campReq) ([]string, error) {
+	const access = auth.PermTypeGet | auth.PermTypeManage
+	o.IncludeTags = core.NormalizeCampaignTags(o.IncludeTags)
+	o.ExcludeTags = core.NormalizeCampaignTags(o.ExcludeTags)
+	if len(o.ListRecordIDs) != 0 || len(o.ListIDs) != 0 || len(o.IncludeTags) == 0 ||
+		(o.Type != "" && o.Type != models.CampaignTypeRegular) {
+		return user.FilterListsByPerm(access, o.ListRecordIDs), nil
+	}
+	all, permitted := user.GetPermittedLists(access)
+	ids, err := a.core.ResolveListIDs(nil, permitted)
+	if err != nil {
+		return nil, err
+	}
+	lists, err := a.core.GetListsMinimal("", models.ListStatusActive, all, ids)
+	if err != nil {
+		return nil, err
+	}
+	if len(lists) == 0 {
+		return nil, apperr.BadRequest("Tag targeting requires access to an active list.")
+	}
+	refs := make([]string, len(lists))
+	for i, list := range lists {
+		refs[i] = list.RecordID
+	}
+	return refs, nil
+}
+
+// CreateCampaign always creates a draft.
 func (a *App) CreateCampaign(re *pbcore.RequestEvent) error {
 	var o campReq
 	if err := bindCampaignReq(re, &o); err != nil {
@@ -573,7 +607,10 @@ func (a *App) CreateCampaign(re *pbcore.RequestEvent) error {
 
 	// Filter lists against the current user's permitted lists.
 	user := auth.GetUserRE(re)
-	filteredListRecordIDs := user.FilterListsByPerm(auth.PermTypeGet|auth.PermTypeManage, o.ListRecordIDs)
+	filteredListRecordIDs, err := a.campaignAudienceLists(user, &o)
+	if err != nil {
+		return err
+	}
 	resolvedListIDs, err := a.core.ResolveListIDs(nil, filteredListRecordIDs)
 	if err != nil {
 		return apperr.BadRequest(a.i18n.Ts("globals.messages.errorInvalidIDs", "error", err.Error()))
@@ -697,7 +734,10 @@ func (a *App) UpdateCampaign(re *pbcore.RequestEvent) error {
 	a.log.Printf("update campaign: received record_id=%q name=%q status=%q content_type=%q list_ids=%v media_ids=%v media_record_ids=%v archive=%v",
 		recordID, o.Name, cm.Status, o.ContentType, o.ListIDs, o.MediaIDs, o.MediaRecordIDs, o.Archive)
 
-	filteredListRecordIDs := user.FilterListsByPerm(auth.PermTypeGet|auth.PermTypeManage, o.ListRecordIDs)
+	filteredListRecordIDs, err := a.campaignAudienceLists(user, &o)
+	if err != nil {
+		return err
+	}
 	o.ListIDs, err = a.core.ResolveListIDs(nil, filteredListRecordIDs)
 	if err != nil {
 		return apperr.BadRequest(a.i18n.Ts("globals.messages.errorInvalidIDs", "error", err.Error()))
@@ -1583,7 +1623,10 @@ func (a *App) EstimateCampaignAudience(re *pbcore.RequestEvent) error {
 		return err
 	}
 	user := auth.GetUserRE(re)
-	lists := user.FilterListsByPerm(auth.PermTypeGet|auth.PermTypeManage, o.ListRecordIDs)
+	lists, err := a.campaignAudienceLists(user, &o.campReq)
+	if err != nil {
+		return err
+	}
 	if preview := o.Preview; preview != nil {
 		if !user.HasPerm(auth.PermSubscribersGetAll) && !user.HasPerm(auth.PermSubscribersGet) {
 			return apperr.Forbidden("Subscriber access is required to preview recipients.")

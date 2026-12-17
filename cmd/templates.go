@@ -9,7 +9,7 @@ import (
 	"html/template"
 	"io"
 	"net/http"
-	"regexp"
+
 	"strconv"
 	"strings"
 
@@ -29,10 +29,6 @@ const (
 		<p>Nam luctus dui non placerat mattis. Morbi non accumsan orci, vel interdum urna. Duis faucibus id nunc ut euismod. Curabitur et eros id erat feugiat fringilla in eget neque. Aliquam accumsan cursus eros sed faucibus.</p>
 
 		<p>Here is a link to <a href="{{ RootURL }}" target="_blank">listpocket</a>.</p>`
-)
-
-var (
-	regexpTplTag = regexp.MustCompile(`{{(\s+)?template\s+?"content"(\s+)?\.(\s+)?}}`)
 )
 
 func bindTemplateReq(re *pbcore.RequestEvent, out *models.Template) error {
@@ -146,7 +142,7 @@ func (a *App) PreviewTemplateBody(re *pbcore.RequestEvent) error {
 		tpl.Type = models.TemplateTypeCampaign
 	}
 
-	if (tpl.Type == models.TemplateTypeCampaign || tpl.Type == models.TemplateTypeCampaignSMS) && !regexpTplTag.MatchString(tpl.Body) {
+	if (tpl.Type == models.TemplateTypeCampaign || tpl.Type == models.TemplateTypeCampaignSMS) && !models.HasContentSlot(tpl.Body) {
 		return apperr.BadRequest(a.i18n.Ts("templates.placeholderHelp", "placeholder", tplTag))
 	}
 
@@ -286,7 +282,7 @@ func (a *App) validateTemplate(o models.Template) error {
 		return errors.New(a.i18n.T("campaigns.fieldInvalidName"))
 	}
 
-	if (o.Type == models.TemplateTypeCampaign || o.Type == models.TemplateTypeCampaignSMS) && !regexpTplTag.MatchString(o.Body) {
+	if (o.Type == models.TemplateTypeCampaign || o.Type == models.TemplateTypeCampaignSMS) && !models.HasContentSlot(o.Body) {
 		return apperr.BadRequest(a.i18n.Ts("templates.placeholderHelp", "placeholder", tplTag))
 	}
 

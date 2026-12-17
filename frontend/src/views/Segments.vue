@@ -80,7 +80,9 @@ export default {
         ...(s.rules.excludeTags || [])].some((v) => v.toLowerCase().includes(q)));
     },
     issue() {
-      if (!this.draft || !this.draft.listRecordIds.length) return 'Select a list to estimate recipients.';
+      if (!this.draft || (!this.draft.listRecordIds.length && !this.draft.includeTags.some((tag) => tag.trim()))) {
+        return 'Select a list or include a subscriber tag to estimate recipients.';
+      }
       if (this.draft.listRecordIds.some((id) => !this.lists.some((l) => l.id === id))) return 'Remove unavailable lists before saving.';
       if (conditions(this.draft).some((r) => !this.activities.some((a) => a.value === r.activity))) return 'Choose an available activity filter.';
       return '';

@@ -40,6 +40,15 @@ export function proposalInfo(tool) {
 
 export function proposalTitle(part) {
   const args = part.arguments || {};
+  if (part.tool === 'create_campaign_draft' && args.draft) {
+    const draft = args.draft;
+    const title = args.summary || draft.name || proposalInfo(part.tool).label;
+    const tags = Array.isArray(draft.include_tags) ? draft.include_tags.join(', ') : '';
+    const excluded = Array.isArray(draft.exclude_tags) ? draft.exclude_tags.join(', ') : '';
+    const allLists = tags && !draft.list_record_ids?.length && !draft.lists?.length;
+    return [title, draft.template_name, allLists && 'All accessible active lists',
+      tags && `Include any of ${tags}`, excluded && `Exclude ${excluded}`].filter(Boolean).join(' · ');
+  }
   return args.summary || proposalInfo(part.tool).label;
 }
 

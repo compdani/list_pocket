@@ -39,6 +39,9 @@ func TestPrivateAudienceSegments(t *testing.T) {
 		err := a.AudienceSegments(e)
 		return rec.Body.String(), err
 	}
+	if body, err := request("POST", "", `{"name":"Tag only","rules":{"include_tags":["VIP"]}}`); err != nil || !strings.Contains(body, list.RecordID) {
+		t.Fatalf("tag-only segment %s %v", body, err)
+	}
 	payload := fmt.Sprintf(`{"name":"Fans","rules":{"list_record_ids":["%s"],"include_tags":["vip"]}}`, list.RecordID)
 	if _, err := request("POST", "", payload); err != nil {
 		t.Fatal(err)

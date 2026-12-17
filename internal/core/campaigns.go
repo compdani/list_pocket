@@ -19,6 +19,18 @@ import (
 	null "gopkg.in/volatiletech/null.v6"
 )
 
+// NormalizeCampaignTags keeps draft estimates consistent with saved filters.
+func NormalizeCampaignTags(tags []string) []string {
+	// Subscriber tags may contain spaces, unlike campaign labels.
+	var out []string
+	for _, tag := range tags {
+		if tag = strings.TrimSpace(tag); tag != "" {
+			out = append(out, tag)
+		}
+	}
+	return out
+}
+
 func sqliteCampaignAltBodyValue(v null.String) string {
 	if v.Valid {
 		return v.String
@@ -1331,7 +1343,10 @@ func (c *Core) createCampaignSQLite(o models.Campaign, listIDs []int, mediaRecor
 	bodySource := o.BodySource
 	templateID := o.TemplateID
 
-	if tpl.Type == models.TemplateTypeCampaignVisual && !models.ChannelFor(messenger).TextPipeline {
+	// Visual designs with a content slot can wrap a text editor's message.
+	// Only import the design as the message when it isn't being used as a wrapper.
+	wrap := models.HasContentSlot(tpl.Body) && contentType != models.CampaignContentTypeVisual && contentType != models.CampaignContentTypeGrapes
+	if tpl.Type == models.TemplateTypeCampaignVisual && !models.ChannelFor(messenger).TextPipeline && !wrap {
 		contentType = models.CampaignContentTypeVisual
 		templateID.Valid = false
 		templateID.String = ""
@@ -1342,7 +1357,7 @@ func (c *Core) createCampaignSQLite(o models.Campaign, listIDs []int, mediaRecor
 			bodySource.Valid = true
 			bodySource.String = tpl.BodySource.String
 		}
-	} else if body == "" && tpl.Body != "" {
+	} else if body == "" && tpl.Body != "" && !wrap {
 		body = tpl.Body
 		if !bodySource.Valid && tpl.BodySource.Valid {
 			bodySource.Valid = true
@@ -1419,8 +1434,8 @@ func (c *Core) createCampaignSQLite(o models.Campaign, listIDs []int, mediaRecor
 		campaignRec.Set("activity_rules", o.ActivityRules)
 		campaignRec.Set("engagement", o.Engagement)
 		campaignRec.Set("non_opener_source", o.NonOpenerSource)
-		campaignRec.Set("include_tags", normalizeTags(o.IncludeTags))
-		campaignRec.Set("exclude_tags", normalizeTags(o.ExcludeTags))
+		campaignRec.Set("include_tags", NormalizeCampaignTags(o.IncludeTags))
+		campaignRec.Set("exclude_tags", NormalizeCampaignTags(o.ExcludeTags))
 		campaignRec.Set("messenger", messenger)
 		campaignRec.Set("template_id", templateRecordID)
 		campaignRec.Set("to_send", 0)
@@ -1581,8 +1596,8 @@ func (c *Core) updateCampaignSQLite(recordID string, o models.Campaign, listIDs 
 		rec.Set("activity_rules", o.ActivityRules)
 		rec.Set("engagement", o.Engagement)
 		rec.Set("non_opener_source", o.NonOpenerSource)
-		rec.Set("include_tags", normalizeTags(o.IncludeTags))
-		rec.Set("exclude_tags", normalizeTags(o.ExcludeTags))
+		rec.Set("include_tags", NormalizeCampaignTags(o.IncludeTags))
+		rec.Set("exclude_tags", NormalizeCampaignTags(o.ExcludeTags))
 		rec.Set("messenger", msgr)
 		rec.Set("template_id", templateRecordID)
 		rec.Set("archive", o.Archive)

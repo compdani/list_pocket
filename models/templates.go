@@ -3,6 +3,7 @@ package models
 import (
 	"fmt"
 	"html/template"
+	"regexp"
 	"strings"
 	txttpl "text/template"
 	"time"
@@ -84,3 +85,9 @@ type CampaignAnalyticsLink struct {
 	URL   string `db:"url" json:"url"`
 	Count int    `db:"count" json:"count"`
 }
+
+var (
+	contentSlot = regexp.MustCompile(`{{(\s+)?template\s+?"content"(\s+)?\.(\s+)?}}`)
+)
+
+func HasContentSlot(body string) bool { return contentSlot.MatchString(body) }

@@ -42,6 +42,28 @@ func TestCampaignDeliveryPermissions(t *testing.T) {
 		e.Set(auth.UserHTTPCtxKey, user)
 		return e
 	}
+	tagDraft := `{"name":"Tag draft","subject":"Hello","body":"Message","include_tags":["VIP Member"]}`
+	if err := a.CreateCampaign(request(sender, "", tagDraft)); err != nil {
+		t.Fatal(err)
+	}
+	tagged, err := a.pb.FindFirstRecordByData("campaigns", "name", "Tag draft")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.checkCampaignSend(sender, tagged.Id); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.UpdateCampaign(request(managerOnly, tagged.Id, tagDraft)); err != nil {
+		t.Fatal(err)
+	}
+	if !isHTTPStatus(a.checkCampaignSend(sender, tagged.Id), 403) {
+		t.Fatal("updated audience omitted additional list")
+	}
+	for _, extra := range []string{`"include_tags":[" "]`, `"exclude_tags":["vip"]`, `"include_tags":["vip"],"list_record_ids":["missing"]`} {
+		if err := a.CreateCampaign(request(sender, "", `{"name":"Bad","subject":"Hello",`+extra+`}`)); err == nil {
+			t.Fatalf("accepted %s", extra)
+		}
+	}
 	data := fmt.Sprintf(`{"name":"Test","subject":"Hello","body":"Body","status":"running","messenger":"email","list_record_ids":["%s"]}`, list.RecordID)
 	if err := a.CreateCampaign(request(managerOnly, "", data)); err != nil {
 		t.Fatal(err)

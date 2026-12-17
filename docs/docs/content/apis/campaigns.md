@@ -287,13 +287,20 @@ ______________________________________________________________________
 
 Create a new campaign.
 
+For a regular campaign, provide list record IDs, subscriber include tags, or both.
+With only `include_tags`, saving records all active lists you can access at that time.
+Subscribers must be eligible on at least one of those lists and receive at most one copy.
+An unsubscribe applies to all recorded lists for that channel. Opt-in campaigns require explicit lists.
+
 ##### Parameters
 
 | Name         | Type       | Required | Description                                                                                                            |
 | :----------- | :--------- | :------- | :--------------------------------------------------------------------------------------------------------------------- |
 | name         | string     | Yes      | Campaign name.                                                                                                         |
 | subject      | string     | Yes      | Campaign email subject.                                                                                                |
-| list_record_ids | string\[\] | Yes      | List record IDs to send campaign to.                                                                                          |
+| list_record_ids | string\[\] | Conditional | Restrict delivery to these lists. |
+| include_tags | string\[\] | Conditional | Match any of these subscriber tags. |
+| exclude_tags | string\[\] | | Skip subscribers matching any of these tags. |
 | from_email   | string     |          | Sender mailbox or campaign template expression. The rendered mailbox determines SMTP routing with `email`.                                      |
 | type         | string     | Yes      | Campaign type: 'regular' or 'optin'.                                                                                   |
 | content_type | string     | Yes      | Content type: 'richtext', 'html', 'markdown', 'plain', 'visual'.                                                       |

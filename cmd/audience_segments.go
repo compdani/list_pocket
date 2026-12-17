@@ -76,8 +76,15 @@ func (a *App) AudienceSegments(re *pbcore.RequestEvent) error {
 		if !strHasLen(item.Name, 1, 100) {
 			return apperr.BadRequest("Enter a segment name of up to 100 characters.")
 		}
-		r := item.Rules
-		allowed := user.FilterListsByPerm(auth.PermTypeGet|auth.PermTypeManage, r.Lists)
+		r := &item.Rules
+		target := campReq{ListRecordIDs: r.Lists, Campaign: models.Campaign{IncludeTags: r.Include}}
+		allowed, err := a.campaignAudienceLists(user, &target)
+		if err != nil {
+			return err
+		}
+		if len(r.Lists) == 0 {
+			r.Lists = allowed
+		}
 		ids, err := a.core.ResolveListIDs(nil, allowed)
 		if err != nil {
 			return err
@@ -97,7 +104,7 @@ func (a *App) AudienceSegments(re *pbcore.RequestEvent) error {
 		}
 		rec.Set("owner", user.RecordID)
 		rec.Set("name", item.Name)
-		rec.Set("rules", r)
+		rec.Set("rules", *r)
 		if err := a.pb.Save(rec); err != nil {
 			return apperr.BadRequest("Could not save the segment. Use a unique name and check the filters.")
 		}

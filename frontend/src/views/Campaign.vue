@@ -412,6 +412,10 @@
           class="mb-4 list-selector"
           @update:model-value="onListsChange"
         />
+        <p v-if="data.type !== 'optin' && !selectedListIds.length" class="form-help mb-4">
+          Leave lists empty to match tags across all active lists you can access.
+          Saving records those lists. Unsubscribing applies to all of them.
+        </p>
         <activity-filters v-if="form.nonOpenerSource || (form.messenger === 'email' && data.type !== 'optin')"
           :form="form" :activities="activities" :campaign-id="data.id" :disabled="!canEdit || !!sequenceDepth || (isEditing && data.status !== 'draft')"
           @change="Object.assign(form, $event)" @sources="sourceOptions = $event" />
@@ -461,7 +465,7 @@
             <strong v-else>{{ audienceCount === null ? 'Unavailable' : $utils.formatNumber(audienceCount) }}</strong>
           </div>
           <div class="text-caption text-medium-emphasis">
-            {{ selectedListIds.length ? 'Includes list, tag and activity filters. Rechecked at delivery.' : 'Select a list to see your audience.' }}
+            {{ hasAudience ? 'Includes list, tag and activity filters. Rechecked at delivery.' : 'Select a list or include a subscriber tag to see your audience.' }}
           </div>
           <v-btn v-if="canPreviewRecipients" class="mt-2" variant="text" color="primary" data-cy="view-recipients"
             @click="recipientsOpen = true">View recipients</v-btn>
@@ -1386,7 +1390,7 @@ export default {
 
     isUnsaved() {
       if (this.isNew) {
-        return !this.createdDraft && Boolean(this.form.name?.trim() || this.form.subject?.trim() || this.selectedListIds.length);
+        return !this.createdDraft && Boolean(this.form.name?.trim() || this.form.subject?.trim() || this.hasAudience);
       }
       return this.canEdit && this.savedState !== null && this.savedState !== this.editState;
     },
@@ -1400,8 +1404,8 @@ export default {
           this.$utils.toast(this.detailsIssue, 'is-danger');
           return;
         }
-        if (!this.selectedListIds.length) {
-          this.$utils.toast('Choose at least one list.', 'is-danger');
+        if (!this.hasAudience) {
+          this.$utils.toast('Choose a list or include a subscriber tag.', 'is-danger');
           return;
         }
         await this.onSubmit('create');
@@ -1415,7 +1419,7 @@ export default {
         this.syncEditorBeforeSubmit();
         await this.$nextTick();
       }
-      if (this.data.status === 'draft' && this.isUnsaved() && !this.detailsIssue && this.selectedListIds.length) {
+      if (this.data.status === 'draft' && this.isUnsaved() && !this.detailsIssue && this.hasAudience) {
         if (!await this.onSubmit('autosave')) return;
       }
       this.onTab(target);
@@ -1816,6 +1820,7 @@ export default {
       }
       const userAttribs = this.stripSystemAttribs(d.attribs);
       this.data = d;
+      if (!this.selectedListIds.length && d.lists?.length) this.form.lists = d.lists;
       this.form.embedImages = d.attribs?.embed_images === true;
       this.form.archiveSlug = d.archiveSlug;
       this.form.attribsStr = JSON.stringify(userAttribs, null, 4);
@@ -1979,7 +1984,7 @@ export default {
         return 'A teammate must approve the saved draft before delivery.';
       }
       if (this.detailsIssue) return this.detailsIssue;
-      if (!this.selectedListIds.length) return 'Choose at least one list in Audience.';
+      if (!this.hasAudience) return 'Choose a list or include a subscriber tag in Audience.';
       if (!this.hidesContentTab && !this.form.content.body?.trim()) return 'Add a message in Content.';
       if (this.form.sendLater && (!this.form.sendAtDate || this.form.sendAtDate <= new Date())) return 'Choose a future delivery time.';
       if (this.form.deliveryRules.gap && this.form.messenger !== 'email') return 'Remove the frequency limit in Audience or choose email.';
@@ -2114,6 +2119,11 @@ export default {
           listValue: list.id,
         }))
         : [];
+    },
+
+    hasAudience() {
+      return this.selectedListIds.length > 0 || (this.data.type !== 'optin'
+        && this.form.includeTags?.some((tag) => typeof tag === 'string' && tag.trim()));
     },
 
     selectedListIds() {
@@ -2325,7 +2335,7 @@ export default {
     },
 
     audienceRequest() {
-      if (!this.canEdit || !this.selectedListIds.length) return null;
+      if (!this.canEdit || !this.hasAudience) return null;
       return {
         id: this.data.id || '',
         type: this.data.type || 'regular',
