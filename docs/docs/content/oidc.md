@@ -1,116 +1,14 @@
+# Single sign-on
 
-## OIDC Single Sign On
+List Pocket does **not** currently include built-in OIDC/OpenID Connect single sign-on. The **Settings → Security** tab only configures CAPTCHA and CORS origins.
 
-List Pocket supports single sign-on with OIDC (OpenID Connect). Any standards compliant OIDC provider can be configured in Settings -> Security -> OIDC
+## Signing in
 
-### User auto-creation
-If `Settings -> Security -> OIDC -> Auto-create users` is turned on, when users login via OIDC, an account is auto-created if an existing account is not found (based on the OIDC e-mail ID).
+- **Regular users** sign in at `/admin/login` with a username and password. Accounts can enable TOTP two-factor authentication from the user profile.
+- **API users** are created in **Users** with type `api` and receive a generated token for the HTTP API. See [APIs](apis/apis.md#authentication).
 
-# Tutorials
+## Trusted token exchange
 
-Tutorials for configuring List Pocket SSO with popular OIDC providers.
+For a trusted upstream portal, the server exposes `GET /user_token`. Send a signed HS256 JWT in the `ExchangeToken` header, signed with the `shared_secret` environment variable and containing an `email` claim and an expiry. If a matching enabled regular user exists, does not have TOTP enabled, and is not an API user, the response is a normal PocketBase auth payload that can be used as the bearer token for `/mailapi` and `/mcp`.
 
-## Keycloak
-Keycloak configuration for List Pocket SSO integration.
-
-### 1. Create a new client in Keycloak
-In the Keycloak admin, use an existing realm, or create a new realm. Create a new client in `Clients → Create`.
-
-- **General Settings**
-    - **Client type**: `OpenID Connect`
-    - **Client ID**: `listpocket` (or any preferred name)
-    - **Name**: Optional descriptive name (e.g., "List Pocket SSO")
-- **Capability Config**:
-    - **Client authentication**: On
-    - **Authorization**: On
-    - **Authentication Flow**
-        - **Standard Flow**: On
-        - **Direct Access grants**: On
-- **Login Settings**:
-    - **Root URL**: Copy the **Redirect URL for oAuth provider** value from List Pocket Admin -> Settings -> Security -> OIDC. It will look like `https://listpocket.yoursite.com/auth/oidc`
-    - **Valid redirect URIs**: Same as the Root URL above
-    - **Valid post logout redirect URIs**: *
-
-After the client creation steps above, go to the client's `Credentials` tab and copy the `Client Secret`.
-
-### 2. Configure List Pocket
-2. In List Pocket Admin -> Settings -> Security -> OIDC.
-    - **Enable OIDC SSO**: Turn on
-    - **Provider URL**: `https://keycloak.yoursite.com/realms/{realm}` (replace `{realm}` with the chosen realm name). This URL is as of v26.3 and may differ across Keycloak versions.
-    - **Provider name**: Set a name to show on the List Pocket login form, eg: `Login with OrgName`
-    - **Client ID**: Client ID set in Keycloak, eg: `listpocket`
-    - **Client Secret**: Client Secret copied from Keycloak
-    - **Auto-create users from SSO**: (Optional) Enable to automatically create users who don't exist
-    - **Default user role**: (Required if auto-create enabled) Select role for new users
-
-
-
-## Authentik  
-Authentik configuration for List Pocket SSO integration.
-
-### 1. Create a new OIDC provider in Authentik
-In the Authentik admin interface, create a new OIDC provider for List Pocket.
-
-- **Provider Settings**:  
-    - **Name**: `listpocket` (or any preferred name)
-    - **Signing Key**: `authentik Self-signed Certificate`
-    - **Client Type**: `Confidential`
-    - **Client ID**: `listpocket` (or any preferred name)
-    - **Redirect URIs**: Copy the **Redirect URL for oAuth provider** value from List Pocket Admin -> Settings -> Security -> OIDC. It will look like `https://listpocket.yoursite.com/auth/oidc`
-
-After creating the provider, copy the **Client Secret**.
-
-### 2. Create an application in Authentik
-Create a new application and connect it to the newly created provider.
-
-- **Application Settings**:
-    - **Name**: `listpocket` (or any preferred name)
-    - **Slug**: `listpocket` (or any preferred slug. Used in the redirect URL)
-    - **Provider**: Select the OIDC provider created in the previous step
-
-### 3. Configure List Pocket
-In List Pocket Admin → Settings → Security → OIDC:
-
-- **Enable OIDC SSO**: Turn on
-- **Provider URL**: `https://authentik.yoursite.com/application/o/{slug}/` (replace `{slug}` with the application's slug)
-- **Provider Name**: Set a name to show on the login form (e.g., `Login with OrgName`)
-- **Client ID**: Client ID set in Authentik (e.g., `listpocket`)
-- **Client Secret**: Client Secret copied from Authentik
-- **Auto-create users from SSO**: (Optional) Enable to automatically create users who don't exist
-- **Default user role**: (Required if auto-create enabled) Select role for new users
-
-## Google Workspace  
-Google Workspace (Google Cloud) configuration for List Pocket SSO integration.
-
-### 1. Create a new OIDC provider in Google Cloud Console / Google Workspace
-In the Google Cloud Console interface, create a new Project.
-
-- **Project Settings**:  
-    - **Project name**: `List Pocket` (or any preferred name)
-- **Branding Settings**:
-    - **App name**: `List Pocket` (or any preferred name, this will be visible to the users.)
-    - **Authorised domains**: `listpocket.example.com` (or domains that your instance is available on.)
-
-After creating the project, goto **Clients**.
-
-### 2. Create an client in project.
-Create a new client and configure it.
-
-- **Application Settings**:
-    - **Application type**: `Web application`
-    - **Name**: `listpocket` (or any preferred name)
-    - **Authorised JavaScript origins**: `https://listpocket.example.com` (or domains that your instance is available on.)
-    - **Authorised redirect URIs**: `https://listpocket.example.com/auth/oidc` (or domains that your instance is available on, value is also available in the Settings mentioned above. (Redirect URL for oAuth provider))
-
-Hit save and note the Client ID and Client Secret
-
-### 3. Configure List Pocket
-In List Pocket Admin → Settings → Security → OIDC:
-
-- **Enable OIDC SSO**: Turn on
-- **Provider URL**: `https://accounts.google.com` (select Google to Auto-Fill)
-- **Provider Name**: Set a name to show on the login form (e.g., `Login with OrgName`)
-- **Client ID**: Client ID copied from Console (e.g., `XXXX.apps.googleusercontent.com`)
-- **Client Secret**: Client Secret copied from Console
-- **Auto-create users from SSO**: (Optional) Enable to automatically create users who don't exist
-- **Default user role**: (Required if auto-create enabled) Select role for new users
+The endpoint requires a non-empty `shared_secret`; without it, exchange is disabled. List Pocket does not validate issuer or audience claims, so only use this with an issuer you control.

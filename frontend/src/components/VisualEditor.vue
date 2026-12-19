@@ -114,7 +114,7 @@ export default {
       }, 100);
     },
 
-    // Inject media URL into the image URL input field in the visual edior sidebar.
+    // Inject media URL into the image URL input field in the visual editor sidebar.
     onMediaSelect(media) {
       const iframe = this.$refs.visualEditor;
       const input = iframe.contentDocument.querySelector('.image-url input');
@@ -156,7 +156,7 @@ export default {
       <html>
         <head>
           <style>
-            body { margin: 0; padding: 0; }
+            html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; }
             #visual-editor-container { width: 100%; height: 100%; }
           </style>
         </head>
@@ -176,7 +176,7 @@ export default {
         this.render(source);
       }).catch((error) => {
         /* eslint-disable-next-line no-console */
-        console.error('Failed to load email-builer script:', error);
+        console.error('Failed to load email-builder script:', error);
       });
     };
 

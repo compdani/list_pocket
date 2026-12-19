@@ -13,7 +13,7 @@ type Props = {
 export default function RadioGroupInput({ label, children, defaultValue, onChange }: Props) {
   const [value, setValue] = useState(defaultValue);
   return (
-    <Stack alignItems="flex-start" spacing={1} width="100%">
+    <Stack spacing={1} sx={{ alignItems: 'flex-start', width: '100%' }}>
       <SidebarFieldLabel>{label}</SidebarFieldLabel>
       <ToggleButtonGroup
         exclusive

@@ -79,7 +79,8 @@ const EDITOR_DICTIONARY = buildBlockConfigurationDictionary({
         ...data,
         props: {
           ...data.props,
-          url: data.props?.url ?? 'https://placehold.co/600x400@2x/F8F8F8/CCC?text=Your%20image',
+          url: data.props?.url
+            ?? `data:image/svg+xml;charset=utf-8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400"><rect width="600" height="400" fill="#F2F5F7"/><text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" fill="#6A8BA4" font-family="sans-serif" font-size="24">Image</text></svg>')}`,
         },
       };
       return (

@@ -1,65 +1,58 @@
-import { Stack, useTheme } from '@mui/material';
-import React from 'react';
+import { Stack, useMediaQuery, useTheme } from '@mui/material';
+import React, { useEffect } from 'react';
 
 import { TEditorConfiguration } from '../documents/editor/core';
-import { setDocument, subscribeDocument, useInspectorDrawerOpen, useSamplesDrawerOpen } from '../documents/editor/EditorContext';
+import { setDocument, subscribeDocument, useInspectorDrawerOpen } from '../documents/editor/EditorContext';
 import { renderHtmlWithMeta } from '../utils';
 import InspectorDrawer, { INSPECTOR_DRAWER_WIDTH } from './InspectorDrawer';
 import TemplatePanel from './TemplatePanel';
 
 export const DEFAULT_SOURCE: TEditorConfiguration = {
-  "root": {
-    "type": "EmailLayout",
-    "data": {}
-  }
-}
-
-function useDrawerTransition(cssProperty: 'margin-left' | 'margin-right', open: boolean) {
-  const { transitions } = useTheme();
-  return transitions.create(cssProperty, {
-    easing: !open ? transitions.easing.sharp : transitions.easing.easeOut,
-    duration: !open ? transitions.duration.leavingScreen : transitions.duration.enteringScreen,
-  });
-}
+  root: {
+    type: 'EmailLayout',
+    data: {},
+  },
+};
 
 export interface AppProps {
   // Initial configuration to load. Optional.
-  data?: TEditorConfiguration,
+  data?: TEditorConfiguration;
   // Callback for any change in document. Optional.
-  onChange?: (json: TEditorConfiguration, html: String) => void,
+  onChange?: (json: TEditorConfiguration, html: String) => void;
   // Optional height for the Stack component.
-  height?: string,
+  height?: string;
 }
 
 export default function App(props: AppProps) {
+  const theme = useTheme();
+  const isCompact = useMediaQuery(theme.breakpoints.down('md'), { noSsr: true });
   const inspectorDrawerOpen = useInspectorDrawerOpen();
-  const samplesDrawerOpen = useSamplesDrawerOpen();
 
-  const marginLeftTransition = useDrawerTransition('margin-left', samplesDrawerOpen);
-  const marginRightTransition = useDrawerTransition('margin-right', inspectorDrawerOpen);
+  useEffect(() => {
+    setDocument(props.data ?? DEFAULT_SOURCE);
+  }, [props.data]);
 
-  if (props.data) {
-    setDocument(props.data)
-  } else {
-    setDocument(DEFAULT_SOURCE)
-  }
-
-  if (props.onChange) {
-    subscribeDocument ((document) => {
-      props.onChange?.(document, renderHtmlWithMeta(document, { rootBlockId: 'root' }))
-    })
-  }
+  useEffect(() => {
+    if (!props.onChange) {
+      return undefined;
+    }
+    return subscribeDocument((document) => {
+      props.onChange?.(document, renderHtmlWithMeta(document, { rootBlockId: 'root' }));
+    });
+  }, [props.onChange]);
 
   return (
     <>
-      <InspectorDrawer />
+      <InspectorDrawer compact={isCompact} />
 
       <Stack
         sx={{
-          marginRight: inspectorDrawerOpen ? `${INSPECTOR_DRAWER_WIDTH}px` : 0,
-          transition: [marginLeftTransition, marginRightTransition].join(', '),
+          marginRight: !isCompact && inspectorDrawerOpen ? `${INSPECTOR_DRAWER_WIDTH}px` : 0,
           height: props.height ?? '100%',
           minHeight: 0,
+          minWidth: 0,
+          boxSizing: 'border-box',
+          width: isCompact ? '100%' : 'auto',
         }}
       >
         <TemplatePanel />

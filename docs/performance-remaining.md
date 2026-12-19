@@ -148,8 +148,7 @@ Pass 2 status markers: `[x]` done, `[~]` partially done (see "Pass 2 Deferrals" 
 These items from the original audit were deliberately preserved during pass 1 to avoid breaking tests or UX expectations:
 - **Admin `per_page` cap:** Only public `/archive*` is capped at 50; admin lists still allow `per_page=100` (required by existing tests/tables).
 - **`WorkflowBuilder.vue` sync deep watcher:** Kept synchronous so rapid edit + navigate doesn't skip saving.
-- **TinyMCE `emoticons`/`emojis`:** Kept because reachable via Insert → Emojis (and TinyMCE is already lazy-loaded).
-- **`Editor.vue` sync `js-beautify`/`turndown`:** Kept because content-type conversion is synchronous (and editor view is lazy-loaded).
+- **`Editor.vue` sync `js-beautify`/`turndown`:** Kept because content-type conversion is synchronous (and editor view is lazy-loaded). Rich text was later migrated from TinyMCE to Squire + DOMPurify in `listpocket-backport-plan.md` Phase 18; the old TinyMCE note no longer applies.
 - **`cmd/public.go:712` (`SelfExportSubscriberData`):** Runs a different query from `hasSubRE`.
 
 ---
@@ -170,4 +169,4 @@ Deferred / partially done:
 - **Agent context refs (§3.10):** still loaded sequentially because the char-limit cutoff depends on order; mention queries run concurrently. The `httptest` round-trip projections were left as-is.
 - **Auth (§3.12):** `IssueClientAuth` reuses the upserted record. `LoginUser` record pass-through, `HydrateAuthRecord` in `APIMiddlewareRE`, and the `cmd/users.go` double bcrypt / triple save were left alone because they change security-sensitive auth semantics. The request-binder map round-trip in `cmd/campaigns.go` / `cmd/templates.go` was also not changed (it normalizes legacy field shapes).
 - **LogView virtualization (§3.16):** lines are pre-parsed in a `computed`; `<v-virtual-scroll>` was not adopted because log lines wrap to variable heights and the view auto-scrolls to the bottom. WorkflowRun now renders (and `JSON.stringify`s) step bodies only while their `<details>` is open.
-- **§3.17 skipped:** `frontend/index.html` has uncommitted edits on the exact `custom.css` / `custom.js` lines, and `frontend/package-lock.json` has uncommitted edits, so neither the custom.css injection nor the dependency removal was attempted. Font/SCSS pruning was not attempted (visual regression risk with no measurable gate).
+- **§3.17 skipped at the time:** `frontend/index.html` and `frontend/package-lock.json` had uncommitted edits during that pass, so custom.css injection and dependency removal were not attempted then. Those working-tree edits were later committed; re-check current usage before removing dependencies. Font/SCSS pruning was not attempted (visual regression risk with no measurable gate).

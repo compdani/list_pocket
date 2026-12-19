@@ -813,7 +813,7 @@
   <span class="md-ellipsis">
     
   
-  OIDC SSO
+  Single sign-on
 
     
   </span>
@@ -2267,6 +2267,18 @@
 <td style="text-align: left;">Status to filter lists. Options: active, archived. Defaults to showing all lists if not specified.</td>
 </tr>
 <tr>
+<td style="text-align: left;">type</td>
+<td style="text-align: left;">string</td>
+<td style="text-align: left;"></td>
+<td style="text-align: left;">Type to filter lists: private, public.</td>
+</tr>
+<tr>
+<td style="text-align: left;">optin</td>
+<td style="text-align: left;">string</td>
+<td style="text-align: left;"></td>
+<td style="text-align: left;">Opt-in type to filter lists: single, double.</td>
+</tr>
+<tr>
 <td style="text-align: left;">minimal</td>
 <td style="text-align: left;">boolean</td>
 <td style="text-align: left;"></td>
@@ -2462,7 +2474,9 @@ curl<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authoriz
 </tbody>
 </table>
 <h5 id="example-request_3">Example Request<a class="headerlink" href="#example-request_3" title="Permanent link">&para;</a></h5>
-<div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="nv">$LISTPOCKET_TOKEN</span><span class="s2">"</span><span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span><span class="s1">'http://localhost:9000/mailapi/lists'</span>
+<div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="nv">$LISTPOCKET_TOKEN</span><span class="s2">"</span><span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span><span class="s1">'http://localhost:9000/mailapi/lists'</span><span class="w"> </span><span class="se">\</span>
+-H<span class="w"> </span><span class="s1">'Content-Type: application/json'</span><span class="w"> </span><span class="se">\</span>
+--data-raw<span class="w"> </span><span class="s1">'{"name":"Test list","type":"public","optin":"single","status":"active","tags":[],"description":"This is a test list"}'</span>
 </code></pre></div>
 <h5 id="example-response_3">Example Response<a class="headerlink" href="#example-response_3" title="Permanent link">&para;</a></h5>
 <div class="highlight"><pre><span></span><code><span class="p">{</span>
@@ -2541,8 +2555,8 @@ curl<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authoriz
 </table>
 <h5 id="example-request_4">Example Request<a class="headerlink" href="#example-request_4" title="Permanent link">&para;</a></h5>
 <div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="nv">$LISTPOCKET_TOKEN</span><span class="s2">"</span><span class="w"> </span>-X<span class="w"> </span>PUT<span class="w"> </span><span class="s1">'http://localhost:9000/mailapi/lists/ghi789rst'</span><span class="w"> </span><span class="se">\</span>
---form<span class="w"> </span><span class="s1">'name=modified test list'</span><span class="w"> </span><span class="se">\</span>
---form<span class="w"> </span><span class="s1">'type=private'</span>
+-H<span class="w"> </span><span class="s1">'Content-Type: application/json'</span><span class="w"> </span><span class="se">\</span>
+--data-raw<span class="w"> </span><span class="s1">'{"name":"modified test list","type":"private","optin":"single","status":"active"}'</span>
 </code></pre></div>
 <h5 id="example-response_4">Example Response<a class="headerlink" href="#example-response_4" title="Permanent link">&para;</a></h5>
 <div class="highlight"><pre><span></span><code><span class="p">{</span>
@@ -2609,21 +2623,27 @@ curl<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authoriz
 </thead>
 <tbody>
 <tr>
-<td style="text-align: left;">id</td>
+<td style="text-align: left;">record_id</td>
 <td style="text-align: left;">string[]</td>
-<td style="text-align: left;">Yes (if <code>query</code> not provided)</td>
-<td style="text-align: left;">One or more list IDs to delete.</td>
+<td style="text-align: left;">Yes (if <code>query</code>/<code>all</code> not provided)</td>
+<td style="text-align: left;">One or more list record IDs to delete. Repeat the query key.</td>
 </tr>
 <tr>
 <td style="text-align: left;">query</td>
 <td style="text-align: left;">string</td>
-<td style="text-align: left;">Yes (if <code>id</code> not provided)</td>
+<td style="text-align: left;">Yes (if <code>record_id</code>/<code>all</code> not provided)</td>
 <td style="text-align: left;">Search query to filter lists for deletion (same as the GET query).</td>
+</tr>
+<tr>
+<td style="text-align: left;">all</td>
+<td style="text-align: left;">boolean</td>
+<td style="text-align: left;"></td>
+<td style="text-align: left;">When <code>true</code>, delete all lists the user can manage.</td>
 </tr>
 </tbody>
 </table>
 <h5 id="example-request-by-ids">Example Request (by IDs)<a class="headerlink" href="#example-request-by-ids" title="Permanent link">&para;</a></h5>
-<div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="nv">$LISTPOCKET_TOKEN</span><span class="s2">"</span><span class="w"> </span>-X<span class="w"> </span>DELETE<span class="w"> </span><span class="s1">'http://localhost:9000/mailapi/lists?id=abc123xyz&amp;id=def456uvw&amp;id=ghi789rst'</span>
+<div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="nv">$LISTPOCKET_TOKEN</span><span class="s2">"</span><span class="w"> </span>-X<span class="w"> </span>DELETE<span class="w"> </span><span class="s1">'http://localhost:9000/mailapi/lists?record_id=abc123xyz&amp;record_id=def456uvw&amp;record_id=ghi789rst'</span>
 </code></pre></div>
 <h5 id="example-request-by-search-query">Example Request (by search query)<a class="headerlink" href="#example-request-by-search-query" title="Permanent link">&para;</a></h5>
 <div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="nv">$LISTPOCKET_TOKEN</span><span class="s2">"</span><span class="w"> </span>-X<span class="w"> </span>DELETE<span class="w"> </span><span class="s1">'http://localhost:9000/mailapi/lists?query=test%20list'</span>

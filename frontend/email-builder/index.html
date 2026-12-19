@@ -2,37 +2,32 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/default.min.css" />
     <link rel="icon" type="image/png" sizes="32x32" href="/src/favicon/favicon-32x32.png" />
     <link rel="icon" type="image/png" sizes="16x16" href="/src/favicon/favicon-16x16.png" />
-    <meta name="viewport" content="width=900" />
-    <meta name="description" content="EmailBuilder.js interactive playground. Brought to you by Waypoint." />
-    <title>EmailBuilder.js &mdash; Free and Open Source Template Builder</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="List Pocket visual email template builder." />
+    <title>List Pocket &mdash; Email builder</title>
     <style>
       html {
-        margin: 0px;
-        height: 100vh;
+        margin: 0;
+        height: 100%;
         width: 100%;
       }
       body {
-        min-height: 100vh;
+        margin: 0;
+        height: 100%;
         width: 100%;
+        overflow: hidden;
       }
       #root {
-        height: 700px;
-        width: 800px;
+        height: 100%;
+        width: 100%;
         position: relative;
-      }
-      .root-wrapper {
-        padding: 100px;
-        background-color: black;
       }
     </style>
   </head>
   <body>
-    <div class="root-wrapper">
-      <div id="root" class="email-builder-container"></div>
-    </div>
+    <div id="root" class="email-builder-container"></div>
     <script type="module">
       const testData = {
         "root": {
@@ -77,11 +72,5 @@
           console.error('Error loading the module:', error);
         });
     </script>
-
-    <!-- Prod build -->
-    <!-- <script src="dist/listmonk-email-builder.umd.js"></script>
-    <script>
-      EmailBuilder.render("root");
-    </script> -->
   </body>
 </html>

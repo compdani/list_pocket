@@ -12,7 +12,12 @@ export default function DownloadJson() {
   }, [doc]);
   return (
     <Tooltip title="Download JSON file">
-      <IconButton href={href} download="emailTemplate.json">
+      <IconButton
+        href={href}
+        download="emailTemplate.json"
+        aria-label="Download JSON file"
+        sx={{ width: { xs: 32, sm: 36 }, height: { xs: 44, sm: 48 }, p: 0, flexShrink: 0 }}
+      >
         <FileDownloadOutlined fontSize="small" />
       </IconButton>
     </Tooltip>

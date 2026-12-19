@@ -2,6 +2,8 @@
 
 | Method | Endpoint | Description                 |
 | :----- | :------- | :-------------------------- |
+| GET    | /mailapi/tx | List transactional message records (requires `tx:get`). |
+| GET    | /mailapi/tx/{id} | Retrieve one transactional message record. |
 | POST   | /mailapi/tx  | Send transactional messages |
 
 ______________________________________________________________________
@@ -20,7 +22,7 @@ Allows sending transactional messages to one or more subscribers via a preconfig
 | subscriber_ids    | number\[\] |          | Deprecated integer rowids. Prefer `subscriber_record_ids`.              |
 | subscriber_record_ids | string\[\] |          | PocketBase subscriber record IDs (preferred over `subscriber_ids`).              |
 | subscriber_mode   | string     |          | Subscriber lookup mode: `default`, `fallback`, or `external`               |
-| template_id       | number     | Yes      | ID of the transactional template to be used for the message.               |
+| template_id       | number     | Yes      | Legacy integer row ID of the transactional template. (Template APIs and campaign templates use PocketBase record IDs.) |
 | from_email        | string     |          | Optional sender email. The `email` messenger routes by mailbox, then domain, then default pool.                                                     |
 | subject           | string     |          | Optional subject. If empty, the subject defined on the template is used    |
 | data              | JSON       |          | Optional nested JSON map. Available in the template as `{{ .Tx.Data.* }}`. |

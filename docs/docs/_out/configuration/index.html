@@ -466,45 +466,6 @@
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Media uploads">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#using-filesystem" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Using filesystem
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#using-volumes" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Using volumes
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#using-bind-mounts" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Using bind mounts
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
 </li>
       
         <li class="md-nav__item">
@@ -1136,7 +1097,7 @@
   <span class="md-ellipsis">
     
   
-  OIDC SSO
+  Single sign-on
 
     
   </span>
@@ -1837,45 +1798,6 @@
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Media uploads">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#using-filesystem" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Using filesystem
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#using-volumes" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Using volumes
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#using-bind-mounts" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Using bind mounts
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
 </li>
       
         <li class="md-nav__item">
@@ -2106,7 +2028,7 @@
 <tr>
 <td><code>*</code></td>
 <td><code>/mailapi/*</code></td>
-<td>Application APIs. Allow <code>/mailapi/auth/*</code> for sign-in and account recovery and see public exceptions below.</td>
+<td>Application APIs. Require a <code>users</code> bearer token (except the public routes below). Allow <code>/mailapi/auth/*</code> for sign-in and account recovery.</td>
 </tr>
 <tr>
 <td><code>GET</code></td>
@@ -2116,7 +2038,22 @@
 <tr>
 <td><code>POST</code></td>
 <td><code>/mailapi/webhooks/bounce</code></td>
-<td>Admin bounce webhook</td>
+<td>Authenticated bounce webhook (requires <code>webhooks:post_bounce</code> and bounce webhooks enabled)</td>
+</tr>
+<tr>
+<td><code>*</code></td>
+<td><code>/mcp</code></td>
+<td>Streamable HTTP MCP endpoint (user bearer token)</td>
+</tr>
+<tr>
+<td><code>*</code></td>
+<td><code>/api/mcp/chat/v1/*</code></td>
+<td>Assistant chat API (user bearer token)</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/mailapi/events</code></td>
+<td>Real-time event stream (user bearer token)</td>
 </tr>
 </tbody>
 </table>
@@ -2131,14 +2068,29 @@
 </thead>
 <tbody>
 <tr>
+<td><code>GET</code></td>
+<td><code>/</code></td>
+<td>Public home page and fallback page</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/mailapi/auth/*</code></td>
+<td>Sign-in, two-factor verification, password reset, email confirmation</td>
+</tr>
+<tr>
 <td><code>GET, POST</code></td>
 <td><code>/mailapi/public/*</code></td>
-<td>Public lists, subscriptions, CAPTCHA and optional archive</td>
+<td>Public lists, subscription, CAPTCHA and optional archive</td>
 </tr>
 <tr>
 <td><code>GET</code></td>
 <td><code>/mailapi/lang/*</code></td>
 <td>Language packs</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/user_token</code></td>
+<td>Trusted upstream token exchange (requires <code>shared_secret</code> and <code>ExchangeToken</code> header)</td>
 </tr>
 <tr>
 <td><code>GET, POST</code></td>
@@ -2162,13 +2114,8 @@
 </tr>
 <tr>
 <td><code>GET</code></td>
-<td><code>/v/*</code></td>
-<td>Open tracking pixel (record ids)</td>
-</tr>
-<tr>
-<td><code>GET</code></td>
-<td><code>/campaign/*</code></td>
-<td>Open tracking pixel (legacy UUID paths)</td>
+<td><code>/v/*</code>, <code>/campaign/*</code></td>
+<td>Open tracking pixel (record ids / legacy UUIDs)</td>
 </tr>
 <tr>
 <td><code>GET</code></td>
@@ -2177,57 +2124,97 @@
 </tr>
 <tr>
 <td><code>GET</code></td>
-<td><code>/public/*</code></td>
-<td>Static files for HTML subscription pages</td>
+<td><code>/tx/link/*</code></td>
+<td>Tracked link redirection for transactional messages</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/tx/*/px.png</code></td>
+<td>Open tracking pixel for transactional messages</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/archive</code>, <code>/archive.xml</code>, <code>/archive/*</code></td>
+<td>Public campaign archive pages, RSS feed, and individual campaigns (when enabled)</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/public/static/*</code></td>
+<td>Static files for HTML subscription and archive pages</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/public/custom.css</code>, <code>/public/custom.js</code></td>
+<td>Custom public appearance overrides</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/health</code></td>
+<td>Health check</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/docs/*</code>, <code>/swagger/*</code>, <code>/openapi.yaml</code></td>
+<td>Built-in documentation, Swagger UI, and OpenAPI spec (no sign-in)</td>
 </tr>
 <tr>
 <td><code>POST</code></td>
 <td><code>/webhooks/service/*</code></td>
-<td>Bounce webhook endpoints for AWS and Sendgrid</td>
+<td>Provider bounce and complaint webhooks (SES, SendGrid, Postmark, Forward Email, Brevo) when enabled</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/webhooks/email-replies</code></td>
+<td>Inbound email reply webhook (SES or custom)</td>
+</tr>
+<tr>
+<td><code>GET, POST</code></td>
+<td><code>/webhooks/whatsapp</code>, <code>/webhooks/whatsapp/whapi/*</code></td>
+<td>WhatsApp webhook verification and delivery/reply events</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/webhooks/quo/{token}</code></td>
+<td>Quo message webhook</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/webhooks/flows/{id}/{token}</code></td>
+<td>Workflow webhook trigger</td>
+</tr>
+<tr>
+<td><code>*</code></td>
+<td><code>/webhooks/plugins/{plugin}/{path...}</code></td>
+<td>Plugin webhook routes</td>
 </tr>
 <tr>
 <td><code>GET</code></td>
 <td><code>/uploads/*</code></td>
-<td>The file upload path configured in media settings</td>
+<td>Legacy media upload path configured with <code>upload.filesystem.upload_uri</code></td>
 </tr>
 </tbody>
 </table>
 <h2 id="media-uploads">Media uploads<a class="headerlink" href="#media-uploads" title="Permanent link">&para;</a></h2>
-<h4 id="using-filesystem">Using filesystem<a class="headerlink" href="#using-filesystem" title="Permanent link">&para;</a></h4>
-<p>When configuring <code>docker</code> volume mounts for using filesystem media uploads, you can follow either of two approaches. <a href="https://github.com/knadh/listmonk/issues/1169#issuecomment-1674475945">The second option may be necessary if</a> your setup requires you to use <code>sudo</code> for docker commands. </p>
-<p>After making any changes you will need to run <code>sudo docker compose stop ; sudo docker compose up</code>. </p>
-<p>And under <code>https://listpocket.mysite.com/admin/settings</code> you put <code>/listpocket/uploads</code> (paths depend on your deployment). </p>
-<h4 id="using-volumes">Using volumes<a class="headerlink" href="#using-volumes" title="Permanent link">&para;</a></h4>
-<p>Using <code>docker volumes</code>, you can specify the name of volume and destination for the files to be uploaded inside the container.</p>
+<p>The image library used by the campaign, template, and visual editors is PocketBase's <code>pictures</code> collection. Those files are stored by PocketBase under <code>pb_data/storage</code>, so backing up <code>pb_data</code> includes them. Uploads accept JPEG, PNG, GIF, WebP, AVIF, and SVG images (up to 20 MiB each).</p>
+<p>Legacy media attachments used by some campaign and transactional sends (<code>/mailapi/media</code>, the <code>legacy-attachment</code> picker) use the upload store configured with <code>[upload]</code> settings: <code>upload.provider</code> is <code>filesystem</code> (default) or <code>s3</code>; the filesystem provider uses <code>upload.filesystem.upload_path</code> (default <code>uploads</code>, relative to the working directory) and <code>upload.filesystem.upload_uri</code> (default <code>/uploads</code>). In Docker the working directory is <code>/app</code>, so the default filesystem upload directory is <code>/app/uploads</code>. Mount a volume there if you use legacy filesystem attachments:</p>
 <div class="highlight"><pre><span></span><code><span class="nt">app</span><span class="p">:</span>
-<span class="w">    </span><span class="nt">volumes</span><span class="p">:</span>
-<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">volume</span>
-<span class="w">        </span><span class="nt">source</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">listpocket-uploads</span>
-<span class="w">        </span><span class="nt">target</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/listpocket/uploads</span>
+<span class="w">  </span><span class="nt">volumes</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">./uploads:/app/uploads</span>
+</code></pre></div>
+<p>For Docker named volumes:</p>
+<div class="highlight"><pre><span></span><code><span class="nt">app</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">volumes</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">volume</span>
+<span class="w">      </span><span class="nt">source</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">listpocket-uploads</span>
+<span class="w">      </span><span class="nt">target</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/app/uploads</span>
 
 <span class="nt">volumes</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">listpocket-uploads</span><span class="p">:</span>
 </code></pre></div>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
-<p>This volume is managed by <code>docker</code> itself, and you can find the host path with <code>docker volume inspect</code> on your stack’s volume name.</p>
+<p>This volume is managed by <code>docker</code> itself, and you can find the host path with <code>docker volume inspect</code> on your stack’s volume name. Media-library pictures and other PocketBase data live under <code>/app/pb_data</code> instead; mount a volume there to persist them.</p>
 </div>
-<h4 id="using-bind-mounts">Using bind mounts<a class="headerlink" href="#using-bind-mounts" title="Permanent link">&para;</a></h4>
-<p><div class="highlight"><pre><span></span><code><span class="w">  </span><span class="nt">app</span><span class="p">:</span>
-<span class="w">    </span><span class="nt">volumes</span><span class="p">:</span>
-<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">./path/on/your/host/:/path/inside/container</span>
-</code></pre></div>
-Eg:
-<div class="highlight"><pre><span></span><code><span class="w">  </span><span class="nt">app</span><span class="p">:</span>
-<span class="w">    </span><span class="nt">volumes</span><span class="p">:</span>
-<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">./data/uploads:/listpocket/uploads</span>
-</code></pre></div>
-The files will be available inside <code>/data/uploads</code> directory on the host machine.</p>
-<p>To use the default <code>uploads</code> folder:
-<div class="highlight"><pre><span></span><code><span class="w">  </span><span class="nt">app</span><span class="p">:</span>
-<span class="w">    </span><span class="nt">volumes</span><span class="p">:</span>
-<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">./uploads:/listpocket/uploads</span>
-</code></pre></div></p>
 <h2 id="logs">Logs<a class="headerlink" href="#logs" title="Permanent link">&para;</a></h2>
 <h3 id="docker">Docker<a class="headerlink" href="#docker" title="Permanent link">&para;</a></h3>
 <p>https://docs.docker.com/engine/reference/commandline/logs/

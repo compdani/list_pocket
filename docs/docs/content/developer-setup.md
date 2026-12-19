@@ -33,9 +33,11 @@ The app has two parts: the Go backend (with embedded PocketBase) and the Vue 3 f
    npm run dev
    ```
 
-   The dev server (default `http://127.0.0.1:8080`) proxies `/api/*` to the backend.
+   The dev server (default `http://127.0.0.1:8080`, or `LISTPOCKET_FRONTEND_PORT`) proxies `/`, `/api*`, `/mailapi*`, `/webhooks*`, `/subscription*`, `/public*`, `/docs*`, `/openapi.yaml`, and `/swagger*` to the backend at `http://127.0.0.1:9000` (`LISTPOCKET_API_URL` overrides the target).
 
-See the [frontend README](https://github.com/compdani/list_pocket/blob/master/frontend/README.md) for structure and conventions.
+3. **Optional checks** — from `frontend`, run `npm run test:unit` for frontend unit tests; from the repository root, run `go test ./cmd ./internal/migrations` for the backend and migration tests.
+
+See the [frontend README](https://github.com/compdani/list_pocket/blob/main/frontend/README.md) for structure and conventions.
 
 ### Production build
 

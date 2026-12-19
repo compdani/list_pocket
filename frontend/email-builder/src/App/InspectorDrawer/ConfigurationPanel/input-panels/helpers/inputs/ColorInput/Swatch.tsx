@@ -17,24 +17,26 @@ export default function Swatch({ paletteColors, value, onChange }: Props) {
     return (
       <Button
         key={colorValue}
+        aria-label={`Use color ${colorValue}`}
+        title={colorValue}
         onClick={() => onChange(colorValue)}
         sx={{
           ...TILE_BUTTON,
           backgroundColor: colorValue,
           border: '1px solid',
-          borderColor: value === colorValue ? 'black' : 'grey.200',
+          borderColor: value === colorValue ? 'text.primary' : 'divider',
           minWidth: 24,
           display: 'inline-flex',
           '&:hover': {
             backgroundColor: colorValue,
-            borderColor: 'grey.500',
+            borderColor: 'text.secondary',
           },
         }}
       />
     );
   };
   return (
-    <Box width="100%" sx={{ display: 'grid', gap: 1, gridTemplateColumns: '1fr 1fr 1fr 1fr 1fr 1fr' }}>
+    <Box sx={{ width: '100%', display: 'grid', gap: 1, gridTemplateColumns: 'repeat(6, 1fr)' }}>
       {paletteColors.map((c) => renderButton(c))}
     </Box>
   );

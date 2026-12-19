@@ -811,7 +811,7 @@
   <span class="md-ellipsis">
     
   
-  OIDC SSO
+  Single sign-on
 
     
   </span>
@@ -1478,6 +1478,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#workflows" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Workflows
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1582,6 +1593,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#workflows" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Workflows
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1612,11 +1634,14 @@
 <p>The subscribers UI (and APIs) support issuing of arbitrary SQL expressions via a <code>query</code> parameter. While List Pocket ensures that the queries are executed as readonly and has basic checks for target tables to prevent accidental side-effects, it is not really possible to prevent arbitrary Turing-complete SQL expressions from calling various SQLite built-in functions. SQLite does not offer a fine-grained way to allow or disallow specific functions per connection in this context.</p>
 <p>That's why this feature is behind a special permission <code>subscribers:sql_query</code> and its risks are documented in <a href="../roles-and-permissions/#user-roles">User roles and permissions</a>. In a multi-user scenario, it is up to an admin to allow this permission to trusted users.</p>
 <h3 id="media-uploads">Media uploads<a class="headerlink" href="#media-uploads" title="Permanent link">&para;</a></h3>
-<p>In addition to images, List Pocket allows uploading of arbitrary file types, .html, .js, .svg, .* and does not transform or modify the files. That means, it is possible to have <code>&lt;script&gt;</code>s and other arbitrary content inside HTML and SVG files. It is not possible for the app to have special checks or transformations for various file types, and many environments legitimately want SVGs and other filetypes to be uploaded.</p>
+<p>The editor media library stores images in PocketBase's <code>pictures</code> collection (JPEG, PNG, GIF, WebP, AVIF, and SVG, up to 20 MiB each). SVG files can contain scripts and are not sanitized.</p>
+<p>The legacy media attachment API (<code>/mailapi/media</code>) and upload store allow file types configured through <code>upload.extensions</code>, which may include <code>.html</code>, <code>.js</code>, <code>.svg</code>, or <code>*</code>. Those files are stored without transformation, so they can contain <code>&lt;script&gt;</code>s or other arbitrary content. Filesystem <code>/uploads/*</code> and the S3 proxy responses send <code>Content-Security-Policy: default-src 'none'; ...; sandbox</code> and <code>X-Content-Type-Options: nosniff</code> headers to reduce direct-execution risk, but do not rely on that in place of restricting which file types and users can upload. Many environments legitimately want SVGs and other file types to be available.</p>
 <h3 id="campaign-html">Campaign HTML<a class="headerlink" href="#campaign-html" title="Permanent link">&para;</a></h3>
 <p>List Pocket is a full-fledged HTML content management system (similar to WordPress). It allows campaign messages to have arbitrary HTML, including <code>&lt;script&gt;</code>s, which is a legitimate use case in many environments. While campaign previews within the admin are iframe-sandboxed, when a campaign is published as a webpage (archive view), it will obviously execute whatever <code>&lt;script&gt;</code> it has. This is expected of a content management and publishing system. In a multi-user scenario, it is up to the admin to give appropriate permissions to trusted users if they deem this undesirable.</p>
 <h3 id="templates">Templates<a class="headerlink" href="#templates" title="Permanent link">&para;</a></h3>
-<p>List Pocket is a full-fledged HTML content management system (similar to WordPress) which provides the full power of the Go templating language in addition to bundling <a href="https://masterminds.github.io/sprig/">Sprig functions</a>. This allows executing Turing-complete code within templates where it is possible to write code that does loop-within-loop or memory-allocation code that runs within loops that could cause a DoS. There is no way to prevent this. In a multi-user scenario, it is up to the admin to give appropriate permissions to trusted users if they deem this undesirable.</p>
+<p>List Pocket is a full-fledged HTML content management system (similar to WordPress) which provides the full power of the Go templating language in addition to bundling <a href="https://masterminds.github.io/sprig/">Sprig functions</a>. This allows executing Turing-complete code within templates where it is possible to write code that does loop-within-loop or memory-allocation code that runs within loops that could cause a DoS. There is no way to prevent this. In a multi-user scenario, it is up to the admin to give appropriate permissions to trusted users if they deem this undesirable. Sprig's <code>env</code>, <code>expandenv</code>, and <code>getHostByName</code> functions are disabled.</p>
+<h3 id="workflows">Workflows<a class="headerlink" href="#workflows" title="Permanent link">&para;</a></h3>
+<p>Workflow code nodes run JavaScript in a sandbox with a 10-second time limit and 1 MiB output cap, and cannot reach the network or files or call tools. Memory allocation is not separately capped, so code that allocates without stopping can exhaust server memory; anyone with <code>workflows:manage</code> can write code nodes. See <a href="../workflows/">Workflows</a>.</p>
 
 
 

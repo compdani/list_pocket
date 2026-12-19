@@ -5,7 +5,7 @@ import {
   VerticalAlignCenterOutlined,
   VerticalAlignTopOutlined,
 } from '@mui/icons-material';
-import { Stack, ToggleButton } from '@mui/material';
+import { Button, Stack, ToggleButton } from '@mui/material';
 import { ImageProps, ImagePropsSchema } from '@usewaypoint/block-image';
 
 import BaseSidebarPanel from './helpers/BaseSidebarPanel';
@@ -42,13 +42,20 @@ export default function ImageSidebarPanel({ data, setData }: ImageSidebarPanelPr
           updateData({ ...data, props: { ...data.props, url } });
         }}
       />
-      <a href="#" className="select-media"
-        style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', marginTop: '5px' }}
+      <Button
+        type="button"
+        variant="text"
+        size="small"
+        startIcon={<CloudUploadIcon />}
         onClick={(e) => {
-        // @ts-ignore
-        window.parent.postMessage('visualeditor.select-media', '*');
-        e.preventDefault();
-      }}><CloudUploadIcon style={{fontSize: '1rem'}} /> Select media</a>
+          // @ts-ignore
+          window.parent.postMessage('visualeditor.select-media', '*');
+          e.preventDefault();
+        }}
+        sx={{ alignSelf: 'flex-start', px: 0, minWidth: 0 }}
+      >
+        Select media
+      </Button>
 
       <TextInput
         label="Alt text"
@@ -81,13 +88,13 @@ export default function ImageSidebarPanel({ data, setData }: ImageSidebarPanelPr
         defaultValue={data.props?.contentAlignment ?? 'middle'}
         onChange={(contentAlignment) => updateData({ ...data, props: { ...data.props, contentAlignment } })}
       >
-        <ToggleButton value="top">
+        <ToggleButton value="top" aria-label="Align top" title="Align top">
           <VerticalAlignTopOutlined fontSize="small" />
         </ToggleButton>
-        <ToggleButton value="middle">
+        <ToggleButton value="middle" aria-label="Align middle" title="Align middle">
           <VerticalAlignCenterOutlined fontSize="small" />
         </ToggleButton>
-        <ToggleButton value="bottom">
+        <ToggleButton value="bottom" aria-label="Align bottom" title="Align bottom">
           <VerticalAlignBottomOutlined fontSize="small" />
         </ToggleButton>
       </RadioGroupInput>

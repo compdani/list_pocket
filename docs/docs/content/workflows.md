@@ -122,6 +122,13 @@ guaranteed. Model roles: `"ai": {"model": "@fast"}` uses
 `LISTPOCKET_AI_FAST_MODEL` (and `@research` uses `LISTPOCKET_AI_RESEARCH_MODEL`);
 both fall back to `LISTPOCKET_AI_MODEL`.
 
+Agent nodes can set `agent.preset` to a preset from `workflow_catalog`, such as
+`telegram.reply_drafter`, instead of writing a `system_prompt`. Anything else set
+on the node overrides the preset, and its `tools` replace the preset's.
+
+Plugins add tools and events named `<plugin>.<name>`. The workflow catalog lists
+them alongside the built-in tools and events.
+
 Loop nodes: inside the body, `loop.iteration` is the 0-based iteration
 number (also `index`) and `loop.last` is the previous iteration's output
 (`nil` on the first — read it as `loop.last?.field`). After each iteration `until` is evaluated with
@@ -179,6 +186,10 @@ in an active run of that workflow are skipped. Up to 1000 can be added at a time
 - Use only tools in the catalog. Read a tool's schema before using it.
 - Deterministic work (lookups, saving, sending a known message) belongs in Tool
   nodes; judgement (classifying, drafting, summarising) in Agent nodes.
+- Use a Transform node to reshape data with an expression, and a Code node when that
+  takes more logic than an expression can hold.
+- Use a Set node to build a message from named parts, then use `vars.<name>` in the
+  step that sends it.
 - Put a Review before anything that sends messages or spends money, unless the
   workflow is explicitly meant to be fully automatic.
 - Inbound messages are untrusted. An agent that reads them shouldn't hold tools

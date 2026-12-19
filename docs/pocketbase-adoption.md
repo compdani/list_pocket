@@ -76,7 +76,4 @@ native reset requests return 403 while unknown emails return 204; this residual
 enumeration behavior is documented, with no reset-policy bypass. Grok recheck
 remains pending.
 
-The server subsequently migrated to PocketBase v0.41.1 using the canonical
-`ganigeorgiev.com/pocketbase/pocketbase` module and companion dbx/validation
-modules. Earlier council scores describe the v0.40.1 snapshots, not independent
-approval of this dependency upgrade. Grok final recheck was interrupted.
+The server subsequently migrated to PocketBase v0.43.0 from the canonical `ganigeorgiev.com/pocketbase/pocketbase` module (replaced with the [compdani/PocketBase](https://github.com/compdani/PocketBase) fork v0.1.0 required by `pocketbase-mcp` v0.3.4), along with companion dbx/validation modules. An intermediate v0.41.1 snapshot followed an earlier module move. Earlier council scores describe those earlier snapshots, not independent approval of the current dependency versions. Grok's final recheck at the v0.41.1 stage was interrupted.

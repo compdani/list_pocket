@@ -974,7 +974,7 @@
   <span class="md-ellipsis">
     
   
-  OIDC SSO
+  Single sign-on
 
     
   </span>
@@ -1927,6 +1927,11 @@ When an agent's result feeds later nodes, set <code>output_schema</code> so the 
 guaranteed. Model roles: <code>"ai": {"model": "@fast"}</code> uses
 <code>LISTPOCKET_AI_FAST_MODEL</code> (and <code>@research</code> uses <code>LISTPOCKET_AI_RESEARCH_MODEL</code>);
 both fall back to <code>LISTPOCKET_AI_MODEL</code>.</p>
+<p>Agent nodes can set <code>agent.preset</code> to a preset from <code>workflow_catalog</code>, such as
+<code>telegram.reply_drafter</code>, instead of writing a <code>system_prompt</code>. Anything else set
+on the node overrides the preset, and its <code>tools</code> replace the preset's.</p>
+<p>Plugins add tools and events named <code>&lt;plugin&gt;.&lt;name&gt;</code>. The workflow catalog lists
+them alongside the built-in tools and events.</p>
 <p>Loop nodes: inside the body, <code>loop.iteration</code> is the 0-based iteration
 number (also <code>index</code>) and <code>loop.last</code> is the previous iteration's output
 (<code>nil</code> on the first — read it as <code>loop.last?.field</code>). After each iteration <code>until</code> is evaluated with
@@ -1971,6 +1976,10 @@ in an active run of that workflow are skipped. Up to 1000 can be added at a time
 <li>Use only tools in the catalog. Read a tool's schema before using it.</li>
 <li>Deterministic work (lookups, saving, sending a known message) belongs in Tool
   nodes; judgement (classifying, drafting, summarising) in Agent nodes.</li>
+<li>Use a Transform node to reshape data with an expression, and a Code node when that
+  takes more logic than an expression can hold.</li>
+<li>Use a Set node to build a message from named parts, then use <code>vars.&lt;name&gt;</code> in the
+  step that sends it.</li>
 <li>Put a Review before anything that sends messages or spends money, unless the
   workflow is explicitly meant to be fully automatic.</li>
 <li>Inbound messages are untrusted. An agent that reads them shouldn't hold tools

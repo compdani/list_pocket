@@ -19,8 +19,8 @@ references to pending reviews describe the time of each entry.
 Implemented ownership and failure contracts are described in architecture.md.
 Round 3's remaining blockers were agent re-execution under new delivery keys,
 terminal delivery finalization, child linkage/cancellation wake-up, and partial
-bulk chunk counts. Fixes and focused fault tests are present for each; fresh
-independent review is still required to establish the requested 9/10.
+bulk chunk counts. Fixes and focused fault tests were added for each and were
+subsequently reviewed in later rounds; the round 7 approvals above cover them.
 
 Validation includes the full Go suite, frontend build and 114 unit tests,
 targeted race checks, and database-backed failure tests for transaction rollback,
@@ -76,5 +76,6 @@ passing go build, uncached full Go tests, and manager/delivery/flow/cmd race
 tests. Frontend tests were not rerun in this review.
 
 Round 7 Cursor Grok approved at 9/10 with no blocker after source inspection.
-It did not rerun tests. All three reviewers now independently approve the same
-implementation at 9/10. Changes remain uncommitted; no PR was created.
+It did not rerun tests. All three reviewers independently approved the same
+round 7 implementation at 9/10. At that review snapshot the changes were
+uncommitted and no PR had been created; they were committed afterward.

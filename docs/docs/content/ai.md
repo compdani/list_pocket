@@ -53,6 +53,9 @@ Conversations are private to the person who has them, and each can use its own m
   opens a preview you can edit: a graph of what changes for workflows, the rendered email for
   campaigns and templates, and the exact text for replies. Nothing happens until you apply it.
   A proposal that fails isn't retried, because it may have partly worked.
+- **Replies.** Besides Markdown, the assistant can answer with interactive cards, tables, charts
+  and similar components from a built-in catalog. They are display-only; submitting a form in a
+  reply sends ordinary chat text and never applies a proposal.
 
 ### Reviewing a campaign proposal
 

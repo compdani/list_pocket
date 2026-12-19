@@ -1,35 +1,37 @@
 # API / Bounces
 
-Method   | Endpoint                                                | Description
----------|---------------------------------------------------------|------------------------------------------------
-GET      | [/mailapi/bounces](#get-mailapibounces)                         | Retrieve bounce records.
-DELETE   | [/mailapi/bounces](#delete-mailapibounces)                      | Delete all/multiple bounce records.
-DELETE   | [/mailapi/bounces/{id}](#delete-mailapibouncesid) | Delete specific bounce record.
+The authenticated bounce creation webhook is `POST /mailapi/webhooks/bounce`; see [Bounce processing](../bounces.md#webhook-api). This page covers listing and managing recorded bounces.
 
+| Method | Endpoint                                                | Description                                    |
+| ------ | ------------------------------------------------------- | ---------------------------------------------- |
+| GET    | [/mailapi/bounces](#get-mailapibounces)                         | Retrieve bounce records.                       |
+| GET    | [/mailapi/bounces/{id}](#get-mailapibouncesid)                  | Retrieve a specific bounce record.             |
+| DELETE | [/mailapi/bounces](#delete-mailapibounces)                      | Delete all or multiple bounce records.         |
+| DELETE | [/mailapi/bounces/{id}](#delete-mailapibouncesid)               | Delete a specific bounce record.               |
 
 ______________________________________________________________________
 
 #### GET /mailapi/bounces
 
-Retrieve the bounce records.
+Retrieve the bounce records. Requires `bounces:get`.
 
 ##### Parameters
 
-| Name       | Type     | Required | Description                                                      |
-|:-----------|:---------|:---------|:-----------------------------------------------------------------|
-| campaign_id| string   |          | Bounce record retrieval for particular campaign record id               |
-| page       | number   |          | Page number for pagination.                                      |
-| per_page   | number   |          | Results per page. Set to 'all' to return all results.            |
-| source     | string   |          |                                |
-| order_by   | string   |          | Fields by which bounce records are ordered. Options:"email", "campaign_name", "source", "created_at".        |
-| order      | number   |          | Sorts the result. Allowed values: 'asc','desc'                   |
+| Name        | Type   | Required | Description                                                                 |
+| :---------- | :----- | :------- | :-------------------------------------------------------------------------- |
+| campaign_id | string |          | Campaign record id to filter bounces for.                                   |
+| type        | string |          | Filter by bounce type: `hard`, `soft`, or `complaint`.                       |
+| source      | string |          | Filter by bounce source.                                                     |
+| page        | number |          | Page number for pagination.                                                 |
+| per_page    | number |          | Results per page. Set as `all` to return all results.                       |
+| order_by    | string |          | Sort field: `email`, `campaign_name`, `source`, `created_at`, or `type`.     |
+| order       | string |          | Sort order: `asc` or `desc`.                                                 |
 
 ##### Example Request
 
 ```shell
-curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X GET 'http://localhost:9000/mailapi/bounces?campaign_id=camp1xyz01&page=1&per_page=2' \
-    -H 'accept: application/json' -H 'Content-Type: application/x-www-form-urlencoded' \
-    --data '{"source":"demo","order_by":"created_at","order":"asc"}'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X GET \
+  'http://localhost:9000/mailapi/bounces?campaign_id=camp1xyz01&source=demo&order_by=created_at&order=asc&page=1&per_page=2'
 ```
 
 ##### Example Response
@@ -79,48 +81,38 @@ curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X GET 'http://localhost:9000/
 }
 ```
 
+#### GET /mailapi/bounces/{id}
+
+Retrieve a specific bounce record by record id.
+
+```shell
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" 'http://localhost:9000/mailapi/bounces/bounce840965'
+```
+
 ______________________________________________________________________
 
 #### DELETE /mailapi/bounces
 
-To delete all bounces.
+Delete all bounces or multiple selected bounce records. Requires `bounces:manage`.
 
 ##### Parameters
 
-| Name    | Type      | Required | Description                          |
-|:--------|:----------|:---------|:-------------------------------------|
-| all     | bool      | Yes      | Bool to confirm deleting all bounces |
+| Name | Type     | Required | Description                                                          |
+| :--- | :------- | :------- | :------------------------------------------------------------------- |
+| all  | bool     | Yes      | Set to `true` to delete all bounces.                                 |
+| id   | []string |          | Bounce record ids to delete when `all` is not `true`. Repeat the key. |
 
-##### Example Request
+##### Example Request (all)
 
 ```shell
 curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X DELETE 'http://localhost:9000/mailapi/bounces?all=true'
 ```
 
-##### Example Response
-
-```json
-{
-    "data": true
-}
-```
-
-______________________________________________________________________
-
-#### DELETE /mailapi/bounces
-
-To delete multiple bounce records.
-
-##### Parameters
-
-| Name    | Type      | Required | Description                          |
-|:--------|:----------|:---------|:-------------------------------------|
-| id      | number    | Yes      | Id's of bounce records to delete.    |
-
-##### Example Request
+##### Example Request (selected)
 
 ```shell
-curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X DELETE 'http://localhost:9000/mailapi/bounces?id=840965&id=840168&id=840879'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X DELETE \
+  'http://localhost:9000/mailapi/bounces?id=bounce840965&id=bounce840168&id=bounce840879'
 ```
 
 ##### Example Response
@@ -135,7 +127,7 @@ ______________________________________________________________________
 
 #### DELETE /mailapi/bounces/{id}
 
-To delete specific bounce id.
+Delete a specific bounce record by record id.
 
 ##### Example Request
 

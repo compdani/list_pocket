@@ -17,6 +17,8 @@ type TValue = {
   samplesDrawerOpen: boolean;
 };
 
+const startWithInspectorClosed = typeof window !== 'undefined' && window.innerWidth < 900;
+
 const editorStateStore = create(subscribeWithSelector<TValue>(() => ({
   document: getConfiguration(window.location.hash),
   selectedBlockId: null,
@@ -24,7 +26,7 @@ const editorStateStore = create(subscribeWithSelector<TValue>(() => ({
   selectedMainTab: 'editor',
   selectedScreenSize: 'desktop',
 
-  inspectorDrawerOpen: true,
+  inspectorDrawerOpen: !startWithInspectorClosed,
   samplesDrawerOpen: true,
 })));
 
@@ -97,6 +99,10 @@ export function setDocument(document: TValue['document']) {
       ...document,
     },
   });
+}
+
+export function setInspectorDrawerOpen(inspectorDrawerOpen: boolean) {
+  return editorStateStore.setState({ inspectorDrawerOpen });
 }
 
 export function toggleInspectorDrawerOpen() {

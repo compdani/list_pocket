@@ -24,6 +24,8 @@ Retrieve lists.
 | :------- | :------- | :------- | :------------------------------------------------------------------------------------------------- |
 | query    | string   |          | String for list name search.                                                                       |
 | status   | string   |          | Status to filter lists. Options: active, archived. Defaults to showing all lists if not specified. |
+| type     | string   |          | Type to filter lists: private, public.                                                             |
+| optin    | string   |          | Opt-in type to filter lists: single, double.                                                       |
 | minimal  | boolean  |          | If true, returns lists without subscriber counts (faster). Defaults to false.                      |
 | tag      | []string |          | Tags to filter lists. Repeat in the query for multiple values.                                     |
 | order_by | string   |          | Sort field. Options: name, status, created_at, updated_at.                                         |
@@ -165,7 +167,9 @@ Create a new list.
 ##### Example Request
 
 ```shell
-curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X POST 'http://localhost:9000/mailapi/lists'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X POST 'http://localhost:9000/mailapi/lists' \
+-H 'Content-Type: application/json' \
+--data-raw '{"name":"Test list","type":"public","optin":"single","status":"active","tags":[],"description":"This is a test list"}'
 ```
 
 ##### Example Response
@@ -210,8 +214,8 @@ Update a list.
 
 ```shell
 curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X PUT 'http://localhost:9000/mailapi/lists/ghi789rst' \
---form 'name=modified test list' \
---form 'type=private'
+-H 'Content-Type: application/json' \
+--data-raw '{"name":"modified test list","type":"private","optin":"single","status":"active"}'
 ```
 
 ##### Example Response
@@ -272,13 +276,14 @@ Delete multiple lists by IDs or by a search query.
 
 | Name  | Type       | Required                      | Description                                                        |
 | :---- | :--------- | :---------------------------- | :----------------------------------------------------------------- |
-| id    | string\[\] | Yes (if `query` not provided) | One or more list IDs to delete.                                    |
-| query | string     | Yes (if `id` not provided)    | Search query to filter lists for deletion (same as the GET query). |
+| record_id | string\[\] | Yes (if `query`/`all` not provided) | One or more list record IDs to delete. Repeat the query key.      |
+| query | string     | Yes (if `record_id`/`all` not provided) | Search query to filter lists for deletion (same as the GET query). |
+| all   | boolean    |                               | When `true`, delete all lists the user can manage.                 |
 
 ##### Example Request (by IDs)
 
 ```shell
-curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X DELETE 'http://localhost:9000/mailapi/lists?id=abc123xyz&id=def456uvw&id=ghi789rst'
+curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" -X DELETE 'http://localhost:9000/mailapi/lists?record_id=abc123xyz&record_id=def456uvw&record_id=ghi789rst'
 ```
 
 ##### Example Request (by search query)

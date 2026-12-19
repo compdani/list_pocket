@@ -16,7 +16,11 @@ export default function ImportJson() {
   return (
     <>
       <Tooltip title="Import JSON">
-        <IconButton onClick={() => setOpen(true)}>
+        <IconButton
+          aria-label="Import JSON"
+          onClick={() => setOpen(true)}
+          sx={{ width: { xs: 32, sm: 36 }, height: { xs: 44, sm: 48 }, p: 0, flexShrink: 0 }}
+        >
           <FileUploadOutlined fontSize="small" />
         </IconButton>
       </Tooltip>

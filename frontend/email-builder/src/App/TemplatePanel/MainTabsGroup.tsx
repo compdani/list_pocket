@@ -5,6 +5,11 @@ import { Tab, Tabs, Tooltip } from '@mui/material';
 
 import { setSelectedMainTab, useSelectedMainTab } from '../../documents/editor/EditorContext';
 
+const tabSx = {
+  minWidth: 32,
+  px: { xs: 0.75, sm: 1.5 },
+};
+
 export default function MainTabsGroup() {
   const selectedMainTab = useSelectedMainTab();
   const handleChange = (_: unknown, v: unknown) => {
@@ -21,38 +26,46 @@ export default function MainTabsGroup() {
   };
 
   return (
-    <Tabs value={selectedMainTab} onChange={handleChange}>
+    <Tabs value={selectedMainTab} onChange={handleChange} sx={{ minWidth: 0 }}>
       <Tab
         value="editor"
-        label={
+        aria-label="Edit"
+        label={(
           <Tooltip title="Edit">
             <EditOutlined fontSize="small" />
           </Tooltip>
-        }
+        )}
+        sx={tabSx}
       />
       <Tab
         value="preview"
-        label={
+        aria-label="Preview"
+        label={(
           <Tooltip title="Preview">
             <PreviewOutlined fontSize="small" />
           </Tooltip>
-        }
+        )}
+        sx={tabSx}
       />
       <Tab
         value="html"
-        label={
+        aria-label="HTML output"
+        label={(
           <Tooltip title="HTML output">
             <CodeOutlined fontSize="small" />
           </Tooltip>
-        }
+        )}
+        sx={tabSx}
       />
       <Tab
         value="json"
-        label={
+        aria-label="JSON output"
+        label={(
           <Tooltip title="JSON output">
             <DataObjectOutlined fontSize="small" />
           </Tooltip>
-        }
+        )}
+        sx={tabSx}
       />
     </Tabs>
   );

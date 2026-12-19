@@ -18,7 +18,7 @@ export default function FontSizeInput({ label, defaultValue, onChange }: Props) 
     onChange(value);
   };
   return (
-    <Stack spacing={1} alignItems="flex-start" width="100%">
+    <Stack spacing={1} sx={{ alignItems: 'flex-start', width: '100%' }}>
       <SidebarFieldLabel>{label}</SidebarFieldLabel>
       <RawSliderInput
         iconLabel={<TextFieldsOutlined sx={{ fontSize: 16 }} />}

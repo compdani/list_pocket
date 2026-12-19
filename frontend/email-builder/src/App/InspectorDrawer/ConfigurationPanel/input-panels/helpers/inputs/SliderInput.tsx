@@ -22,7 +22,7 @@ type SliderInputProps = {
 export default function SliderInput({ label, defaultValue, onChange, ...props }: SliderInputProps) {
   const [value, setValue] = useState(defaultValue);
   return (
-    <Stack spacing={1} alignItems="flex-start" width="100%">
+    <Stack spacing={1} sx={{ alignItems: 'flex-start', width: '100%' }}>
       <SidebarFieldLabel>{label}</SidebarFieldLabel>
       <RawSliderInput
         value={value}

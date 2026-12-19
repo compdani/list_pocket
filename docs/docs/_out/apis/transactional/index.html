@@ -813,7 +813,7 @@
   <span class="md-ellipsis">
     
   
-  OIDC SSO
+  Single sign-on
 
     
   </span>
@@ -1667,6 +1667,16 @@
 </thead>
 <tbody>
 <tr>
+<td style="text-align: left;">GET</td>
+<td style="text-align: left;">/mailapi/tx</td>
+<td style="text-align: left;">List transactional message records (requires <code>tx:get</code>).</td>
+</tr>
+<tr>
+<td style="text-align: left;">GET</td>
+<td style="text-align: left;">/mailapi/tx/{id}</td>
+<td style="text-align: left;">Retrieve one transactional message record.</td>
+</tr>
+<tr>
 <td style="text-align: left;">POST</td>
 <td style="text-align: left;">/mailapi/tx</td>
 <td style="text-align: left;">Send transactional messages</td>
@@ -1727,7 +1737,7 @@
 <td style="text-align: left;">template_id</td>
 <td style="text-align: left;">number</td>
 <td style="text-align: left;">Yes</td>
-<td style="text-align: left;">ID of the transactional template to be used for the message.</td>
+<td style="text-align: left;">Legacy integer row ID of the transactional template. (Template APIs and campaign templates use PocketBase record IDs.)</td>
 </tr>
 <tr>
 <td style="text-align: left;">from_email</td>

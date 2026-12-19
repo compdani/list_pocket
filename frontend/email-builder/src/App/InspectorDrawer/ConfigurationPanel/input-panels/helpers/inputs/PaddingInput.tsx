@@ -45,7 +45,7 @@ export default function PaddingInput({ label, defaultValue, onChange }: Props) {
   }
 
   return (
-    <Stack spacing={2} alignItems="flex-start" width="100%" pb={1}>
+    <Stack spacing={2} sx={{ alignItems: 'flex-start', width: '100%', pb: 1 }}>
       <SidebarFieldLabel>{label}</SidebarFieldLabel>
 
       <RawSliderInput

@@ -10,6 +10,7 @@
 | POST | [`/mailapi/campaigns/draft-preview`](#post-mailapicampaignsdraft-preview) | Render an unsaved email. |
 | POST | [`/mailapi/campaigns/audience`](#post-mailapicampaignsaudience) | Count or inspect eligible recipients. |
 | GET, POST | [`/mailapi/campaign-reviews/{id}`](#campaign-reviews) | Read feedback or review a saved draft. |
+| GET, POST | `/mailapi/campaigns/{id}/conversions` | Record or read attributed campaign conversions. |
 | POST   | [/mailapi/campaigns](#post-mailapicampaigns)                                        | Create a new campaign.                    |
 | POST   | [/mailapi/campaigns/{id}/test](#post-mailapicampaignsidtest)      | Test campaign with arbitrary subscribers. |
 | PUT    | [/mailapi/campaigns/{id}](#put-mailapicampaignsid)                | Update a campaign.                        |
@@ -36,6 +37,8 @@ Retrieve all campaigns.
 | :------- | :------- | :------- | :----------------------------------------------------------------------- |
 | order    | string   |          | Sorting order: ASC for ascending, DESC for descending.                   |
 | order_by | string   |          | Result sorting field. Options: name, status, created_at, updated_at.     |
+| folder   | string   |          | Filter by campaign library folder.                                       |
+| favorites | boolean |          | When true, return campaigns marked as favorites.                         |
 | query    | string   |          | String to filter by campaign name and subject (fulltext and substring). |
 | status   | []string |          | Status to filter campaigns. Repeat in the query for multiple values.     |
 | tags     | []string |          | Tags to filter campaigns. Repeat in the query for multiple values.       |

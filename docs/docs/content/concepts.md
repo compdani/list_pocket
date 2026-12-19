@@ -2,7 +2,7 @@
 
 ## Subscriber
 
-A subscriber is a recipient identified by an e-mail address and name. Subscribers receive e-mails that are sent from List Pocket. A subscriber can be added to any number of lists. Subscribers who are not a part of any lists are considered *orphan* records.
+A subscriber (also called a contact) is a recipient identified by an e-mail address, phone number, and name fields. Subscribers receive messages sent from List Pocket over email and other channels; contacts created for plugin channels may use a placeholder e-mail address. A subscriber can be added to any number of lists. Subscribers who are not a part of any lists are considered *orphan* records.
 
 ### Attributes
 
@@ -43,7 +43,7 @@ A list (or a _mailing list_) is a collection of subscribers grouped under a name
 
 ## Campaign
 
-A campaign is an e-mail (or any other kind of messages) that is sent to one or more lists.
+A campaign is an e-mail (or any other kind of message, such as SMS or WhatsApp) sent to a list, a tag audience, or a filtered group of subscribers.
 
 
 ## Transactional message

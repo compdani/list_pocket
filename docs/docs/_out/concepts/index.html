@@ -1002,7 +1002,7 @@
   <span class="md-ellipsis">
     
   
-  OIDC SSO
+  Single sign-on
 
     
   </span>
@@ -1768,7 +1768,7 @@
 
 <h1 id="concepts">Concepts<a class="headerlink" href="#concepts" title="Permanent link">&para;</a></h1>
 <h2 id="subscriber">Subscriber<a class="headerlink" href="#subscriber" title="Permanent link">&para;</a></h2>
-<p>A subscriber is a recipient identified by an e-mail address and name. Subscribers receive e-mails that are sent from List Pocket. A subscriber can be added to any number of lists. Subscribers who are not a part of any lists are considered <em>orphan</em> records.</p>
+<p>A subscriber (also called a contact) is a recipient identified by an e-mail address, phone number, and name fields. Subscribers receive messages sent from List Pocket over email and other channels; contacts created for plugin channels may use a placeholder e-mail address. A subscriber can be added to any number of lists. Subscribers who are not a part of any lists are considered <em>orphan</em> records.</p>
 <h3 id="attributes">Attributes<a class="headerlink" href="#attributes" title="Permanent link">&para;</a></h3>
 <p>Attributes are arbitrary properties attached to a subscriber in addition to their e-mail and name. They are represented as a JSON map. It is not necessary for all subscribers to have the same attributes. Subscribers can be <a href="../querying-and-segmentation/">queried and segmented</a> into lists based on their attributes, and the attributes can be inserted into the e-mails sent to them. For example:</p>
 <div class="highlight"><pre><span></span><code><span class="p">{</span>
@@ -1812,7 +1812,7 @@
 <h2 id="list">List<a class="headerlink" href="#list" title="Permanent link">&para;</a></h2>
 <p>A list (or a <em>mailing list</em>) is a collection of subscribers grouped under a name, for instance, <em>clients</em>. Lists are used to organise subscribers and send e-mails to specific groups. A list can be single optin or double optin. Subscribers added to double optin lists have to explicitly accept the subscription by clicking on the confirmation e-mail they receive. Until then, they do not receive campaign messages.</p>
 <h2 id="campaign">Campaign<a class="headerlink" href="#campaign" title="Permanent link">&para;</a></h2>
-<p>A campaign is an e-mail (or any other kind of messages) that is sent to one or more lists.</p>
+<p>A campaign is an e-mail (or any other kind of message, such as SMS or WhatsApp) sent to a list, a tag audience, or a filtered group of subscribers.</p>
 <h2 id="transactional-message">Transactional message<a class="headerlink" href="#transactional-message" title="Permanent link">&para;</a></h2>
 <p>A transactional message is an arbitrary message sent to a subscriber using the transactional message API. For example a welcome e-mail on signing up to a service; an order confirmation e-mail on purchasing an item; a password reset e-mail when a user initiates an online account recovery process.</p>
 <h2 id="template">Template<a class="headerlink" href="#template" title="Permanent link">&para;</a></h2>

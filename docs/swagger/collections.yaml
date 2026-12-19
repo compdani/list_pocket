@@ -404,9 +404,9 @@ paths:
         - Subscribers
       parameters:
         - in: query
-          name: id
+          name: subscriber_record_id
           required: true
-          description: subscriber id/s to be deleted
+          description: PocketBase subscriber record IDs to delete. Repeat the query key for multiple subscribers.
           schema:
             type: string
       responses:
@@ -454,9 +454,9 @@ paths:
         - in: path
           name: id
           required: true
-          description: The id of subscriber to update
+          description: The PocketBase record ID of the subscriber to update
           schema:
-            type: integer
+            type: string
       requestBody:
         description: new subscriber info
         content:
@@ -483,9 +483,9 @@ paths:
         - in: path
           name: id
           required: true
-          description: The id value of the subscriber you want to get.
+          description: The PocketBase record ID of the subscriber you want to delete.
           schema:
-            type: integer
+            type: string
 
       responses:
         "200":
@@ -537,10 +537,9 @@ paths:
         - in: path
           name: id
           required: true
-          description: The id of list you want to update
+          description: The PocketBase record ID of the list you want to update
           schema:
-            type: integer
-            format: int32
+            type: string
       responses:
         "200":
           description: OK
@@ -846,9 +845,15 @@ paths:
       parameters:
         - in: query
           name: campaign_id
-          description: Numeric identifier for retrieving bounce records associated with a specific campaign
+          description: PocketBase record ID for retrieving bounce records associated with a specific campaign
           schema:
-            type: integer
+            type: string
+        - in: query
+          name: type
+          description: Filter by bounce type
+          schema:
+            type: string
+            enum: ["hard", "soft", "complaint"]
         - in: query
           name: page
           description: Page number for paginated results. Start from 1 for the first page
@@ -872,10 +877,10 @@ paths:
             type: string
         - in: query
           name: order_by
-          description: Specifies the field by which to sort the bounce records. Available options are 'email', 'campaign_name', 'source', and 'created_at'
+          description: Specifies the field by which to sort the bounce records. Available options are 'email', 'campaign_name', 'source', 'created_at', and 'type'
           schema:
             type: string
-            enum: ["email", "campaign_name", "source", "created_at"]
+            enum: ["email", "campaign_name", "source", "created_at", "type"]
         - in: query
           name: order
           description: Determines the sort order of results. Use 'asc' for ascending or 'desc' for descending order
@@ -940,9 +945,9 @@ paths:
         - in: path
           name: id
           required: true
-          description: The id value of the bounce you want to retreive.
+          description: The PocketBase record ID of the bounce you want to retrieve.
           schema:
-            type: integer
+            type: string
       tags:
         - Bounces
       responses:
@@ -963,9 +968,9 @@ paths:
         - in: path
           name: id
           required: true
-          description: The id value of the bounce you want to delete.
+          description: The PocketBase record ID of the bounce you want to delete.
           schema:
-            type: integer
+            type: string
       tags:
         - Bounces
       responses:
@@ -1145,9 +1150,9 @@ paths:
         - in: path
           name: id
           required: true
-          description: The id value of the list you want to retreive.
+          description: The PocketBase record ID of the list you want to retrieve.
           schema:
-            type: integer
+            type: string
 
       responses:
         "200":
@@ -1168,9 +1173,9 @@ paths:
         - in: path
           name: id
           required: true
-          description: The id value of the list you want to update
+          description: The PocketBase record ID of the list you want to update
           schema:
-            type: integer
+            type: string
       requestBody:
         description: updated list field values
         content:
@@ -1196,9 +1201,9 @@ paths:
         - in: path
           name: id
           required: true
-          description: The id value of the lists you want to delete.
+          description: The PocketBase record ID of the list you want to delete.
           schema:
-            type: integer
+            type: string
 
       responses:
         "200":
@@ -1243,7 +1248,7 @@ paths:
                 params:
                   type: string
                   description: JSON string containing import parameters for more detail /docs/apis/import/#params-json-string
-                  example: '{"mode":"subscribe", "subscription_status":"confirmed", "delim":",", "lists":[1, 2], "overwrite": true}'
+                  example: '{"mode":"subscribe", "subscription_status":"confirmed", "delim":",", "list_record_ids":["pbc_list_default_001"], "overwrite": true}'
                 file:
                   type: string
                   format: binary
@@ -1935,10 +1940,14 @@ paths:
 
   "/media":
     get:
-      description: handles retrieval of uploaded media.
+      description: lists uploaded legacy media records with pagination.
       operationId: getMedia
       tags:
         - Media
+      parameters:
+        - {in: query, name: query, schema: {type: string}}
+        - {in: query, name: page, schema: {type: integer}}
+        - {in: query, name: per_page, schema: {type: string}}
       responses:
         "200":
           description: response
@@ -1948,9 +1957,15 @@ paths:
                 type: object
                 properties:
                   data:
-                    type: array
-                    items:
-                      $ref: "#/components/schemas/MediaFileObject"
+                    type: object
+                    properties:
+                      results:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/MediaFileObject"
+                      total: {type: integer}
+                      per_page: {type: integer}
+                      page: {type: integer}
     post:
       description: handles media file uploads.
       operationId: uploadMedia
@@ -1984,9 +1999,9 @@ paths:
         - in: path
           name: id
           required: true
-          description: media file id
+          description: PocketBase media record ID
           schema:
-            type: integer
+            type: string
       responses:
         "200":
           description: response
@@ -2007,9 +2022,9 @@ paths:
         - in: path
           name: id
           required: true
-          description: The id value of the list you want to delete.
+          description: The PocketBase record ID of the media file you want to delete.
           schema:
-            type: integer
+            type: string
       responses:
         "200":
           description: response
@@ -2031,7 +2046,7 @@ paths:
         - in: query
           name: no_body
           description: boolean flag for response with/without body
-          required: true
+          required: false
           schema:
             type: boolean
       responses:
@@ -2080,8 +2095,8 @@ paths:
           name: id
           required: true
           schema:
-            type: integer
-          description: The id value of the template you want to get.
+            type: string
+          description: The PocketBase record ID of the template you want to get.
         - in: query
           name: no_body
           description: boolean flag for response with/without body
@@ -2107,9 +2122,9 @@ paths:
         - in: path
           name: id
           required: true
-          description: The id value of the template you want to update.
+          description: The PocketBase record ID of the template you want to update.
           schema:
-            type: integer
+            type: string
       requestBody:
         description: updated template info
         required: true
@@ -2137,9 +2152,9 @@ paths:
         - in: path
           name: id
           required: true
-          description: The id value of the template you want to delete.
+          description: The PocketBase record ID of the template you want to delete.
           schema:
-            type: integer
+            type: string
       responses:
         "200":
           description: response
@@ -2205,8 +2220,8 @@ paths:
           name: id
           required: true
           schema:
-            type: integer
-          description: The id value of the template you want to get.
+            type: string
+          description: The PocketBase record ID of the template you want to preview.
       responses:
         "200":
           description: response
@@ -2226,9 +2241,9 @@ paths:
         - in: path
           name: id
           required: true
-          description: The id value of the template you want to set to the default template.
+          description: The PocketBase record ID of the template you want to set as the default.
           schema:
-            type: integer
+            type: string
       responses:
         "200":
           description: response
@@ -3991,7 +4006,7 @@ components:
       type: object
       properties:
         id:
-          type: integer
+          type: string
         created_at:
           type: string
         updated_at:
@@ -4015,7 +4030,7 @@ components:
               subscription_status:
                 type: string
               id:
-                type: integer
+                type: string
               uuid:
                 type: string
               name:
@@ -4044,6 +4059,10 @@ components:
           type: array
           items:
             type: integer
+        list_record_ids:
+          type: array
+          items:
+            type: string
         list_uuids:
           type: array
           items:
@@ -4067,6 +4086,10 @@ components:
           type: array
           items:
             type: integer
+        list_record_ids:
+          type: array
+          items:
+            type: string
         list_uuids:
           type: array
           items:
@@ -4082,18 +4105,28 @@ components:
       properties:
         query:
           type: string
+        subscriber_record_ids:
+          type: array
+          description: The PocketBase subscriber record IDs to be modified.
+          items:
+            type: string
         ids:
           type: array
-          description: The ids of the subscribers to be modified.
+          description: Deprecated integer subscriber rowids.
           items:
             type: integer
         action:
           type: string
           enum: [add, remove, unsubscribe]
           description: Whether to add, remove, or unsubscribe the users.
+        target_list_record_ids:
+          type: array
+          description: The PocketBase list record IDs to be modified.
+          items:
+            type: string
         target_list_ids:
-          type: integer
-          description: The ids of the lists to be modified.
+          type: array
+          description: Deprecated integer list rowids.
           items:
             type: integer
         status:
@@ -4222,7 +4255,7 @@ components:
             type: object
             properties:
               id:
-                type: integer
+                type: string
               type:
                 type: string
               source:
@@ -4236,12 +4269,12 @@ components:
               subscriber_uuid:
                 type: string
               subscriber_id:
-                type: integer
+                type: string
               campaign:
                 type: object
                 properties:
                   id:
-                    type: integer
+                    type: string
                   name:
                     type: string
               campaign_uuid:
@@ -4253,7 +4286,7 @@ components:
       type: object
       properties:
         id:
-          type: integer
+          type: string
         created_at:
           type: string
         updated_at:
@@ -4517,7 +4550,7 @@ components:
       type: object
       properties:
         id:
-          type: integer
+          type: string
         uuid:
           type: string
         filename:
@@ -4543,7 +4576,7 @@ components:
       type: object
       properties:
         id:
-          type: integer
+          type: string
         created_at:
           type: string
         updated_at:
@@ -4573,8 +4606,11 @@ components:
           description: Name of the template
         type:
           type: string
-          enum: [campaign, campaign_visual, tx]
+          enum: [campaign, campaign_visual, campaign_grapes_mjml, campaign_sms, tx]
           description: Type of the template
+        channel:
+          type: string
+          description: Optional channel restriction for campaign_sms templates (for example ch:telegram)
         subject:
           type: string
           description: Subject line for the template (only for tx)
@@ -4593,8 +4629,11 @@ components:
           description: Name of the template
         type:
           type: string
-          enum: [campaign, campaign_visual, tx]
+          enum: [campaign, campaign_visual, campaign_grapes_mjml, campaign_sms, tx]
           description: Type of the template
+        channel:
+          type: string
+          description: Optional channel restriction for campaign_sms templates (for example ch:telegram)
         subject:
           type: string
           description: Subject line for the template (only for tx)

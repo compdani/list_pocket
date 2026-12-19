@@ -1,7 +1,7 @@
 import React from 'react';
 
 import { AddOutlined } from '@mui/icons-material';
-import { ButtonBase } from '@mui/material';
+import { ButtonBase, Typography } from '@mui/material';
 
 type Props = {
   onClick: () => void;
@@ -9,28 +9,33 @@ type Props = {
 export default function PlaceholderButton({ onClick }: Props) {
   return (
     <ButtonBase
+      aria-label="Add block"
       onClick={(ev) => {
         ev.stopPropagation();
         onClick();
       }}
       sx={{
         display: 'flex',
-        alignContent: 'center',
+        alignItems: 'center',
         justifyContent: 'center',
+        gap: 1,
         height: 48,
         width: '100%',
-        bgcolor: 'rgba(0,0,0, 0.05)',
+        bgcolor: 'action.hover',
+        color: 'text.secondary',
+        '&:hover': { bgcolor: 'action.selected' },
       }}
     >
       <AddOutlined
         sx={{
-          p: 0.12,
-          bgcolor: 'brand.blue',
-          borderRadius: 24,
+          p: 0.25,
+          borderRadius: '50%',
+          bgcolor: 'primary.main',
           color: 'primary.contrastText',
         }}
         fontSize="small"
       />
+      <Typography variant="button">Add block</Typography>
     </ButtonBase>
   );
 }

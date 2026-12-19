@@ -31,10 +31,23 @@ editor is open leaves the proposal pending until you return to the original
 editor. The assistant offers undo until the next edit, turn, or conversation
 switch.
 
-Creating campaigns saves drafts after approval. Sending, scheduling, workflow
-execution, plugin installation and publication all require approval first.
-Workflow graph writes validate and commit atomically, and plugin proposals
-snapshot the draft's files at proposal time.
+Creating campaigns saves drafts after approval. Campaign proposals open in a
+review view where you can inspect sender, audience (list and tag filters, with
+an estimated recipient count when available), template and delivery settings,
+and switch between desktop and phone previews of email. While pending you can
+edit the campaign name or subject and use **Edit body** to change the message;
+closing the dialog discards those edits. Remote images load in previews by
+default, so opening a preview may contact the image host. If the campaign
+requires approval, request it on the saved campaign after applying. Sending,
+scheduling, workflow execution, plugin installation and publication all require
+approval first. Workflow graph writes validate and commit atomically, and
+plugin proposals snapshot the draft's files at proposal time.
+
+Replies can include OpenUI components from a trusted catalog (cards, tables,
+charts and similar read-only displays); the renderer is loaded lazily the first
+time a conversation uses one. Form submissions in an OpenUI reply become
+ordinary chat text and never approve a proposal. Links to List Pocket records
+use same-origin `/admin/...` paths with the source link.
 
 ## Storage and API
 
@@ -45,8 +58,10 @@ module mounted at `/api/mcp/chat/v1` (alongside `/mcp` — see [mcp.md](mcp.md))
   scoped to the signed-in user.
 - Turns and pending proposals survive server restarts. SSE reconnects resume
   from the last sequence number without re-running tools.
-- There are four concurrent model workers (global and per user), and at most one
-  active turn per conversation (`409`).
+- There are four concurrent model workers, both globally and per user, and at
+  most one active turn per conversation (`409`). Turns allow up to 36 model
+  steps (`find_ui` lookups each use a step), and history compaction remains off
+  while no compaction model is set.
 - A handler returning `400` refuses the proposal before writing (`422 refused`)
   so it stays pending for edits; a failure after a write may have committed is
   recorded as `unknown` or `failed` and never retried automatically.
@@ -57,6 +72,8 @@ module mounted at `/api/mcp/chat/v1` (alongside `/mcp` — see [mcp.md](mcp.md))
   on `/mcp` as well, without a review step there. See [mcp.md](mcp.md).
 - `LISTPOCKET_AI_MAX_OUTPUT_TOKENS` — output-token ceiling for chat turns
   (default `128000`); `0` leaves the parameter out.
+- `LISTPOCKET_AI_MODEL`, `LISTPOCKET_AI_FAST_MODEL`, `LISTPOCKET_AI_RESEARCH_MODEL`
+  — optional default and workflow model roles; see [AI and the agent](docs/content/ai.md).
 
 ## Validation
 

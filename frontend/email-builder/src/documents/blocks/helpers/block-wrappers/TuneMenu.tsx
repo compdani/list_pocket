@@ -3,24 +3,54 @@ import React from 'react';
 import { ArrowDownwardOutlined, ArrowUpwardOutlined, DeleteOutlined } from '@mui/icons-material';
 import { IconButton, Paper, Stack, SxProps, Tooltip } from '@mui/material';
 
-import { TEditorBlock } from '../../../editor/core';
+import { TEditorBlock, TEditorConfiguration } from '../../../editor/core';
 import { resetDocument, setSelectedBlockId, useDocument } from '../../../editor/EditorContext';
 import { ColumnsContainerProps } from '../../ColumnsContainer/ColumnsContainerPropsSchema';
 
 const sx: SxProps = {
   position: 'absolute',
   top: 0,
-  left: -56,
+  left: -52,
   borderRadius: 64,
   paddingX: 0.5,
-  paddingY: 1
+  paddingY: 1,
+  boxShadow: 3,
 };
+
+function findSiblingIds(document: TEditorConfiguration, blockId: string): string[] | null {
+  for (const rawBlock of Object.values(document)) {
+    const block = rawBlock as TEditorBlock;
+    if (block.type === 'EmailLayout') {
+      const ids = block.data.childrenIds;
+      if (ids?.includes(blockId)) {
+        return ids;
+      }
+    } else if (block.type === 'Container') {
+      const ids = block.data.props?.childrenIds;
+      if (ids?.includes(blockId)) {
+        return ids;
+      }
+    } else if (block.type === 'ColumnsContainer') {
+      const columns = (block.data as ColumnsContainerProps).props?.columns ?? [];
+      for (const column of columns) {
+        if (column.childrenIds.includes(blockId)) {
+          return column.childrenIds;
+        }
+      }
+    }
+  }
+  return null;
+}
 
 type Props = {
   blockId: string;
 };
 export default function TuneMenu({ blockId }: Props) {
   const document = useDocument();
+  const siblingIds = findSiblingIds(document, blockId);
+  const siblingIndex = siblingIds ? siblingIds.indexOf(blockId) : -1;
+  const canMoveUp = siblingIndex > 0;
+  const canMoveDown = siblingIndex >= 0 && siblingIndex < (siblingIds?.length ?? 0) - 1;
 
   const handleDeleteClick = () => {
     const filterChildrenIds = (childrenIds: string[] | null | undefined) => {
@@ -151,17 +181,35 @@ export default function TuneMenu({ blockId }: Props) {
     <Paper sx={sx} onClick={(ev) => ev.stopPropagation()}>
       <Stack>
         <Tooltip title="Move up" placement="left-start">
-          <IconButton onClick={() => handleMoveClick('up')} sx={{ color: 'text.primary' }}>
-            <ArrowUpwardOutlined fontSize="small" />
-          </IconButton>
+          <span>
+            <IconButton
+              aria-label="Move block up"
+              disabled={!canMoveUp}
+              onClick={() => handleMoveClick('up')}
+              sx={{ color: 'text.primary' }}
+            >
+              <ArrowUpwardOutlined fontSize="small" />
+            </IconButton>
+          </span>
         </Tooltip>
         <Tooltip title="Move down" placement="left-start">
-          <IconButton onClick={() => handleMoveClick('down')} sx={{ color: 'text.primary' }}>
-            <ArrowDownwardOutlined fontSize="small" />
-          </IconButton>
+          <span>
+            <IconButton
+              aria-label="Move block down"
+              disabled={!canMoveDown}
+              onClick={() => handleMoveClick('down')}
+              sx={{ color: 'text.primary' }}
+            >
+              <ArrowDownwardOutlined fontSize="small" />
+            </IconButton>
+          </span>
         </Tooltip>
         <Tooltip title="Delete" placement="left-start">
-          <IconButton onClick={handleDeleteClick} sx={{ color: 'text.primary' }}>
+          <IconButton
+            aria-label="Delete block"
+            onClick={handleDeleteClick}
+            sx={{ color: 'error.main' }}
+          >
             <DeleteOutlined fontSize="small" />
           </IconButton>
         </Tooltip>

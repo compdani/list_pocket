@@ -42,13 +42,18 @@ Filters are sent to the API as a structured `filters` JSON payload and compiled 
 
 ## Database fields (SQL)
 
-These are the fields in the subscriber database that can be queried with raw SQL.
+These are the fields in the PocketBase `subscribers` table that can be queried with raw SQL. SQL expressions operate on the SQLite tables directly, not on API JSON shapes.
 
 | Field                    | Description                                                                                         |
 | ------------------------ | --------------------------------------------------------------------------------------------------- |
-| `subscribers.uuid`       | The randomly generated unique ID of the subscriber                                                  |
-| `subscribers.email`      | E-mail ID of the subscriber                                                                         |
-| `subscribers.name`       | Name of the subscriber                                                                              |
+| `subscribers.id`         | PocketBase record ID (text). Used by relation columns such as `campaign_views.subscriber_id` and `subscriber_lists.subscriber_id`. |
+| `subscribers.rowid`      | Internal SQLite integer rowid (used by some legacy queries and ordering).                           |
+| `subscribers.uuid`       | The randomly generated unique UUID of the subscriber                                                |
+| `subscribers.email`      | E-mail address of the subscriber                                                                    |
+| `subscribers.phone`      | Phone number of the subscriber                                                                      |
+| `subscribers.first_name` | First name                                                                                          |
+| `subscribers.last_name`  | Last name                                                                                           |
+| `subscribers.name`       | Full name of the subscriber                                                                         |
 | `subscribers.status`     | Status of the subscriber (`enabled`, `disabled`, `blocklisted`)                                     |
 | `subscribers.attribs`    | Map of arbitrary attributes represented as JSON (use SQLite JSON1 functions). |
 | `subscribers.created`    | Timestamp when the subscriber was first added (exposed as `created_at` in the API)                  |
@@ -109,10 +114,11 @@ subscribers.name LIKE 'John%' AND subscribers.status = 'blocklisted'
 
 ```sql
 -- Find all subscribers who viewed the campaign email.
+-- Both relation columns hold PocketBase record IDs (text).
 EXISTS(
   SELECT 1 FROM campaign_views
   WHERE campaign_views.subscriber_id = subscribers.id
-    AND campaign_views.campaign_id = <put_id_of_campaign>
+    AND campaign_views.campaign_id = '<put_campaign_record_id_here>'
 )
 ```
 

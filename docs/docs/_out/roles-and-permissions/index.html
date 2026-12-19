@@ -904,7 +904,7 @@
   <span class="md-ellipsis">
     
   
-  OIDC SSO
+  Single sign-on
 
     
   </span>
@@ -1574,9 +1574,9 @@
 
   <h1>User roles and permissions</h1>
 
-<p>List Pocket supports creating system users with granular permissions to various features, including list-specific permissions. Users can log in with a username and password, or via an OIDC (OpenID Connect) handshake if an auth provider is connected. Various permissions can be grouped into "user roles", which can be assigned to users. List-specific permissions can be grouped into "list roles".</p>
+<p>List Pocket supports creating system users with granular permissions to various features, including list-specific permissions. Users sign in with a username and password, optionally protected by TOTP two-factor authentication. Various permissions can be grouped into "user roles", which can be assigned to users. List-specific permissions can be grouped into "list roles".</p>
 <h2 id="user-roles">User roles<a class="headerlink" href="#user-roles" title="Permanent link">&para;</a></h2>
-<p>A user role is a collection of user related permissions. User roles are attached to user accounts. User roles can be managed in <code>Admin -&gt; Users -&gt; User roles</code> The permissions are described below.</p>
+<p>A user role is a collection of user related permissions. User roles are attached to user accounts. User roles can be managed in <code>Admin -&gt; Users -&gt; User roles</code>. The permissions are described below.</p>
 <table>
 <thead>
 <tr>
@@ -1614,12 +1614,17 @@
 <tr>
 <td></td>
 <td>subscribers:import</td>
-<td>Import subscribers from external files</td>
+<td>Import subscribers from external files or the bulk-add API</td>
 </tr>
 <tr>
 <td></td>
 <td>subscribers:sql_query</td>
 <td>Run raw SQL queries on subscriber data.<br /><span style="color: #de4a45;"><strong>WARNING:</strong></span><span style="font-size: 0.875em; line-height: 1.3; color:#888;">This permission allows execution of arbitrary SQL expressions and SQL functions. While it is readonly on the table data, it allows querying of all lists and subscribers directly from the database superceding individual list and subscriber permissions. Raw SQL can expose schema and engine details. Give this permission ONLY to trusted users. <a href="#subscriberssql_query">Learn more</a>.</td>
+</tr>
+<tr>
+<td></td>
+<td>tx:get</td>
+<td>View transactional message records and their status</td>
 </tr>
 <tr>
 <td></td>
@@ -1639,22 +1644,22 @@
 <tr>
 <td></td>
 <td>campaigns:get_analytics</td>
-<td>Access campaign performance metrics</td>
+<td>Access campaign performance metrics and insights</td>
 </tr>
 <tr>
 <td></td>
 <td>campaigns:manage</td>
-<td>Create, update, and delete campaigns</td>
+<td>Create, update, and delete campaigns, audience segments, and campaign reviews for permitted lists</td>
 </tr>
 <tr>
 <td></td>
 <td>campaigns:manage_all</td>
-<td>Manage campaigns across all lists.</td>
+<td>Manage campaigns across all lists</td>
 </tr>
 <tr>
 <td></td>
 <td>campaigns:send</td>
-<td>Start, schedule, resume, recover or test campaigns, edit scheduled campaigns, and approve campaign starts in workflows. Also requires campaign management access to the target audience.</td>
+<td>Start, schedule, resume, recover or test campaigns, edit scheduled campaigns, and approve campaign starts in workflows. Also requires campaign management access to the target audience; approving or requesting campaign reviews additionally requires campaign management access.</td>
 </tr>
 <tr>
 <td>bounces</td>
@@ -1674,12 +1679,12 @@
 <tr>
 <td>media</td>
 <td>media:get</td>
-<td>Get uploaded media files</td>
+<td>Get uploaded media files and pictures</td>
 </tr>
 <tr>
 <td></td>
 <td>media:manage</td>
-<td>Upload, update, and delete media</td>
+<td>Upload, update, and delete media and pictures</td>
 </tr>
 <tr>
 <td>templates</td>
@@ -1714,26 +1719,76 @@
 <tr>
 <td>settings</td>
 <td>settings:get</td>
-<td>Get system settings</td>
+<td>Get system settings, logs, and live event stream</td>
 </tr>
 <tr>
 <td></td>
 <td>settings:manage</td>
-<td>Modify system configuration</td>
+<td>Modify system configuration, AI and WhatsApp settings, and reload the app</td>
 </tr>
 <tr>
 <td></td>
 <td>settings:maintain</td>
 <td>Perform system maintenance tasks</td>
 </tr>
+<tr>
+<td>inbox</td>
+<td>inbox:get</td>
+<td>Read inbox conversations and inbound email</td>
+</tr>
+<tr>
+<td></td>
+<td>inbox:manage</td>
+<td>Reply in conversations, mark spam, and manage spam rules</td>
+</tr>
+<tr>
+<td>boards</td>
+<td>boards:get</td>
+<td>View CRM boards, stages, and a contact's board placements</td>
+</tr>
+<tr>
+<td></td>
+<td>boards:manage</td>
+<td>Create, edit, and delete boards, stages, and cards</td>
+</tr>
+<tr>
+<td>workflows</td>
+<td>workflows:get</td>
+<td>See workflows and their runs, including the data in those runs</td>
+</tr>
+<tr>
+<td></td>
+<td>workflows:manage</td>
+<td>Create, edit, test, publish and delete workflows</td>
+</tr>
+<tr>
+<td></td>
+<td>workflows:run</td>
+<td>Start published workflows, add subscribers to them, and stop runs</td>
+</tr>
+<tr>
+<td></td>
+<td>workflows:approve</td>
+<td>Approve or deny workflow review steps and approvals</td>
+</tr>
+<tr>
+<td>whatsapp</td>
+<td>whatsapp:reply</td>
+<td>Reply to a subscriber's WhatsApp conversation from their contact page</td>
+</tr>
+<tr>
+<td></td>
+<td>whatsapp:post</td>
+<td>Draft, schedule, and publish posts to WhatsApp Channels (Whapi.Cloud only)</td>
+</tr>
 </tbody>
 </table>
 <h2 id="list-roles">List roles<a class="headerlink" href="#list-roles" title="Permanent link">&para;</a></h2>
-<p>A list role is a collection of permissions assigned per list. Each list can be assigned a view (read) or manage (update) permission. List roles are attached to user accounts. Only the lists defined in a list role is accessible by the user, be it on the admin UI or via API calls. Do note that the <code>lists:get_all</code> and <code>lists:manage_all</code> permissions in user roles override all per-list permissions.</p>
+<p>A list role is a collection of permissions assigned per list. Each list can be assigned a <code>list:get</code> (view/read) or <code>list:manage</code> (update/manage) permission. List roles are attached to user accounts. Only the lists defined in a list role are accessible by the user, be it on the admin UI or via API calls. Do note that the <code>lists:get_all</code> and <code>lists:manage_all</code> permissions in user roles override all per-list permissions.</p>
 <h2 id="api-users">API users<a class="headerlink" href="#api-users" title="Permanent link">&para;</a></h2>
-<p>A user account can be of two types, a regular user or an API user. API users are meant for interacting with the HTTP APIs programmatically. Unlike regular user accounts that have custom passwords or OIDC for authentication, API users get an automatically generated secret token.</p>
+<p>A user account can be of two types: a regular user (<code>user</code>) or an API user (<code>api</code>). API users are meant for interacting with the HTTP APIs programmatically. Unlike regular user accounts that use a password, API users get an automatically generated secret token when they are created. Both use a bearer token in the <code>Authorization</code> header for <code>/mailapi</code> requests; see <a href="../apis/apis/#authentication">APIs</a>. Billing or trusted-portal token exchange is separate; see <a href="../oidc/">Single sign-on</a>.</p>
 <h2 id="subscriberssql_query"><code>subscribers:sql_query</code><a class="headerlink" href="#subscriberssql_query" title="Permanent link">&para;</a></h2>
-<p>This permission allowers users to write and execute arbitrary SQL queries on the database. Although it is executed as a read-only transaction disallowing changing of data in the database tables, it allows querying of all lists, subscribers and other data directly from the database superceding individual list and subscriber permissions.</p>
+<p>This permission allows users to write and execute arbitrary SQL queries on the database. Although it is executed as a read-only transaction disallowing changing of data in the database tables, it allows querying of all lists, subscribers and other data directly from the database superceding individual list and subscriber permissions.</p>
 <p>Raw SQL expressions can expose database engine and schema details. Give this permission ONLY to trusted users.</p>
 <p>List Pocket runs on PocketBase’s embedded <strong>SQLite</strong> database; there is no separate PostgreSQL role layer. Limit this permission to accounts that truly need ad hoc reporting over subscriber data.</p>
 

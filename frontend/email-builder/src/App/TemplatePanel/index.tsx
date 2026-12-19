@@ -30,11 +30,10 @@ export default function TemplatePanel() {
   if (selectedScreenSize === 'mobile') {
     mainBoxSx = {
       ...mainBoxSx,
-      margin: '32px auto',
-      width: 370,
+      margin: { xs: '16px auto', sm: '32px auto' },
+      width: 'min(370px, calc(100% - 16px))',
       height: 800,
-      boxShadow:
-        'rgba(33, 36, 67, 0.04) 0px 10px 20px, rgba(33, 36, 67, 0.04) 0px 2px 6px, rgba(33, 36, 67, 0.04) 0px 0px 1px',
+      boxShadow: 2,
     };
   }
 
@@ -67,39 +66,75 @@ export default function TemplatePanel() {
         return <HtmlPanel />;
       case 'json':
         return <JsonPanel />;
+      default:
+        return null;
     }
   };
 
   return (
-    <Stack sx={{ height: '100%', flexDirection: 'column' }}>
+    <Stack sx={{ height: '100%', flexDirection: 'column', minWidth: 0 }}>
       <Stack
         sx={{
           height: 49,
           flexShrink: 0,
           borderBottom: 1,
           borderColor: 'divider',
-          backgroundColor: 'white',
+          backgroundColor: 'background.paper',
           top: 0,
-          px: 1,
+          px: { xs: 0.75, sm: 1 },
+          flexDirection: 'row',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 0.5,
         }}
-        direction="row"
-        justifyContent="space-between"
-        alignItems="center"
       >
-        <Stack px={2} direction="row" gap={2} width="100%" justifyContent="space-between" alignItems="center">
-          <Stack direction="row" spacing={2}>
+        <Stack
+          direction="row"
+          sx={{
+            flex: 1,
+            minWidth: 0,
+            px: { xs: 0, sm: 2 },
+            gap: { xs: 0.5, sm: 2 },
+            justifyContent: 'space-between',
+            alignItems: 'center',
+          }}
+        >
+          <Stack direction="row" sx={{ minWidth: 0, flexShrink: 1 }}>
             <MainTabsGroup />
           </Stack>
-          <Stack direction="row" spacing={2}>
+          <Stack
+            direction="row"
+            sx={{
+              gap: { xs: 0.5, sm: 2 },
+              alignItems: 'center',
+              flexShrink: 0,
+            }}
+          >
             <DownloadJson />
             <ImportJson />
-            <ToggleButtonGroup value={selectedScreenSize} exclusive size="small" onChange={handleScreenSizeChange}>
-              <ToggleButton value="desktop">
+            <ToggleButtonGroup
+              value={selectedScreenSize}
+              exclusive
+              size="small"
+              onChange={handleScreenSizeChange}
+              sx={{ flexShrink: 0 }}
+            >
+              <ToggleButton
+                value="desktop"
+                aria-label="Desktop view"
+                title="Desktop view"
+                sx={{ width: { xs: 32, sm: 40 }, height: { xs: 44, sm: 48 }, p: 0 }}
+              >
                 <Tooltip title="Desktop view">
                   <MonitorOutlined fontSize="small" />
                 </Tooltip>
               </ToggleButton>
-              <ToggleButton value="mobile">
+              <ToggleButton
+                value="mobile"
+                aria-label="Mobile view"
+                title="Mobile view"
+                sx={{ width: { xs: 32, sm: 40 }, height: { xs: 44, sm: 48 }, p: 0 }}
+              >
                 <Tooltip title="Mobile view">
                   <PhoneIphoneOutlined fontSize="small" />
                 </Tooltip>
@@ -110,7 +145,7 @@ export default function TemplatePanel() {
         <ToggleInspectorPanelButton />
       </Stack>
       <Box sx={{
-        flex: 1, minHeight: 0, overflow: 'auto', minWidth: 370, bgcolor: 'background.default',
+        flex: 1, minHeight: 0, overflow: 'auto', minWidth: 0, bgcolor: 'background.default',
       }}
       >
         {renderMainPanel()}

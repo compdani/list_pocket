@@ -19,7 +19,7 @@ Bulk subscriber import also refreshes the cache when it finishes.
 
 ## Maintenance (SQLite)
 
-Scheduled maintenance runs `PRAGMA optimize=0x10002` to consider statistics for all tables and `PRAGMA incremental_vacuum(1000)`. Each run can reclaim up to 1,000 pages when SQLite uses `auto_vacuum=INCREMENTAL`. On other databases SQLite can reuse freed pages, but this job will not shrink the file. Schedule a separate offline maintenance window if you need a full database rebuild.
+Scheduled maintenance runs `PRAGMA optimize=0x10002` to consider statistics for all tables, `PRAGMA incremental_vacuum(1000)`, and a passive `PRAGMA wal_checkpoint(PASSIVE)` to keep the WAL bounded. Each vacuum pass can reclaim up to 1,000 pages when SQLite uses `auto_vacuum=INCREMENTAL`. On databases with other `auto_vacuum` modes SQLite can reuse freed pages, but this job will not shrink the file. Schedule a separate offline maintenance window if you need a full database rebuild.
 
 At 03:15 each day, List Pocket removes sent and skipped ledger entries older than 14 days for finished and cancelled campaigns. Cleanup commits at most 5,000 deletions at a time and keeps the campaign totals.
 

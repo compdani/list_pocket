@@ -15,6 +15,13 @@ import {
 
 import { TEditorBlock } from '../../../../editor/core';
 
+function placeholderSvg(label: string, width: number, height: number): string {
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="${width}" height="${height}" fill="#F2F5F7"/><text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" fill="#6A8BA4" font-family="sans-serif" font-size="24">${label}</text></svg>`)}`;
+}
+
+const PLACEHOLDER_IMAGE = placeholderSvg('Image', 600, 400);
+const PLACEHOLDER_AVATAR = placeholderSvg('Avatar', 200, 200);
+
 type TButtonProps = {
   label: string;
   icon: JSX.Element;
@@ -40,7 +47,7 @@ export const BUTTONS: TButtonProps[] = [
     block: () => ({
       type: 'Text',
       data: {
-        props: { text: 'My new text block' },
+        props: { text: 'New text block' },
         style: {
           padding: { top: 16, bottom: 16, left: 24, right: 24 },
           fontWeight: 'normal',
@@ -57,7 +64,7 @@ export const BUTTONS: TButtonProps[] = [
       data: {
         props: {
           text: 'Button',
-          url: 'https://listmonk.app',
+          url: 'https://example.com',
         },
         style: { padding: { top: 16, bottom: 16, left: 24, right: 24 } },
       },
@@ -70,8 +77,8 @@ export const BUTTONS: TButtonProps[] = [
       type: 'Image',
       data: {
         props: {
-          url: 'https://upload.wikimedia.org/wikipedia/commons/3/3f/Placeholder_view_vector.svg',
-          alt: 'Sample product',
+          url: PLACEHOLDER_IMAGE,
+          alt: 'Image',
           contentAlignment: 'middle',
           linkHref: null,
         },
@@ -86,7 +93,7 @@ export const BUTTONS: TButtonProps[] = [
       type: 'Avatar',
       data: {
         props: {
-          imageUrl: 'https://upload.wikimedia.org/wikipedia/commons/8/89/Portrait_Placeholder.png',
+          imageUrl: PLACEHOLDER_AVATAR,
           shape: 'circle',
         },
         style: { padding: { top: 16, bottom: 16, left: 24, right: 24 } },

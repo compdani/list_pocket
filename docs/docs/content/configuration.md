@@ -42,50 +42,64 @@ The app also serves the manual at `/docs/`, Swagger UI at `/swagger/` and its de
 
 | Methods | Route              | Description             |
 | ------- | ------------------ | ----------------------- |
-| `*`     | `/mailapi/*` | Application APIs. Allow `/mailapi/auth/*` for sign-in and account recovery and see public exceptions below. |
+| `*`     | `/mailapi/*`       | Application APIs. Require a `users` bearer token (except the public routes below). Allow `/mailapi/auth/*` for sign-in and account recovery. |
 | `GET`   | `/admin/*`         | Admin UI and HTML pages |
-| `POST`  | `/mailapi/webhooks/bounce` | Admin bounce webhook    |
-
+| `POST`  | `/mailapi/webhooks/bounce` | Authenticated bounce webhook (requires `webhooks:post_bounce` and bounce webhooks enabled) |
+| `*`     | `/mcp`         | Streamable HTTP MCP endpoint (user bearer token) |
+| `*`     | `/api/mcp/chat/v1/*` | Assistant chat API (user bearer token) |
+| `GET`   | `/mailapi/events`  | Real-time event stream (user bearer token) |
 
 #### Public endpoints to expose to the internet.
 
 | Methods     | Route                 | Description                                   |
 | ----------- | --------------------- | --------------------------------------------- |
-| `GET, POST` | `/mailapi/public/*` | Public lists, subscriptions, CAPTCHA and optional archive |
-| `GET` | `/mailapi/lang/*` | Language packs |
+| `GET`       | `/`                   | Public home page and fallback page             |
+| `POST`      | `/mailapi/auth/*`     | Sign-in, two-factor verification, password reset, email confirmation |
+| `GET, POST` | `/mailapi/public/*`   | Public lists, subscription, CAPTCHA and optional archive |
+| `GET`       | `/mailapi/lang/*`     | Language packs |
+| `GET`       | `/user_token`         | Trusted upstream token exchange (requires `shared_secret` and `ExchangeToken` header) |
 | `GET, POST` | `/subscription/*`     | HTML subscription pages (legacy UUID paths)   |
 | `GET, POST` | `/s/*`, `/o/*`        | Short subscription / opt-in URLs (record ids) |
-| `GET`     | `/l/*`                | Tracked link redirection (record ids)         |
+| `GET`       | `/l/*`                | Tracked link redirection (record ids)         |
 | `GET`       | `/link/*`             | Tracked link redirection (legacy UUID paths)   |
-| `GET`       | `/v/*`                | Open tracking pixel (record ids)              |
-| `GET`       | `/campaign/*`         | Open tracking pixel (legacy UUID paths)       |
+| `GET`       | `/v/*`, `/campaign/*` | Open tracking pixel (record ids / legacy UUIDs) |
 | `GET`       | `/m/*`                | Hosted campaign message view (record ids)    |
-| `GET`       | `/public/*`           | Static files for HTML subscription pages      |
-| `POST`      | `/webhooks/service/*` | Bounce webhook endpoints for AWS and Sendgrid |
-| `GET`       | `/uploads/*`          | The file upload path configured in media settings |
+| `GET`       | `/tx/link/*`          | Tracked link redirection for transactional messages |
+| `GET`       | `/tx/*/px.png`        | Open tracking pixel for transactional messages |
+| `GET`       | `/archive`, `/archive.xml`, `/archive/*` | Public campaign archive pages, RSS feed, and individual campaigns (when enabled) |
+| `GET`       | `/public/static/*`    | Static files for HTML subscription and archive pages |
+| `GET`       | `/public/custom.css`, `/public/custom.js` | Custom public appearance overrides |
+| `GET`       | `/health`             | Health check |
+| `GET`       | `/docs/*`, `/swagger/*`, `/openapi.yaml` | Built-in documentation, Swagger UI, and OpenAPI spec (no sign-in) |
+| `POST`      | `/webhooks/service/*` | Provider bounce and complaint webhooks (SES, SendGrid, Postmark, Forward Email, Brevo) when enabled |
+| `POST`      | `/webhooks/email-replies` | Inbound email reply webhook (SES or custom) |
+| `GET, POST` | `/webhooks/whatsapp`, `/webhooks/whatsapp/whapi/*` | WhatsApp webhook verification and delivery/reply events |
+| `POST`      | `/webhooks/quo/{token}` | Quo message webhook |
+| `POST`      | `/webhooks/flows/{id}/{token}` | Workflow webhook trigger |
+| `*`         | `/webhooks/plugins/{plugin}/{path...}` | Plugin webhook routes |
+| `GET`       | `/uploads/*`          | Legacy media upload path configured with `upload.filesystem.upload_uri` |
 
 
 ## Media uploads
 
-#### Using filesystem
+The image library used by the campaign, template, and visual editors is PocketBase's `pictures` collection. Those files are stored by PocketBase under `pb_data/storage`, so backing up `pb_data` includes them. Uploads accept JPEG, PNG, GIF, WebP, AVIF, and SVG images (up to 20 MiB each).
 
-When configuring `docker` volume mounts for using filesystem media uploads, you can follow either of two approaches. [The second option may be necessary if](https://github.com/knadh/listmonk/issues/1169#issuecomment-1674475945) your setup requires you to use `sudo` for docker commands. 
-
-After making any changes you will need to run `sudo docker compose stop ; sudo docker compose up`. 
-
-And under `https://listpocket.mysite.com/admin/settings` you put `/listpocket/uploads` (paths depend on your deployment). 
-
-#### Using volumes
-
-Using `docker volumes`, you can specify the name of volume and destination for the files to be uploaded inside the container.
-
+Legacy media attachments used by some campaign and transactional sends (`/mailapi/media`, the `legacy-attachment` picker) use the upload store configured with `[upload]` settings: `upload.provider` is `filesystem` (default) or `s3`; the filesystem provider uses `upload.filesystem.upload_path` (default `uploads`, relative to the working directory) and `upload.filesystem.upload_uri` (default `/uploads`). In Docker the working directory is `/app`, so the default filesystem upload directory is `/app/uploads`. Mount a volume there if you use legacy filesystem attachments:
 
 ```yml
 app:
-    volumes:
-      - type: volume
-        source: listpocket-uploads
-        target: /listpocket/uploads
+  volumes:
+    - ./uploads:/app/uploads
+```
+
+For Docker named volumes:
+
+```yml
+app:
+  volumes:
+    - type: volume
+      source: listpocket-uploads
+      target: /app/uploads
 
 volumes:
   listpocket-uploads:
@@ -93,29 +107,7 @@ volumes:
 
 !!! note
 
-    This volume is managed by `docker` itself, and you can find the host path with `docker volume inspect` on your stack’s volume name.
-
-#### Using bind mounts
-
-```yml
-  app:
-    volumes:
-      - ./path/on/your/host/:/path/inside/container
-```
-Eg:
-```yml
-  app:
-    volumes:
-      - ./data/uploads:/listpocket/uploads
-```
-The files will be available inside `/data/uploads` directory on the host machine.
-
-To use the default `uploads` folder:
-```yml
-  app:
-    volumes:
-      - ./uploads:/listpocket/uploads
-```
+    This volume is managed by `docker` itself, and you can find the host path with `docker volume inspect` on your stack’s volume name. Media-library pictures and other PocketBase data live under `/app/pb_data` instead; mount a volume there to persist them.
 
 ## Logs
 

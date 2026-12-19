@@ -15,9 +15,9 @@ curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" http://localhost:9000/mailapi/
 Public list and subscription routes under `/mailapi/public/` do not require a user token.
 
 ## Permissions
-**User role**: Permissions allowed for a user are defined as a *User role* (Admin -> User roles) and then attached to a user. 
+**User role**: Permissions allowed for a user are defined as a *User role* (Users -> User roles) and then attached to a user. The full permission list is in [User roles and permissions](../roles-and-permissions.md).
 
-**List role**: Read / write permissions per-list can be defined as a *List role* (Admin -> User roles) and then attached to a user. 
+**List role**: Read / write permissions per-list can be defined as a *List role* (Users -> List roles) and then attached to a user.
 
 In a *User role*, `lists:get_all` or `lists:manage_all` permission supersede and override any list specific permissions for a user defined in a *List role*.
 
@@ -38,7 +38,7 @@ Content-Type: application/json
 }
 ```
 
-All responses from the API server are JSON with the content-type application/json unless explicitly stated otherwise. A successful 200 OK response always has a JSON response body with a status key with the value success. The data key contains the full response payload.
+All responses from the API server are JSON with the content-type application/json unless explicitly stated otherwise. A successful 200 OK response wraps its payload in a `data` key (shown as `{"data": ...}` above; template previews and other binary/HTML endpoints return the raw body instead).
 
 ### Failed request
 
@@ -51,7 +51,7 @@ Content-Type: application/json
 }
 ```
 
-A failure response is preceded by the corresponding 40x or 50x HTTP header. There may be an optional `data` key with additional payload.
+A failure response is preceded by the corresponding 40x or 50x HTTP status. There may be an optional `data` key or other top-level fields (for example `partial` or `validation`) with additional payload for some endpoints.
 
 ### Timestamps
 

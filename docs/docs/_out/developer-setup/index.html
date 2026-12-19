@@ -813,7 +813,7 @@
   <span class="md-ellipsis">
     
   
-  OIDC SSO
+  Single sign-on
 
     
   </span>
@@ -1606,8 +1606,11 @@
 npm<span class="w"> </span>install
 npm<span class="w"> </span>run<span class="w"> </span>dev
 </code></pre></div>
-<p>The dev server (default <code>http://127.0.0.1:8080</code>) proxies <code>/api/*</code> to the backend.</p>
-<p>See the <a href="https://github.com/compdani/list_pocket/blob/master/frontend/README.md">frontend README</a> for structure and conventions.</p>
+<p>The dev server (default <code>http://127.0.0.1:8080</code>, or <code>LISTPOCKET_FRONTEND_PORT</code>) proxies <code>/</code>, <code>/api*</code>, <code>/mailapi*</code>, <code>/webhooks*</code>, <code>/subscription*</code>, <code>/public*</code>, <code>/docs*</code>, <code>/openapi.yaml</code>, and <code>/swagger*</code> to the backend at <code>http://127.0.0.1:9000</code> (<code>LISTPOCKET_API_URL</code> overrides the target).</p>
+<ol>
+<li><strong>Optional checks</strong> — from <code>frontend</code>, run <code>npm run test:unit</code> for frontend unit tests; from the repository root, run <code>go test ./cmd ./internal/migrations</code> for the backend and migration tests.</li>
+</ol>
+<p>See the <a href="https://github.com/compdani/list_pocket/blob/main/frontend/README.md">frontend README</a> for structure and conventions.</p>
 <h3 id="production-build">Production build<a class="headerlink" href="#production-build" title="Permanent link">&para;</a></h3>
 <p>Build the frontend, then compile the binary:</p>
 <div class="highlight"><pre><span></span><code><span class="nb">cd</span><span class="w"> </span>frontend<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>npm<span class="w"> </span>install<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>npm<span class="w"> </span>run<span class="w"> </span>build

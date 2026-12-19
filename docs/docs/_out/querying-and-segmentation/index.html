@@ -1008,7 +1008,7 @@
   <span class="md-ellipsis">
     
   
-  OIDC SSO
+  Single sign-on
 
     
   </span>
@@ -1835,7 +1835,7 @@
 <span class="p">}</span>
 </code></pre></div>
 <h2 id="database-fields-sql">Database fields (SQL)<a class="headerlink" href="#database-fields-sql" title="Permanent link">&para;</a></h2>
-<p>These are the fields in the subscriber database that can be queried with raw SQL.</p>
+<p>These are the fields in the PocketBase <code>subscribers</code> table that can be queried with raw SQL. SQL expressions operate on the SQLite tables directly, not on API JSON shapes.</p>
 <table>
 <thead>
 <tr>
@@ -1845,16 +1845,36 @@
 </thead>
 <tbody>
 <tr>
+<td><code>subscribers.id</code></td>
+<td>PocketBase record ID (text). Used by relation columns such as <code>campaign_views.subscriber_id</code> and <code>subscriber_lists.subscriber_id</code>.</td>
+</tr>
+<tr>
+<td><code>subscribers.rowid</code></td>
+<td>Internal SQLite integer rowid (used by some legacy queries and ordering).</td>
+</tr>
+<tr>
 <td><code>subscribers.uuid</code></td>
-<td>The randomly generated unique ID of the subscriber</td>
+<td>The randomly generated unique UUID of the subscriber</td>
 </tr>
 <tr>
 <td><code>subscribers.email</code></td>
-<td>E-mail ID of the subscriber</td>
+<td>E-mail address of the subscriber</td>
+</tr>
+<tr>
+<td><code>subscribers.phone</code></td>
+<td>Phone number of the subscriber</td>
+</tr>
+<tr>
+<td><code>subscribers.first_name</code></td>
+<td>First name</td>
+</tr>
+<tr>
+<td><code>subscribers.last_name</code></td>
+<td>Last name</td>
 </tr>
 <tr>
 <td><code>subscribers.name</code></td>
-<td>Name of the subscriber</td>
+<td>Full name of the subscriber</td>
 </tr>
 <tr>
 <td><code>subscribers.status</code></td>
@@ -1910,10 +1930,11 @@
 </code></pre></div>
 <h4 id="querying-subscribers-who-viewed-the-campaign-email">Querying subscribers who viewed the campaign email<a class="headerlink" href="#querying-subscribers-who-viewed-the-campaign-email" title="Permanent link">&para;</a></h4>
 <div class="highlight"><pre><span></span><code><span class="c1">-- Find all subscribers who viewed the campaign email.</span>
+<span class="c1">-- Both relation columns hold PocketBase record IDs (text).</span>
 <span class="k">EXISTS</span><span class="p">(</span>
 <span class="w">  </span><span class="k">SELECT</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">campaign_views</span>
 <span class="w">  </span><span class="k">WHERE</span><span class="w"> </span><span class="n">campaign_views</span><span class="p">.</span><span class="n">subscriber_id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">subscribers</span><span class="p">.</span><span class="n">id</span>
-<span class="w">    </span><span class="k">AND</span><span class="w"> </span><span class="n">campaign_views</span><span class="p">.</span><span class="n">campaign_id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="o">&lt;</span><span class="n">put_id_of_campaign</span><span class="o">&gt;</span>
+<span class="w">    </span><span class="k">AND</span><span class="w"> </span><span class="n">campaign_views</span><span class="p">.</span><span class="n">campaign_id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'&lt;put_campaign_record_id_here&gt;'</span>
 <span class="p">)</span>
 </code></pre></div>
 <h4 id="querying-attributes-sqlite-json1">Querying attributes (SQLite JSON1)<a class="headerlink" href="#querying-attributes-sqlite-json1" title="Permanent link">&para;</a></h4>

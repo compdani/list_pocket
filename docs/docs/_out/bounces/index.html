@@ -936,7 +936,7 @@
   <span class="md-ellipsis">
     
   
-  OIDC SSO
+  Single sign-on
 
     
   </span>
@@ -1635,18 +1635,18 @@
 
 
 <h1 id="bounce-processing">Bounce processing<a class="headerlink" href="#bounce-processing" title="Permanent link">&para;</a></h1>
-<p>Enable bounce processing in Settings -&gt; Bounces. POP3 bounce scanning and APIs only become available once the setting is enabled.</p>
+<p>Enable bounce processing in <strong>Settings → Bounces</strong>. POP3 bounce scanning and bounce webhooks only become available once the setting is enabled.</p>
 <h2 id="pop3-bounce-mailbox">POP3 bounce mailbox<a class="headerlink" href="#pop3-bounce-mailbox" title="Permanent link">&para;</a></h2>
-<p>Configure the bounce mailbox in Settings -&gt; Bounces. Either the "From" e-mail that is set on a campaign (or in settings) should have a POP3 mailbox behind it to receive bounce e-mails, or you should configure a dedicated POP3 mailbox and add that address as the <code>Return-Path</code> (envelope sender) header in Settings -&gt; SMTP -&gt; Custom headers box. For example:</p>
-<div class="highlight"><pre><span></span><code>[
-    {"Return-Path": "your-bounce-inbox@site.com"}
-]
+<p>Configure the bounce mailbox in <strong>Settings → Bounces</strong> (enable the bounce mailbox and set its host, port, credentials, and scan interval). Either the "From" e-mail that is set on a campaign (or in settings) should have a POP3 mailbox behind it to receive bounce e-mails, or you should configure a dedicated POP3 mailbox and add that address as the <code>Return-Path</code> (envelope sender) header in <strong>Settings → SMTP → Custom headers</strong>. For example:</p>
+<div class="highlight"><pre><span></span><code><span class="p">[</span>
+<span class="w">    </span><span class="p">{</span><span class="nt">"Return-Path"</span><span class="p">:</span><span class="w"> </span><span class="s2">"your-bounce-inbox@site.com"</span><span class="p">}</span>
+<span class="p">]</span>
 </code></pre></div>
 <p>Some mail servers may also return the bounce to the <code>Reply-To</code> address, which can also be added to the header settings.</p>
 <h3 id="bounce-classification">Bounce classification<a class="headerlink" href="#bounce-classification" title="Permanent link">&para;</a></h3>
-<p>List Pocket applies a series of heuristics looking for keywords in the bounced mail body to guess if it is a 'soft' bounce or a 'hard' bounce. For instance, 4.x.x and 5.x.x error status codes, common strings such as "mailbox not found" etc. If none of the heuristics match, then the bounce mail is considered to be 'soft' by default.</p>
+<p>List Pocket applies heuristics looking for keywords in the bounced mail body to guess whether it is a <code>soft</code> or <code>hard</code> bounce. For instance, 4.x.x and 5.x.x error status codes, common strings such as "mailbox not found", etc. If none of the heuristics match, the bounce is considered <code>soft</code> by default. Provider webhooks also report <code>complaint</code> bounces. The action taken after a threshold (<code>None</code>, <code>Blocklist</code>, or <code>Delete</code>) is configured per type in <strong>Settings → Bounces</strong>.</p>
 <h2 id="webhook-api">Webhook API<a class="headerlink" href="#webhook-api" title="Permanent link">&para;</a></h2>
-<p>The bounce webhook API can be used to record bounce events with custom scripting. This could be by reading a mailbox, a database, or mail server logs.</p>
+<p>The authenticated bounce webhook records a bounce event from custom scripting. It requires the <code>webhooks:post_bounce</code> permission, a signed-in user or API-user bearer token, and <strong>Enable bounce webhooks</strong> turned on in <strong>Settings → Bounces</strong>.</p>
 <table>
 <thead>
 <tr>
@@ -1658,7 +1658,7 @@
 <tbody>
 <tr>
 <td><code>POST</code></td>
-<td>/webhooks/bounce</td>
+<td><code>/mailapi/webhooks/bounce</code></td>
 <td>Record a bounce event.</td>
 </tr>
 </tbody>
@@ -1677,13 +1677,13 @@
 <td>subscriber_uuid</td>
 <td>string</td>
 <td></td>
-<td>The UUID of the subscriber. Either this or <code>email</code> is required.</td>
+<td>UUID of the subscriber. Either this or <code>email</code> is required.</td>
 </tr>
 <tr>
 <td>email</td>
 <td>string</td>
 <td></td>
-<td>The e-mail of the subscriber. Either this or <code>subscriber_uuid</code> is required.</td>
+<td>E-mail of the subscriber. Either this or <code>subscriber_uuid</code> is required.</td>
 </tr>
 <tr>
 <td>campaign_uuid</td>
@@ -1695,28 +1695,28 @@
 <td>source</td>
 <td>string</td>
 <td>Yes</td>
-<td>A string indicating the source, eg: <code>api</code>, <code>my_script</code> etc.</td>
+<td>A string indicating the source, e.g. <code>api</code>, <code>my_script</code>.</td>
 </tr>
 <tr>
 <td>type</td>
 <td>string</td>
 <td>Yes</td>
-<td><code>hard</code> or <code>soft</code> bounce. Currently, this has no effect on how the bounce is treated.</td>
+<td><code>hard</code>, <code>soft</code>, or <code>complaint</code>.</td>
 </tr>
 <tr>
 <td>meta</td>
-<td>string</td>
+<td>JSON</td>
 <td></td>
-<td>An optional escaped JSON string with arbitrary metadata about the bounce event.</td>
+<td>Optional arbitrary JSON metadata about the bounce event.</td>
 </tr>
 </tbody>
 </table>
-<div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-u<span class="w"> </span><span class="s1">'api_username:access_token'</span><span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span><span class="s1">'http://localhost:9000/webhooks/bounce'</span><span class="w"> </span><span class="se">\</span>
+<div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="nv">$LISTPOCKET_TOKEN</span><span class="s2">"</span><span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span><span class="s1">'http://localhost:9000/mailapi/webhooks/bounce'</span><span class="w"> </span><span class="se">\</span>
 <span class="w">    </span>-H<span class="w"> </span><span class="s2">"Content-Type: application/json"</span><span class="w"> </span><span class="se">\</span>
-<span class="w">    </span>--data<span class="w"> </span><span class="s1">'{"email": "user1@mail.com", "campaign_uuid": "9f86b50d-5711-41c8-ab03-bc91c43d711b", "source": "api", "type": "hard", "meta": "{\"additional\": \"info\"}}'</span>
+<span class="w">    </span>--data<span class="w"> </span><span class="s1">'{"email": "user1@mail.com", "campaign_uuid": "9f86b50d-5711-41c8-ab03-bc91c43d711b", "source": "api", "type": "hard", "meta": {"additional": "info"}}'</span>
 </code></pre></div>
 <h2 id="external-webhooks">External webhooks<a class="headerlink" href="#external-webhooks" title="Permanent link">&para;</a></h2>
-<p>List Pocket supports receiving bounce webhook events from the following SMTP providers.</p>
+<p>List Pocket can receive bounce webhook events from the following SMTP providers. The public <code>/webhooks/service/*</code> routes are only active when <strong>Enable bounce webhooks</strong> and the provider's switch are enabled in <strong>Settings → Bounces</strong>.</p>
 <table>
 <thead>
 <tr>
@@ -1746,12 +1746,17 @@
 <td style="text-align: left;">Forward Email webhook</td>
 <td style="text-align: left;"><a href="https://forwardemail.net/en/faq#do-you-support-bounce-webhooks">More info</a></td>
 </tr>
+<tr>
+<td style="text-align: left;"><code>https://listpocket.yoursite.com/webhooks/service/brevo</code></td>
+<td style="text-align: left;">Brevo (Sendinblue) transactional webhook</td>
+<td style="text-align: left;">Use Bearer authorization matching the token in Settings → Bounces</td>
+</tr>
 </tbody>
 </table>
 <h2 id="amazon-simple-email-service-ses">Amazon Simple Email Service (SES)<a class="headerlink" href="#amazon-simple-email-service-ses" title="Permanent link">&para;</a></h2>
 <p>If using SES as your SMTP provider, automatic bounce processing is the recommended way to maintain your <a href="https://docs.aws.amazon.com/ses/latest/dg/monitor-sender-reputation.html">sender reputation</a>. The settings below are based on Amazon's <a href="https://docs.aws.amazon.com/ses/latest/dg/send-email-concepts-deliverability.html">recommendations</a>. Please note that your sending domain must be verified in SES before proceeding.</p>
 <ol>
-<li>In List Pocket settings, go to the "Bounces" tab and configure the following:<ul>
+<li>In List Pocket settings, go to the <strong>Bounces</strong> tab and configure the following:<ul>
 <li>Enable bounce processing: <code>Enabled</code><ul>
 <li>Soft:<ul>
 <li>Bounce count: <code>2</code></li>
@@ -1763,7 +1768,7 @@
 <li>Action: <code>Blocklist</code></li>
 </ul>
 </li>
-<li>Complaint: <ul>
+<li>Complaint:<ul>
 <li>Bounce count: <code>1</code></li>
 <li>Action: <code>Blocklist</code></li>
 </ul>
@@ -1772,6 +1777,7 @@
 </li>
 <li>Enable bounce webhooks: <code>Enabled</code></li>
 <li>Enable SES: <code>Enabled</code></li>
+<li>Allowed SNS topic ARNs: enter the ARN of the SNS topic you create below (one per line). SES notifications from other topics are rejected. This also applies to SES inbound "Received" notifications.</li>
 </ul>
 </li>
 <li>In the AWS console, go to <a href="https://console.aws.amazon.com/sns/">Simple Notification Service</a> and create a new topic with the following settings:<ul>
@@ -1794,7 +1800,7 @@
 <li>Include original email headers: <code>Enabled</code> (checked)</li>
 </ul>
 </li>
-<li>Repeat steps 6-8 for any <code>Email address</code> identities you send from using List Pocket</li>
+<li>Repeat steps 6-8 for any <code>Email address</code> identities you send from using List Pocket.</li>
 <li>Bounce processing should now be working. You can test it with <a href="https://docs.aws.amazon.com/ses/latest/dg/send-an-email-from-console.html#send-email-simulator">SES simulator addresses</a>. Add them as subscribers, send them campaign previews, and ensure that the appropriate action was taken after the configured bounce count was reached.<ul>
 <li>Soft bounce: <code>ooto@simulator.amazonses.com</code></li>
 <li>Hard bounce: <code>bounce@simulator.amazonses.com</code></li>
@@ -1804,18 +1810,18 @@
 <li>You can optionally <a href="https://docs.aws.amazon.com/ses/latest/dg/monitor-sending-activity-using-notifications-email.html#monitor-sending-activity-using-notifications-email-disabling">disable email feedback forwarding</a>.</li>
 </ol>
 <h2 id="exporting-bounces">Exporting bounces<a class="headerlink" href="#exporting-bounces" title="Permanent link">&para;</a></h2>
-<p>Bounces can be exported via the JSON API:
+<p>Bounces can be exported via the JSON API:</p>
 <div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="nv">$LISTPOCKET_TOKEN</span><span class="s2">"</span><span class="w"> </span><span class="s1">'http://localhost:9000/mailapi/bounces'</span>
-</code></pre></div></p>
-<p>Or by querying the database directly:
-<div class="highlight"><pre><span></span><code><span class="k">SELECT</span><span class="w"> </span><span class="n">bounces</span><span class="p">.</span><span class="n">created_at</span><span class="p">,</span>
+</code></pre></div>
+<p>Or by querying the SQLite database directly. PocketBase uses <code>created</code>/<code>updated</code> columns and stores relation fields as subscriber/campaign record IDs:</p>
+<div class="highlight"><pre><span></span><code><span class="k">SELECT</span><span class="w"> </span><span class="n">bounces</span><span class="p">.</span><span class="n">created</span><span class="p">,</span>
 <span class="w">    </span><span class="n">bounces</span><span class="p">.</span><span class="n">subscriber_id</span><span class="p">,</span>
 <span class="w">    </span><span class="n">subscribers</span><span class="p">.</span><span class="n">uuid</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">subscriber_uuid</span><span class="p">,</span>
 <span class="w">    </span><span class="n">subscribers</span><span class="p">.</span><span class="n">email</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">email</span>
 <span class="k">FROM</span><span class="w"> </span><span class="n">bounces</span>
 <span class="k">LEFT</span><span class="w"> </span><span class="k">JOIN</span><span class="w"> </span><span class="n">subscribers</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="p">(</span><span class="n">subscribers</span><span class="p">.</span><span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">bounces</span><span class="p">.</span><span class="n">subscriber_id</span><span class="p">)</span>
-<span class="k">ORDER</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">bounces</span><span class="p">.</span><span class="n">created_at</span><span class="w"> </span><span class="k">DESC</span><span class="w"> </span><span class="k">LIMIT</span><span class="w"> </span><span class="mi">1000</span><span class="p">;</span>
-</code></pre></div></p>
+<span class="k">ORDER</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">bounces</span><span class="p">.</span><span class="n">created</span><span class="w"> </span><span class="k">DESC</span><span class="w"> </span><span class="k">LIMIT</span><span class="w"> </span><span class="mi">1000</span><span class="p">;</span>
+</code></pre></div>
 
 
 

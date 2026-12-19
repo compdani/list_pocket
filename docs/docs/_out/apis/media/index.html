@@ -813,7 +813,7 @@
   <span class="md-ellipsis">
     
   
-  OIDC SSO
+  Single sign-on
 
     
   </span>
@@ -1151,6 +1151,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#parameters" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Parameters
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#example-request" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1190,7 +1201,7 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#parameters" class="md-nav__link">
+  <a href="#parameters_1" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
         Parameters
@@ -1240,7 +1251,7 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#parameters_1" class="md-nav__link">
+  <a href="#parameters_2" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
         Parameters
@@ -1290,7 +1301,7 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#parameters_2" class="md-nav__link">
+  <a href="#parameters_3" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
         Parameters
@@ -1675,6 +1686,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#parameters" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Parameters
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#example-request" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1714,7 +1736,7 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#parameters" class="md-nav__link">
+  <a href="#parameters_1" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
         Parameters
@@ -1764,7 +1786,7 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#parameters_1" class="md-nav__link">
+  <a href="#parameters_2" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
         Parameters
@@ -1814,7 +1836,7 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#parameters_2" class="md-nav__link">
+  <a href="#parameters_3" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
         Parameters
@@ -1869,6 +1891,7 @@
 
 
 <h1 id="api-media">API / Media<a class="headerlink" href="#api-media" title="Permanent link">&para;</a></h1>
+<p>This is the legacy media attachment API used for campaign attachments and <code>/mailapi/media</code> records. The image library in the editor uses PocketBase's <code>pictures</code> collection (<code>/mailapi/pictures</code>).</p>
 <table>
 <thead>
 <tr>
@@ -1881,65 +1904,101 @@
 <tr>
 <td>GET</td>
 <td><a href="#get-mailapimedia">/mailapi/media</a></td>
-<td>Get uploaded media file</td>
+<td>List uploaded media records.</td>
 </tr>
 <tr>
 <td>GET</td>
 <td><a href="#get-mailapimediaid">/mailapi/media/{id}</a></td>
-<td>Get specific uploaded media file</td>
+<td>Get a specific uploaded media record.</td>
 </tr>
 <tr>
 <td>POST</td>
 <td><a href="#post-mailapimedia">/mailapi/media</a></td>
-<td>Upload media file</td>
+<td>Upload a media file.</td>
 </tr>
 <tr>
 <td>DELETE</td>
 <td><a href="#delete-mailapimediaid">/mailapi/media/{id}</a></td>
-<td>Delete uploaded media file</td>
+<td>Delete an uploaded media file.</td>
 </tr>
 </tbody>
 </table>
-<hr />
 <h4 id="get-mailapimedia">GET /mailapi/media<a class="headerlink" href="#get-mailapimedia" title="Permanent link">&para;</a></h4>
-<p>Get an uploaded media file.</p>
-<h5 id="example-request">Example Request<a class="headerlink" href="#example-request" title="Permanent link">&para;</a></h5>
-<div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="nv">$LISTPOCKET_TOKEN</span><span class="s2">"</span><span class="w"> </span>-X<span class="w"> </span>GET<span class="w"> </span><span class="s1">'http://localhost:9000/mailapi/media'</span><span class="w"> </span><span class="se">\</span>
---header<span class="w"> </span><span class="s1">'Content-Type: multipart/form-data; boundary=--------------------------093715978792575906250298'</span>
-</code></pre></div>
-<h5 id="example-response">Example Response<a class="headerlink" href="#example-response" title="Permanent link">&para;</a></h5>
-<div class="highlight"><pre><span></span><code><span class="p">{</span>
-<span class="w">    </span><span class="nt">"data"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
-<span class="w">        </span><span class="p">{</span>
-<span class="w">            </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"abc123xyz"</span><span class="p">,</span>
-<span class="w">            </span><span class="nt">"uuid"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ec7b45ce-1408-4e5c-924e-965326a20287"</span><span class="p">,</span>
-<span class="w">            </span><span class="nt">"filename"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Media file"</span><span class="p">,</span>
-<span class="w">            </span><span class="nt">"created_at"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2020-04-08T22:43:45.080058+01:00"</span><span class="p">,</span>
-<span class="w">            </span><span class="nt">"thumb_url"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/uploads/image_thumb.jpg"</span><span class="p">,</span>
-<span class="w">            </span><span class="nt">"uri"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/uploads/image.jpg"</span>
-<span class="w">        </span><span class="p">}</span>
-<span class="w">    </span><span class="p">]</span>
-<span class="p">}</span>
-</code></pre></div>
-<hr />
-<h4 id="get-mailapimediaid">GET /mailapi/media/{id}<a class="headerlink" href="#get-mailapimediaid" title="Permanent link">&para;</a></h4>
-<p>Retrieve a specific media.</p>
+<p>List uploaded media records with pagination and optional name search.</p>
 <h5 id="parameters">Parameters<a class="headerlink" href="#parameters" title="Permanent link">&para;</a></h5>
 <table>
 <thead>
 <tr>
-<th style="text-align: left;">Name</th>
-<th style="text-align: left;">Type</th>
-<th style="text-align: left;">Required</th>
-<th style="text-align: left;">Description</th>
+<th>Name</th>
+<th>Type</th>
+<th>Required</th>
+<th>Description</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td style="text-align: left;">id</td>
-<td style="text-align: left;">string</td>
-<td style="text-align: left;">Yes</td>
-<td style="text-align: left;">PocketBase record ID of the media.</td>
+<td>query</td>
+<td>string</td>
+<td></td>
+<td>Search uploaded filenames.</td>
+</tr>
+<tr>
+<td>page</td>
+<td>number</td>
+<td></td>
+<td>Page number.</td>
+</tr>
+<tr>
+<td>per_page</td>
+<td>number</td>
+<td></td>
+<td>Results per page.</td>
+</tr>
+</tbody>
+</table>
+<h5 id="example-request">Example Request<a class="headerlink" href="#example-request" title="Permanent link">&para;</a></h5>
+<div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="nv">$LISTPOCKET_TOKEN</span><span class="s2">"</span><span class="w"> </span>-X<span class="w"> </span>GET<span class="w"> </span><span class="s1">'http://localhost:9000/mailapi/media?page=1&amp;per_page=20'</span>
+</code></pre></div>
+<h5 id="example-response">Example Response<a class="headerlink" href="#example-response" title="Permanent link">&para;</a></h5>
+<div class="highlight"><pre><span></span><code><span class="p">{</span>
+<span class="w">    </span><span class="nt">"data"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="nt">"results"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">            </span><span class="p">{</span>
+<span class="w">                </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"media7xyz01"</span><span class="p">,</span>
+<span class="w">                </span><span class="nt">"uuid"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ec7b45ce-1408-4e5c-924e-965326a20287"</span><span class="p">,</span>
+<span class="w">                </span><span class="nt">"filename"</span><span class="p">:</span><span class="w"> </span><span class="s2">"image.jpg"</span><span class="p">,</span>
+<span class="w">                </span><span class="nt">"content_type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"image/jpeg"</span><span class="p">,</span>
+<span class="w">                </span><span class="nt">"created_at"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2024-04-08T22:43:45.080058+01:00"</span><span class="p">,</span>
+<span class="w">                </span><span class="nt">"thumb_url"</span><span class="p">:</span><span class="w"> </span><span class="s2">"http://localhost:9000/uploads/thumb_image.jpg"</span><span class="p">,</span>
+<span class="w">                </span><span class="nt">"provider"</span><span class="p">:</span><span class="w"> </span><span class="s2">"filesystem"</span><span class="p">,</span>
+<span class="w">                </span><span class="nt">"meta"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"width"</span><span class="p">:</span><span class="w"> </span><span class="mi">1200</span><span class="p">,</span><span class="w"> </span><span class="nt">"height"</span><span class="p">:</span><span class="w"> </span><span class="mi">800</span><span class="p">},</span>
+<span class="w">                </span><span class="nt">"url"</span><span class="p">:</span><span class="w"> </span><span class="s2">"http://localhost:9000/uploads/image.jpg"</span>
+<span class="w">            </span><span class="p">}</span>
+<span class="w">        </span><span class="p">],</span>
+<span class="w">        </span><span class="nt">"total"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span>
+<span class="w">        </span><span class="nt">"per_page"</span><span class="p">:</span><span class="w"> </span><span class="mi">20</span><span class="p">,</span>
+<span class="w">        </span><span class="nt">"page"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+<h4 id="get-mailapimediaid">GET /mailapi/media/{id}<a class="headerlink" href="#get-mailapimediaid" title="Permanent link">&para;</a></h4>
+<p>Retrieve a specific media record.</p>
+<h5 id="parameters_1">Parameters<a class="headerlink" href="#parameters_1" title="Permanent link">&para;</a></h5>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Type</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>id</td>
+<td>string</td>
+<td>Yes</td>
+<td>PocketBase record ID of the media record.</td>
 </tr>
 </tbody>
 </table>
@@ -1948,24 +2007,22 @@
 </code></pre></div>
 <h5 id="example-response_1">Example Response<a class="headerlink" href="#example-response_1" title="Permanent link">&para;</a></h5>
 <div class="highlight"><pre><span></span><code><span class="p">{</span>
-<span class="w">  </span><span class="nt">"data"</span><span class="p">:</span><span class="w"> </span>
-<span class="w">    </span><span class="p">{</span>
-<span class="w">        </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"media7xyz01"</span><span class="p">,</span>
-<span class="w">        </span><span class="nt">"uuid"</span><span class="p">:</span><span class="w"> </span><span class="s2">"62e32e97-d6ca-4441-923f-b62607000dd1"</span><span class="p">,</span>
-<span class="w">        </span><span class="nt">"filename"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ResumeB.pdf"</span><span class="p">,</span>
-<span class="w">        </span><span class="nt">"content_type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"application/pdf"</span><span class="p">,</span>
-<span class="w">        </span><span class="nt">"created_at"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2024-08-06T11:28:53.888257+05:30"</span><span class="p">,</span>
-<span class="w">        </span><span class="nt">"thumb_url"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span>
-<span class="w">        </span><span class="nt">"provider"</span><span class="p">:</span><span class="w"> </span><span class="s2">"filesystem"</span><span class="p">,</span>
-<span class="w">        </span><span class="nt">"meta"</span><span class="p">:</span><span class="w"> </span><span class="p">{},</span>
-<span class="w">        </span><span class="nt">"url"</span><span class="p">:</span><span class="w"> </span><span class="s2">"http://localhost:9000/uploads/ResumeB.pdf"</span>
-<span class="w">    </span><span class="p">}</span>
+<span class="w">  </span><span class="nt">"data"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"media7xyz01"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"uuid"</span><span class="p">:</span><span class="w"> </span><span class="s2">"62e32e97-d6ca-4441-923f-b62607000dd1"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"filename"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ResumeB.pdf"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"content_type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"application/pdf"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"created_at"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2024-08-06T11:28:53.888257+05:30"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"thumb_url"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"provider"</span><span class="p">:</span><span class="w"> </span><span class="s2">"filesystem"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"meta"</span><span class="p">:</span><span class="w"> </span><span class="p">{},</span>
+<span class="w">      </span><span class="nt">"url"</span><span class="p">:</span><span class="w"> </span><span class="s2">"http://localhost:9000/uploads/ResumeB.pdf"</span>
+<span class="w">  </span><span class="p">}</span>
 <span class="p">}</span>
 </code></pre></div>
-<hr />
 <h4 id="post-mailapimedia">POST /mailapi/media<a class="headerlink" href="#post-mailapimedia" title="Permanent link">&para;</a></h4>
-<p>Upload a media file.</p>
-<h5 id="parameters_1">Parameters<a class="headerlink" href="#parameters_1" title="Permanent link">&para;</a></h5>
+<p>Upload a media file. Allowed extensions come from the <code>upload.extensions</code> configuration; you can list extensions or use <code>*</code> to allow any extension. Requires <code>media:manage</code>.</p>
+<h5 id="parameters_2">Parameters<a class="headerlink" href="#parameters_2" title="Permanent link">&para;</a></h5>
 <table>
 <thead>
 <tr>
@@ -1980,31 +2037,32 @@
 <td>file</td>
 <td>File</td>
 <td>Yes</td>
-<td>Media file to upload</td>
+<td>Media file to upload.</td>
 </tr>
 </tbody>
 </table>
 <h5 id="example-request_2">Example Request<a class="headerlink" href="#example-request_2" title="Permanent link">&para;</a></h5>
 <div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="nv">$LISTPOCKET_TOKEN</span><span class="s2">"</span><span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span><span class="s1">'http://localhost:9000/mailapi/media'</span><span class="w"> </span><span class="se">\</span>
---header<span class="w"> </span><span class="s1">'Content-Type: multipart/form-data; boundary=--------------------------183679989870526937212428'</span><span class="w"> </span><span class="se">\</span>
---form<span class="w"> </span><span class="s1">'file=@/path/to/image.jpg'</span>
+<span class="w">  </span>--form<span class="w"> </span><span class="s1">'file=@/path/to/image.jpg'</span>
 </code></pre></div>
 <h5 id="example-response_2">Example Response<a class="headerlink" href="#example-response_2" title="Permanent link">&para;</a></h5>
 <div class="highlight"><pre><span></span><code><span class="p">{</span>
 <span class="w">    </span><span class="nt">"data"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
-<span class="w">        </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"abc123xyz"</span><span class="p">,</span>
+<span class="w">        </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"media7xyz01"</span><span class="p">,</span>
 <span class="w">        </span><span class="nt">"uuid"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ec7b45ce-1408-4e5c-924e-965326a20287"</span><span class="p">,</span>
-<span class="w">        </span><span class="nt">"filename"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Media file"</span><span class="p">,</span>
-<span class="w">        </span><span class="nt">"created_at"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2020-04-08T22:43:45.080058+01:00"</span><span class="p">,</span>
-<span class="w">        </span><span class="nt">"thumb_uri"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/uploads/image_thumb.jpg"</span><span class="p">,</span>
-<span class="w">        </span><span class="nt">"uri"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/uploads/image.jpg"</span>
+<span class="w">        </span><span class="nt">"filename"</span><span class="p">:</span><span class="w"> </span><span class="s2">"image.jpg"</span><span class="p">,</span>
+<span class="w">        </span><span class="nt">"content_type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"image/jpeg"</span><span class="p">,</span>
+<span class="w">        </span><span class="nt">"created_at"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2024-04-08T22:43:45.080058+01:00"</span><span class="p">,</span>
+<span class="w">        </span><span class="nt">"thumb_url"</span><span class="p">:</span><span class="w"> </span><span class="s2">"http://localhost:9000/uploads/thumb_image.jpg"</span><span class="p">,</span>
+<span class="w">        </span><span class="nt">"provider"</span><span class="p">:</span><span class="w"> </span><span class="s2">"filesystem"</span><span class="p">,</span>
+<span class="w">        </span><span class="nt">"meta"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"width"</span><span class="p">:</span><span class="w"> </span><span class="mi">1200</span><span class="p">,</span><span class="w"> </span><span class="nt">"height"</span><span class="p">:</span><span class="w"> </span><span class="mi">800</span><span class="p">},</span>
+<span class="w">        </span><span class="nt">"url"</span><span class="p">:</span><span class="w"> </span><span class="s2">"http://localhost:9000/uploads/image.jpg"</span>
 <span class="w">    </span><span class="p">}</span>
 <span class="p">}</span>
 </code></pre></div>
-<hr />
 <h4 id="delete-mailapimediaid">DELETE /mailapi/media/{id}<a class="headerlink" href="#delete-mailapimediaid" title="Permanent link">&para;</a></h4>
-<p>Delete an uploaded media file.</p>
-<h5 id="parameters_2">Parameters<a class="headerlink" href="#parameters_2" title="Permanent link">&para;</a></h5>
+<p>Delete an uploaded media file. Requires <code>media:manage</code>.</p>
+<h5 id="parameters_3">Parameters<a class="headerlink" href="#parameters_3" title="Permanent link">&para;</a></h5>
 <table>
 <thead>
 <tr>
@@ -2019,12 +2077,12 @@
 <td>id</td>
 <td>string</td>
 <td>Yes</td>
-<td>PocketBase record ID of media file to delete</td>
+<td>PocketBase record ID of the media file to delete.</td>
 </tr>
 </tbody>
 </table>
 <h5 id="example-request_3">Example Request<a class="headerlink" href="#example-request_3" title="Permanent link">&para;</a></h5>
-<div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="nv">$LISTPOCKET_TOKEN</span><span class="s2">"</span><span class="w"> </span>-X<span class="w"> </span>DELETE<span class="w"> </span><span class="s1">'http://localhost:9000/mailapi/media/abc123xyz'</span>
+<div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="nv">$LISTPOCKET_TOKEN</span><span class="s2">"</span><span class="w"> </span>-X<span class="w"> </span>DELETE<span class="w"> </span><span class="s1">'http://localhost:9000/mailapi/media/media7xyz01'</span>
 </code></pre></div>
 <h5 id="example-response_3">Example Response<a class="headerlink" href="#example-response_3" title="Permanent link">&para;</a></h5>
 <div class="highlight"><pre><span></span><code><span class="p">{</span>

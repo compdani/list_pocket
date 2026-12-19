@@ -1,6 +1,7 @@
-import React, { CSSProperties, useState } from 'react';
+import React, { useState } from 'react';
 
-import { Box } from '@mui/material';
+import { Box, useTheme } from '@mui/material';
+import { alpha } from '@mui/material/styles';
 
 import { useCurrentBlockId } from '../../../editor/EditorBlock';
 import { setSelectedBlockId, useSelectedBlockId } from '../../../editor/EditorContext';
@@ -15,12 +16,13 @@ export default function EditorBlockWrapper({ children }: TEditorBlockWrapperProp
   const selectedBlockId = useSelectedBlockId();
   const [mouseInside, setMouseInside] = useState(false);
   const blockId = useCurrentBlockId();
+  const theme = useTheme();
 
-  let outline: CSSProperties['outline'];
+  let outline;
   if (selectedBlockId === blockId) {
-    outline = '2px solid rgba(0,121,204, 1)';
+    outline = `2px solid ${theme.palette.primary.main}`;
   } else if (mouseInside) {
-    outline = '2px solid rgba(0,121,204, 0.3)';
+    outline = `2px solid ${alpha(theme.palette.primary.main, 0.35)}`;
   }
 
   const renderMenu = () => {

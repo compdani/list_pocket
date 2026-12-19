@@ -97,9 +97,11 @@ Permissions are declared in `permissions.json` and enforced per-route via permis
 Each migration is a numbered Go file in `internal/migrations/` that calls `m.Register(up, down)` from an `init()` function. Migrations are applied on bootstrap/serve (and via `migrate up`). `Automigrate` is disabled to prevent accidental file generation. The old `--install` / `--upgrade` flags are deprecated no-ops kept for listmonk automation compatibility.
 
 ### Timeline / unified events
-`internal/core/timeline.go` (`GetUnifiedContactTimeline`) merges outbound campaign activity (campaign_send_ledger, campaign_views, link_clicks) with inbound events (inbound_sms_events, inbound_email_replies) into a single sorted `[]TimelineEvent`. When adding a new event source, follow the same pattern: query into a local slice → append to the shared events slice → let the unified sort handle ordering.
+`internal/core/timeline.go` (`GetUnifiedContactTimeline`) merges outbound campaign activity (`campaign_send_ledger`, `campaign_views`, `link_clicks`), inbound events (`inbound_sms_events`, `inbound_email_replies`), and plugin/channel events (`channel_events`) into a single sorted `[]TimelineEvent`. When adding a new event source, follow the same pattern: query into a local slice → append to the shared events slice → let the unified sort handle ordering.
 
 ### Frontend
-- Vue 3 + Vuetify, Vite. All API calls go through `frontend/src/api/index.js`.
-- State management with Vuex (`frontend/src/store/`).
+- Vue 3 + Vuetify 3, Vite. All API calls go through `frontend/src/api/index.js` (see `frontend/README.md` for structure and conventions).
+- State management with Vuex (`frontend/src/store/`) plus route-query composables in `frontend/src/composables/`.
+- Rich-text editing uses Squire + DOMPurify; the visual email builder bundle is built from `frontend/email-builder/` and served from `frontend/public/static/email-builder/`.
+- The assistant surfaces use `agent-panel` and `@pocketbase-mcp/chat-client` with OpenUI replies; read `frontend/src/assistant/AGENTS.md` before changing them.
 - i18n strings are in `i18n/` (backend) and loaded at runtime via `/mailapi/lang/{lang}`.

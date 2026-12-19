@@ -28,10 +28,10 @@ optional record creation and contact update tools. See [docs/mcp.md](docs/mcp.md
 - Boards and tasks for pipeline work around those contacts
 
 **Messaging**
-- Email, SMS, and WhatsApp campaigns (Meta Cloud API or Whapi.Cloud)
+- Email, SMS, and WhatsApp campaigns (Meta Cloud API or Whapi.Cloud), including tag audiences, reusable audience segments, approvals, follow-ups, calendar and inbox views
 - Rich text, visual, HTML, and MJML editors, plus reusable templates
 - Media library (PocketBase files, used from the editors and the assistant)
-- Transactional messages, public archives, analytics, and open/click tracking
+- Transactional messages, public archives, analytics, conversions, and open/click tracking
 - Inbox for inbound email and WhatsApp replies
 
 **Automation and AI**
@@ -40,7 +40,7 @@ optional record creation and contact update tools. See [docs/mcp.md](docs/mcp.md
 - Workflow AI steps using the same provider as Settings → AI (OpenAI-compatible API key, or ChatGPT plan sign-in)
 
 **Admin**
-- Users, roles, list-scoped permissions, 2FA, and optional OIDC
+- Users, roles, list-scoped permissions, API users, and TOTP two-factor authentication
 - Super-admin plugins: new channels, webhooks, admin UI, and workflow tools without a rebuild
 - Light / dark / system theme
 
@@ -127,7 +127,7 @@ The image listens on `0.0.0.0:9000` and stores PocketBase data in `/app/pb_data`
 - **Backend:** Go, embedded PocketBase
 - **Frontend:** Vue 3, Vuetify 3, Vite
 - **Database / auth / files:** PocketBase (SQLite)
-- **Editors and canvas:** TinyMCE, GrapesJS (MJML), Vue Flow (workflows)
+- **Editors and canvas:** Squire with DOMPurify and CodeMirror, GrapesJS (MJML), Vue Flow (workflows)
 
 ## License
 

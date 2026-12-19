@@ -78,8 +78,8 @@ export default function Picker({ value, onChange }: Props) {
     <Stack spacing={1} sx={SX}>
       <HexColorPicker color={value} onChange={onChange} />
       <Swatch paletteColors={DEFAULT_PRESET_COLORS} value={value} onChange={onChange} />
-      <Box pt={1}>
-        <HexColorInput prefixed color={value} onChange={onChange} />
+      <Box sx={{ pt: 1 }}>
+        <HexColorInput prefixed aria-label="Hex color" color={value} onChange={onChange} />
       </Box>
     </Stack>
   );

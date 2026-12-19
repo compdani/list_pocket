@@ -12,7 +12,7 @@ const BUTTON_SX = {
   width: 32,
   height: 32,
   borderRadius: '4px',
-  bgcolor: '#FFFFFF',
+  bgcolor: 'background.paper',
 };
 
 type Props =
@@ -44,31 +44,40 @@ export default function ColorInput({ label, defaultValue, onChange, nullable }: 
     }
     return (
       <ButtonBase
+        aria-label={`Clear ${label}`}
         onClick={() => {
           setValue(null);
           onChange(null);
         }}
+        sx={{ borderRadius: '50%', p: 0.5 }}
       >
-        <CloseOutlined fontSize="small" sx={{ color: 'grey.600' }} />
+        <CloseOutlined fontSize="small" sx={{ color: 'text.secondary' }} />
       </ButtonBase>
     );
   };
 
   const renderOpenButton = () => {
     if (value) {
-      return <ButtonBase onClick={handleClickOpen} sx={{ ...BUTTON_SX, bgcolor: value }} />;
+      return (
+        <ButtonBase
+          aria-label={`Change ${label}, current value ${value}`}
+          title={value}
+          onClick={handleClickOpen}
+          sx={{ ...BUTTON_SX, bgcolor: value }}
+        />
+      );
     }
     return (
-      <ButtonBase onClick={handleClickOpen} sx={{ ...BUTTON_SX }}>
+      <ButtonBase aria-label={`Set ${label}`} title={`Set ${label}`} onClick={handleClickOpen} sx={BUTTON_SX}>
         <AddOutlined fontSize="small" />
       </ButtonBase>
     );
   };
 
   return (
-    <Stack alignItems="flex-start" width="100%">
+    <Stack sx={{ alignItems: 'flex-start', width: '100%' }}>
       <SidebarFieldLabel>{label}</SidebarFieldLabel>
-      <Stack direction="row" spacing={1}>
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
         {renderOpenButton()}
         {renderResetButton()}
       </Stack>

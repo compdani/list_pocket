@@ -2,8 +2,9 @@
 
 Status: complete, 2026-11-20. Covers moving the side panel (`AIAssistantChat.vue`) and
 the Agent page (`AgentChat.vue`) from List Pocket's legacy chat code onto the chat
-module in [Pocketbase-MCP](https://github.com/compdani/Pocketbase-MCP) (`v0.1.8` +
-`@pocketbase-mcp/chat-client` `0.1.8` + `agent-panel` `v0.5.1`).
+module in [Pocketbase-MCP](https://github.com/compdani/Pocketbase-MCP). The migration
+started on `v0.1.8` + `@pocketbase-mcp/chat-client` `0.1.8` + `agent-panel` `v0.5.1`;
+current pins are pocketbase-mcp `v0.3.4`, chat-client `v0.3.1`, and agent-panel `v0.5.1`.
 
 Requirement: feature parity, no regressions. Any behaviour change needs an explicit
 decision (see [Decisions](#decisions)).

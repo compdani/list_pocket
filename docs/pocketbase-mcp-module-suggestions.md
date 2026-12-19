@@ -7,11 +7,14 @@ v0.1.6, and the adapter files are under `adapters/pocketbase/`.
 
 They're ordered by how much they matter to List Pocket.
 
-## Status in v0.1.8
+## Status (historical snapshot at v0.1.8)
 
-List Pocket runs pocketbase-mcp v0.1.8 (and `@pocketbase-mcp/chat-client` 0.1.8,
-agent-panel v0.5.1). v0.1.7 shipped items 1 to 11, and v0.1.8 closed what was left
-of them. The workarounds those items named are gone:
+This document records the module feedback from the v0.1.6→v0.1.8 adoption. List
+Pocket now runs pocketbase-mcp v0.3.4 with `@pocketbase-mcp/chat-client` v0.3.1
+and agent-panel v0.5.1 (see `go.mod` and `frontend/package.json`). v0.1.7 shipped
+items 1 to 11, v0.1.8 closed what was left of them, and later module releases
+(v0.3.x) added OpenUI, campaign batching and proposal refinements. The body below
+is kept as the historical record; the workarounds those items named are gone:
 
 - **#1** `disableWhenNotReady` disables the composer and shows the banner, with
   `errorText` mapping `no_provider` to List Pocket's sentence; the page has no
@@ -265,7 +268,7 @@ Also clear `state.error` synchronously at the start of `send()`, so a stale erro
 - Mirror it to its own repo with tags, like agent-panel, so hosts can `npm install github:compdani/pocketbase-mcp-chat-client#vX.Y.Z`.
 
 **List Pocket today.**
-- Installed as `@pocketbase-mcp/chat-client` from the mirror's v0.1.8 tag (a codeload tarball).
+- At v0.1.8 it was installed as `@pocketbase-mcp/chat-client` from the mirror's tag (a codeload tarball); current version is v0.3.1.
 - `frontend/tests/chatClientVersion.test.mjs` keeps that package's version in step with `go.mod`.
 
 ## agent-panel (separate repo)

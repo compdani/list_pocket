@@ -7,7 +7,6 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
-  Link,
   TextField,
   Typography,
 } from '@mui/material';
@@ -32,7 +31,7 @@ export default function ImportJsonDialog({ onClose }: ImportJsonDialogProps) {
 
   let errorAlert = null;
   if (error) {
-    errorAlert = <Alert color="error">{error}</Alert>;
+    errorAlert = <Alert severity="error" sx={{ mb: 1.5 }}>{error}</Alert>;
   }
 
   return (
@@ -51,18 +50,8 @@ export default function ImportJsonDialog({ onClose }: ImportJsonDialogProps) {
         }}
       >
         <DialogContent>
-          <Typography color="text.secondary" sx={{
-            marginBottom: "16px"
-          }}>
-            Copy and paste an EmailBuilder.js JSON (
-            <Link
-              href="https://gist.githubusercontent.com/jordanisip/efb61f56ba71bd36d3a9440122cb7f50/raw/30ea74a6ac7e52ebdc309bce07b71a9286ce2526/emailBuilderTemplate.json"
-              target="_blank"
-              underline="none"
-            >
-              example
-            </Link>
-            ).
+          <Typography color="text.secondary" sx={{ mb: 2 }}>
+            Paste a List Pocket template JSON export below.
           </Typography>
           {errorAlert}
           <TextField
@@ -70,6 +59,7 @@ export default function ImportJsonDialog({ onClose }: ImportJsonDialogProps) {
             value={value}
             onChange={handleChange}
             type="text"
+            label="Template JSON"
             helperText="This will override your current template."
             variant="outlined"
             fullWidth

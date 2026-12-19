@@ -39,7 +39,7 @@ Retrieve all subscribers.
 | filters             | string |          | JSON filter tree for tags, attributes, status, fields, and lists. Does not require `subscribers:sql_query`. See [querying and segmentation](../querying-and-segmentation.md). |
 | query               | string |          | Partial SQL expression (requires `subscribers:sql_query`).            |
 | list_record_id      | string |          | PocketBase list record id to filter by. Repeat the query key for multiple lists. |
-| subscription_status | string |          | Subscription status to filter by if there are one or more `list_id`s. |
+| subscription_status | string |          | Subscription status to filter by if there are one or more `list_record_id` filters. |
 | order_by            | string |          | Result sorting field. Options: name, status, created_at, updated_at, id (PocketBase record id).  |
 | order               | string |          | Sorting order: ASC for ascending, DESC for descending.                |
 | page                | number |          | Page number for paginated results.                                    |
@@ -272,7 +272,7 @@ curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" 'http://localhost:9000/mailapi
 {
   "data": [
     {
-      "id": 841706,
+      "id": "bounce841706",
       "type": "hard",
       "source": "demo",
       "meta": {
@@ -288,7 +288,7 @@ curl -H "Authorization: Bearer $LISTPOCKET_TOKEN" 'http://localhost:9000/mailapi
       }
     },
     {
-      "id": 841680,
+      "id": "bounce841680",
       "type": "hard",
       "source": "demo",
       "meta": {

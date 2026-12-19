@@ -813,7 +813,7 @@
   <span class="md-ellipsis">
     
   
-  OIDC SSO
+  Single sign-on
 
     
   </span>
@@ -1690,8 +1690,8 @@
 </code></pre></div>
 <p>Public list and subscription routes under <code>/mailapi/public/</code> do not require a user token.</p>
 <h2 id="permissions">Permissions<a class="headerlink" href="#permissions" title="Permanent link">&para;</a></h2>
-<p><strong>User role</strong>: Permissions allowed for a user are defined as a <em>User role</em> (Admin -&gt; User roles) and then attached to a user. </p>
-<p><strong>List role</strong>: Read / write permissions per-list can be defined as a <em>List role</em> (Admin -&gt; User roles) and then attached to a user. </p>
+<p><strong>User role</strong>: Permissions allowed for a user are defined as a <em>User role</em> (Users -&gt; User roles) and then attached to a user. The full permission list is in <a href="../../roles-and-permissions/">User roles and permissions</a>.</p>
+<p><strong>List role</strong>: Read / write permissions per-list can be defined as a <em>List role</em> (Users -&gt; List roles) and then attached to a user.</p>
 <p>In a <em>User role</em>, <code>lists:get_all</code> or <code>lists:manage_all</code> permission supersede and override any list specific permissions for a user defined in a <em>List role</em>.</p>
 <p>To manage lists and subscriber list subscriptions via API requests, ensure that the appropriate permissions are attached to the API user.</p>
 <hr />
@@ -1704,7 +1704,7 @@
 <span class="w">    </span><span class="nt">"data"</span><span class="p">:</span><span class="w"> </span><span class="p">{}</span>
 <span class="p">}</span>
 </code></pre></div>
-<p>All responses from the API server are JSON with the content-type application/json unless explicitly stated otherwise. A successful 200 OK response always has a JSON response body with a status key with the value success. The data key contains the full response payload.</p>
+<p>All responses from the API server are JSON with the content-type application/json unless explicitly stated otherwise. A successful 200 OK response wraps its payload in a <code>data</code> key (shown as <code>{"data": ...}</code> above; template previews and other binary/HTML endpoints return the raw body instead).</p>
 <h3 id="failed-request">Failed request<a class="headerlink" href="#failed-request" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code><span class="kr">HTTP</span><span class="o">/</span><span class="m">1.1</span> <span class="m">500</span> <span class="ne">Server error</span>
 <span class="na">Content-Type</span><span class="o">:</span> <span class="l">application/json</span>
@@ -1713,7 +1713,7 @@
 <span class="w">    </span><span class="nt">"message"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Error message"</span>
 <span class="p">}</span>
 </code></pre></div>
-<p>A failure response is preceded by the corresponding 40x or 50x HTTP header. There may be an optional <code>data</code> key with additional payload.</p>
+<p>A failure response is preceded by the corresponding 40x or 50x HTTP status. There may be an optional <code>data</code> key or other top-level fields (for example <code>partial</code> or <code>validation</code>) with additional payload for some endpoints.</p>
 <h3 id="timestamps">Timestamps<a class="headerlink" href="#timestamps" title="Permanent link">&para;</a></h3>
 <p>All timestamp fields are in the format <code>2019-01-01T09:00:00.000000+05:30</code>. The seconds component is suffixed by the milliseconds, followed by the <code>+</code> and the timezone offset.</p>
 <h3 id="common-http-error-codes">Common HTTP error codes<a class="headerlink" href="#common-http-error-codes" title="Permanent link">&para;</a></h3>
